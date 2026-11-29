@@ -9,6 +9,8 @@ definition: requests/WOM_Accounting_SCSim_Knowledge_System_Definition_v0.2.md（
 
 # 会計とサプライチェーン・シミュレーション — WOM の知識体系（目次）
 
+**初めて読む人へ**：最初に [第 0 章 数字の読み方](03_Ch0_ReadingNumbers.md)（1 ページ）を読んでから、ガイドの第 1 話へ。
+
 **第一の読み手**：経営者と経営学を学ぶ学生（実務家は第二の読み手）。**例題**はすべて架空のモデル（主に化粧品 `cosmetics-sg-th-2027-2029`）。税務・会計の助言ではない。
 
 ## 構成
