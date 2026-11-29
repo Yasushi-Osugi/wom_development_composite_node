@@ -38,6 +38,7 @@ definition: requests/WOM_Accounting_SCSim_Knowledge_System_Definition_v0.2.md（
 | 話 | もとの章 | 状態 |
 |---|---|---|
 | 第 1 話 クリーム 24 個の旅 `guide/01_Guide_OneLot.md` | 第 1 章 | 試し書き（公開前） |
+| 第 2 話 会社の間の値段と、国境で払うお金 `guide/02_Guide_TransferPrice_Tariff.md` | 第 1 章の確認問題 E2・E3（第 4〜5 章の入口） | 試し書き（公開前） |
 
 ## 各章の型（定義書 §3.2）
 
