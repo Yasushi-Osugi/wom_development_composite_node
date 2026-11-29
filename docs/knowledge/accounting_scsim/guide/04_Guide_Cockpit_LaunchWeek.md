@@ -205,8 +205,11 @@ WOM は、箱の動き（数量）をシミュレーションする部分と、�
 
 - 計画の仕組みの補足：WOM の計画（Backward）は、ある週の能力を超えた分を、**前の生産週へ配置し直して**、早めに作ろうとします。それでも用意できなかった分が、満たせなかった注文になります（Forward で確かめる）。お客さんの注文の週を後ろへずらしたという意味ではありません。
 
-- 投入週の 1 本目・2 本目の計算の記録：`docs/development/WOM_Launch_Convert_Slice1_Report.md`、`docs/development/WOM_Launch_Convert_Slice2_LimitedRaise_Report.md`
-- 経営の答えの記録：経営コックピットのロードマップ v0.6 の冒頭
+- 投入週の 1 本目・2 本目の計算の記録：[WOM_Launch_Convert_Slice1_Report.md](../../../development/WOM_Launch_Convert_Slice1_Report.md)、[WOM_Launch_Convert_Slice2_LimitedRaise_Report.md](../../../development/WOM_Launch_Convert_Slice2_LimitedRaise_Report.md)
+- 経営の答えの記録：[経営コックピットのロードマップ v0.6](../../../design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.6.md) の冒頭
+
+- 前の話：[03_Guide_Consolidation.md](03_Guide_Consolidation.md)　／　次の話：これから（第 5 話「在庫が増えると、何が困る？」）　／　[目次](../00_Index.md)　／　[数字の読み方](../03_Ch0_ReadingNumbers.md)　／　[この話の引継ぎメモ](HANDOFF.md)
+
 
 | 版 | 日付 | 内容 |
 |---|---|---|

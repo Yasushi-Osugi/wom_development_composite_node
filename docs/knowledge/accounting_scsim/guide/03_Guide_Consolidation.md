@@ -147,8 +147,11 @@ WOM が計算した、成績を数える 3 年間の利益は次のとおりで�
 
 ## もっと知りたい人へ
 
-- WOM で計算した照合の記録：`docs/development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md`（消去前・消去後の利益、期首の未実現利益、値段を 5,500 円にした計算）
-- 会計の用語と WOM の対応：`docs/knowledge/accounting_scsim/01_Term_Map.md`（「未実現利益の消去」「法人別・連結の損益」の行）
+- WOM で計算した照合の記録：[WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md](../../../development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md)（消去前・消去後の利益、期首の未実現利益、値段を 5,500 円にした計算）
+- 会計の用語と WOM の対応：[01_Term_Map.md](../01_Term_Map.md)（「未実現利益の消去」「法人別・連結の損益」の行）
+
+- 前の話：[02_Guide_TransferPrice_Tariff.md](02_Guide_TransferPrice_Tariff.md)　／　次の話：[04_Guide_Cockpit_LaunchWeek.md](04_Guide_Cockpit_LaunchWeek.md)　／　[目次](../00_Index.md)　／　[数字の読み方](../03_Ch0_ReadingNumbers.md)　／　[この話の引継ぎメモ](HANDOFF.md)
+
 
 | 版 | 日付 | 内容 |
 |---|---|---|

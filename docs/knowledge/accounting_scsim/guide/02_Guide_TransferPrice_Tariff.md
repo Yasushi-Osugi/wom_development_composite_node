@@ -137,8 +137,11 @@ WOM で、タイの代理店に売るある箱（第 29 週にタイの倉庫に
 
 ## もっと知りたい人へ
 
-- WOM で計算した照合の記録：`docs/development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md`
-- 会計の用語と WOM の対応：`docs/knowledge/accounting_scsim/01_Term_Map.md`（「移転価格」「関税の課税価格」の行）
+- WOM で計算した照合の記録：[WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md](../../../development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md)
+- 会計の用語と WOM の対応：[01_Term_Map.md](../01_Term_Map.md)（「移転価格」「関税の課税価格」の行）
+
+- 前の話：[01_Guide_OneLot.md](01_Guide_OneLot.md)　／　次の話：[03_Guide_Consolidation.md](03_Guide_Consolidation.md)　／　[目次](../00_Index.md)　／　[数字の読み方](../03_Ch0_ReadingNumbers.md)　／　[この話の引継ぎメモ](HANDOFF.md)
+
 
 | 版 | 日付 | 内容 |
 |---|---|---|

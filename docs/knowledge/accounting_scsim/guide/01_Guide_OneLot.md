@@ -162,8 +162,11 @@ WOM（Weekly Operation Model）は、こうした箱（WOM では「ロット」
 
 ## もっと知りたい人へ
 
-- 会計の用語と WOM の対応：`docs/knowledge/accounting_scsim/01_Term_Map.md`
-- この話のもとになった詳しい説明（数字の照合つき）：`docs/knowledge/accounting_scsim/02_Ch1_OneLot.md`
+- 会計の用語と WOM の対応：[01_Term_Map.md](../01_Term_Map.md)
+- この話のもとになった詳しい説明（数字の照合つき）：[02_Ch1_OneLot.md](../02_Ch1_OneLot.md)
+
+- 前の話：なし（第 1 話）　／　次の話：[02_Guide_TransferPrice_Tariff.md](02_Guide_TransferPrice_Tariff.md)　／　[目次](../00_Index.md)　／　[数字の読み方](../03_Ch0_ReadingNumbers.md)　／　[この話の引継ぎメモ](HANDOFF.md)
+
 
 | 版 | 日付 | 内容 |
 |---|---|---|
