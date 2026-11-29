@@ -41,7 +41,7 @@ definition: requests/WOM_Accounting_SCSim_Knowledge_System_Definition_v0.2.md（
 
 | 話 | 対応する本体の章 | 使った根拠 | 整備の状態 |
 |---|---|---|---|
-| [第 1 話 クリーム 24 個の旅](guide/01_Guide_OneLot.md) | 第 1 章（第 0・3 章の入口） | [第 1 章](02_Ch1_OneLot.md)、[照合報告](../../development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md) §2・§3 | 本体あり（数字は照合済み）。公開前 |
+| [第 1 話 クリーム 24 個の旅](guide/01_Guide_OneLot.md) | 第 1 章（第 0・3 章の入口） | [第 1 章](02_Ch1_OneLot.md)、[照合報告](../../development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md) §2・§3 | 本体あり（数字は照合済み）。公開前。note の原稿 [guide/note/01_note_draft.md](guide/note/01_note_draft.md)（図 2 枚：`guide/img/`、作り方 `make_ep1_figures.py`） |
 | [第 2 話 会社の間の値段と、国境で払うお金](guide/02_Guide_TransferPrice_Tariff.md) | 第 2・4・5 章の入口 | 照合報告 §4・§5（確認問題 E2・E3） | 本体の第 2・4・5 章は未着手（用語の対応表と照合報告が根拠）。公開前 |
 | [第 3 話 会社ごとの決算と、グループの決算](guide/03_Guide_Consolidation.md) | 第 0・6 章の入口 | 照合報告 §1・§5、`vc_unrealized_weekly.csv` | 本体の第 6 章は未着手。公開前 |
 | [第 4 話 タイにいつ売り出すか](guide/04_Guide_Cockpit_LaunchWeek.md) | 第 0・7 章の入口 | [投入週の 1 本目](../../development/WOM_Launch_Convert_Slice1_Report.md)・[2 本目](../../development/WOM_Launch_Convert_Slice2_LimitedRaise_Report.md)、業務定義、ロードマップ v0.6 | 本体の第 7 章は未着手。公開前（note では前後編） |
