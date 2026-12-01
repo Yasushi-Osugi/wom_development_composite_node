@@ -45,6 +45,64 @@ def _fmt(x):
     return f"{x:,.0f}"
 
 
+ALL = "（すべて）"
+FILTER_NOTE = {"V2": "法人（V2）ではノードの絞り込みは使えません",
+               "V3": "連結（V3）では法人・ノードの絞り込みは使えません"}
+
+
+def filter_state(view: str):
+    """Which filters act in a view (RequestLetter_VC_Panel_FilterAndUnrealizedWeek §1.1):
+    returns (entity filter usable, node/channel filter usable, note when something is not usable).
+    The entity filter acts in V1 and V2, the node/channel filter only in V1."""
+    return view in ("V1", "V2"), view == "V1", FILTER_NOTE.get(view, "")
+
+
+_UKEYS = ["owner", "product", "location_kind", "location"]
+
+
+def unrealized_table(views: dict, week_index: Optional[int], report_idx: int, labels, hq: str,
+                     common: str) -> pd.DataFrame:
+    """The list of the internal unrealized profit (week-end balances by entity x product x location), as
+    the 未実現利益 button shows it: the last week-end of the plan and the opening (the week-end before the
+    report start). With `week_index` (a week chosen in the table), that week's lots and balance are added
+    as two columns to the left. Amounts are formatted as text (the popup shows them as they are)."""
+    d = views["unrealized"]
+    if d.empty:
+        return pd.DataFrame({"note": ["内部の未実現利益はありません"]})
+    last = int(views["unrealized_week"]["week_index"].max())
+    rep = report_idx
+    cols = ["owner", "product", "location_kind", "location", "lots", "entity_hq", "group_hq",
+            "unrealized_hq", "unrealized_common", "lots_unvalued"]
+    x = d[d["week_index"] == last][cols]
+    x = x[(x[["lots", "unrealized_hq", "lots_unvalued"]].abs().sum(axis=1) > 0)]
+    o = d[d["week_index"] == rep - 1][_UKEYS + ["unrealized_hq"]] if rep > 0 else d.iloc[0:0][_UKEYS + ["unrealized_hq"]]
+    o = o.rename(columns={"unrealized_hq": "opening_unrealized_hq"})
+    t = x.merge(o, on=_UKEYS, how="outer").fillna(0)
+    keep = ["lots", "unrealized_hq", "opening_unrealized_hq", "lots_unvalued"]
+    if week_index is not None:
+        s = d[d["week_index"] == int(week_index)][_UKEYS + ["lots", "unrealized_hq"]]
+        s = s.rename(columns={"lots": "sel_lots", "unrealized_hq": "sel_unrealized_hq"})
+        t = s.merge(t, on=_UKEYS, how="outer").fillna(0)
+        t = t[_UKEYS + ["sel_lots", "sel_unrealized_hq"] + [c for c in t.columns
+                                                          if c not in _UKEYS + ["sel_lots", "sel_unrealized_hq"]]]
+        keep += ["sel_lots", "sel_unrealized_hq"]
+    t = t[(t[keep].abs().sum(axis=1) > 0)]
+    ren = {"owner": "法人", "product": "製品", "location_kind": "所在", "location": "ノード／区間",
+           "lots": "lot", "entity_hq": f"法人の原価（{hq}）", "group_hq": f"グループの原価（{hq}）",
+           "unrealized_hq": f"未実現利益 {labels[last]} 末（{hq}）",
+           "unrealized_common": f"同（{common}）",
+           "opening_unrealized_hq": f"期首 {labels[rep - 1] if rep > 0 else '—'} 末（{hq}）",
+           "lots_unvalued": "未評価の lot"}
+    if week_index is not None:
+        ren.update({"sel_lots": f"lot（{labels[int(week_index)]} 末）",
+                    "sel_unrealized_hq": f"未実現利益 {labels[int(week_index)]} 末（{hq}）"})
+    t = t.rename(columns=ren)
+    for c in t.columns:
+        if t[c].dtype.kind == "f":
+            t[c] = t[c].map(lambda v: f"{v:,.0f}")
+    return t
+
+
 class ValueChainPanel(tk.Frame):
     def __init__(self, parent, **kw):
         super().__init__(parent, bg=BG_DARK, **kw)
@@ -295,6 +353,12 @@ class ValueChainPanel(tk.Frame):
         self._set_band()
         for rb in self._round_rbs:
             rb.configure(state="normal" if view == "V3" else "disabled")
+        # filters that do not act in this view are greyed out (the chosen value is kept for V1)
+        ent_ok, node_ok, fnote = filter_state(view)
+        self._ent_cb.configure(state="readonly" if ent_ok else "disabled")
+        self._node_cb.configure(state="readonly" if node_ok else "disabled")
+        if fnote:
+            note.append(fnote)
         profit_col = "profit"
         if view == "V3":
             tab = v["v3"]
@@ -316,9 +380,9 @@ class ValueChainPanel(tk.Frame):
             tab = v["v1"] if view == "V1" else v["v2"]
             items = [("revenue", "売上"), ("cogs", "売上原価"), ("expense", "費用")]
             ent = self._ent_var.get()
-            if ent != "（すべて）":
+            if ent_ok and ent != "（すべて）":
                 tab = tab[tab["entity"] == ent]
-            if view == "V1":
+            if node_ok:
                 node = self._node_var.get().split(" ")[0]
                 if node != "（すべて）":
                     tab = tab[tab["node"] == node]
@@ -473,32 +537,24 @@ class ValueChainPanel(tk.Frame):
         if self._result is None:
             return
         res = self._result
-        d = res["views"]["unrealized"]
-        if d.empty:
-            return self._popup("内部の未実現利益（週末残高）", pd.DataFrame({"note": ["内部の未実現利益はありません"]}))
-        last = int(res["views"]["unrealized_week"]["week_index"].max())
-        rep = res["report_idx"]
-        cols = ["owner", "product", "location_kind", "location", "lots", "entity_hq", "group_hq",
-                "unrealized_hq", "unrealized_common", "lots_unvalued"]
-        x = d[d["week_index"] == last][cols]
-        x = x[(x[["lots", "unrealized_hq", "lots_unvalued"]].abs().sum(axis=1) > 0)]
-        o = d[d["week_index"] == rep - 1][["owner", "product", "location_kind", "location", "unrealized_hq"]] \
-            if rep > 0 else d.iloc[0:0][["owner", "product", "location_kind", "location", "unrealized_hq"]]
-        o = o.rename(columns={"unrealized_hq": "opening_unrealized_hq"})
-        t = x.merge(o, on=["owner", "product", "location_kind", "location"], how="outer").fillna(0)
-        t = t[(t[["lots", "unrealized_hq", "opening_unrealized_hq", "lots_unvalued"]].abs().sum(axis=1) > 0)]
         labels = res["records"].week_labels
-        hq = res["masters"].hq_currency
-        t = t.rename(columns={"owner": "法人", "product": "製品", "location_kind": "所在", "location": "ノード／区間",
-                              "lots": "lot", "entity_hq": f"法人の原価（{hq}）", "group_hq": f"グループの原価（{hq}）",
-                              "unrealized_hq": f"未実現利益 {labels[last]} 末（{hq}）",
-                              "unrealized_common": f"同（{res['masters'].common_currency}）",
-                              "opening_unrealized_hq": f"期首 {labels[rep - 1] if rep > 0 else '—'} 末（{hq}）",
-                              "lots_unvalued": "未評価の lot"})
-        for c in t.columns:
-            if t[c].dtype.kind == "f":
-                t[c] = t[c].map(lambda v: f"{v:,.0f}")
-        return self._popup("内部の未実現利益（週末残高。法人・ノード別。輸送中を含む。未評価の lot は 0 として足さない）", t)
+        wi = self._selected_week_index()
+        t = unrealized_table(res["views"], wi, res["report_idx"], labels, res["masters"].hq_currency,
+                             res["masters"].common_currency)
+        sel = f"選んだ週 {labels[wi]} 末を左に。" if wi is not None else ""
+        return self._popup(f"内部の未実現利益（週末残高。{sel}法人・ノード別。輸送中を含む。"
+                           "未評価の lot は 0 として足さない）", t)
+
+    def _selected_week_index(self) -> Optional[int]:
+        """the week of the row chosen in the left table (None when no row is chosen)"""
+        sel = self._tree.selection()
+        if not sel or self._result is None:
+            return None
+        vals = self._tree.item(sel[0], "values")
+        labels = self._result["records"].week_labels
+        if not vals or vals[0] not in labels:
+            return None
+        return labels.index(vals[0])
 
     def _show_unvalued(self):
         if self._result is None:
