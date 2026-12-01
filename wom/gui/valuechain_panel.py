@@ -60,6 +60,25 @@ def filter_state(view: str):
 _UKEYS = ["owner", "product", "location_kind", "location"]
 
 
+def unrealized_button_label(views: dict, week_index: Optional[int], labels, hq: str) -> str:
+    """The name of the corner button (RequestLetter_VC_Panel_UnrealizedButtonLabel): the total week-end
+    balance of the internal unrealized profit of the week chosen in the table — the same source and the
+    same total as that week's column of unrealized_table — else, as before, of the last week-end."""
+    if week_index is None:
+        uw = views["unrealized_week"]
+        last = uw[uw["week_index"] == uw["week_index"].max()]
+        bal = float(last["balance_hq"].sum()) if len(last) else 0.0
+        nunv = int(last["lots_unvalued"].sum()) if len(last) else 0
+        lw = labels[int(uw["week_index"].max())] if len(uw) else "—"
+    else:
+        d = views["unrealized"]
+        w = d[d["week_index"] == int(week_index)] if len(d) else d
+        bal = float(w["unrealized_hq"].sum()) if len(w) else 0.0
+        nunv = int(w["lots_unvalued"].sum()) if len(w) else 0
+        lw = labels[int(week_index)]
+    return f"未実現利益（{lw} 末）{bal:,.0f} {hq}" + (f"・未評価 {nunv:,} lot" if nunv else "")
+
+
 def unrealized_table(views: dict, week_index: Optional[int], report_idx: int, labels, hq: str,
                      common: str) -> pd.DataFrame:
     """The list of the internal unrealized profit (week-end balances by entity x product x location), as
@@ -194,6 +213,7 @@ class ValueChainPanel(tk.Frame):
         self._tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
         hsb.pack(side="bottom", fill="x")
         self._tree.pack(side="left", fill="both", expand=True)
+        self._tree.bind("<<TreeviewSelect>>", self._update_unreal_button)
         vsb.pack(side="left", fill="y")
         right = tk.Frame(body, bg=BG_DARK)
         body.add(right, minsize=380)
@@ -300,14 +320,16 @@ class ValueChainPanel(tk.Frame):
         self._btn_missing.configure(text=f"未設定価格 {len(led.missing)}")
         n_first = sum(r["count"] for r in res["fx"].log_rows() if r["method"] == "first_week_rate_before_table")
         self._btn_fx.configure(text=f"為替：最初の週 {n_first:,}")
-        uw = res["views"]["unrealized_week"]
-        last = uw[uw["week_index"] == uw["week_index"].max()]
-        bal = float(last["balance_hq"].sum()) if len(last) else 0.0
-        nunv = int(last["lots_unvalued"].sum()) if len(last) else 0
-        lw = labels[int(uw["week_index"].max())] if len(uw) else "—"
-        self._btn_unreal.configure(text=f"未実現利益（{lw} 末）{bal:,.0f} {m.hq_currency}"
-                                        + (f"・未評価 {nunv:,} lot" if nunv else ""))
+        self._update_unreal_button()
         self._refresh()
+
+    def _update_unreal_button(self, _event=None):
+        """the corner button names the week-end of the row chosen in the table (else the last week-end)"""
+        res = self._result
+        if res is None:
+            return
+        self._btn_unreal.configure(text=unrealized_button_label(
+            res["views"], self._selected_week_index(), res["records"].week_labels, res["masters"].hq_currency))
 
     def _set_band(self):
         if self._result is None:
@@ -343,6 +365,9 @@ class ValueChainPanel(tk.Frame):
         res = self._result
         if res is None:
             return
+        # the table is rebuilt (no row chosen): the button goes back to the last week-end
+        self._tree.selection_set(())
+        self._update_unreal_button()
         view = self._view_var.get()
         per = self._period_var.get()
         cur = CUR_KEYS[self._cur_var.get()]

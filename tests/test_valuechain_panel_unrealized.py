@@ -98,3 +98,22 @@ def test_no_chosen_week_is_the_list_as_before(ledger):
         if r[c].dtype.kind == "f":
             r[c] = r[c].map(lambda v: f"{v:,.0f}")
     pd.testing.assert_frame_equal(t.reset_index(drop=True), r.reset_index(drop=True))
+
+
+# ── RequestLetter_VC_Panel_UnrealizedButtonLabel: the corner button follows the chosen week ──────────────
+def test_button_label_chosen_week_equals_the_list_column_total(ledger):
+    from wom.gui.valuechain_panel import unrealized_button_label
+    t, labels = _table(ledger, "2028-W28")
+    total = sum(_num(v) for v in t["未実現利益 2028-W28 末（JPY）"])
+    lab = unrealized_button_label(ledger["views"], labels.index("2028-W28"), labels, "JPY")
+    assert lab == f"未実現利益（2028-W28 末）{total:,.0f} JPY"
+    assert total > 0
+
+
+def test_button_label_without_a_chosen_week_is_the_last_week_end(ledger):
+    from wom.gui.valuechain_panel import unrealized_button_label
+    labels = ledger["records"].week_labels
+    assert unrealized_button_label(ledger["views"], None, labels, "JPY") == "未実現利益（2029-W52 末）0 JPY"
+    # the last week chosen in the table gives the same total as the default
+    last = int(ledger["views"]["unrealized_week"]["week_index"].max())
+    assert unrealized_button_label(ledger["views"], last, labels, "JPY") == "未実現利益（2029-W52 末）0 JPY"

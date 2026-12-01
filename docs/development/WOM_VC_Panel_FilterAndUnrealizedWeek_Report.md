@@ -78,6 +78,34 @@ handoff:
 
 `python -m tools.quick_check --changed`：領域 gui・ppc・public、546 passed・3 skipped・0 failed（1,016 秒）。
 
+## 6. 続き：未実現利益のボタンの名前を、選んだ週に合わせる（2026-12-01）
+
+- 依頼書：`requests/RequestLetter_VC_Panel_UnrealizedButtonLabel_to_CodeKun.md`（v0.1）。着手時の SHA `a84bf8c`
+- 変えたもの：`wom/gui/valuechain_panel.py`、テスト `tests/test_valuechain_panel_unrealized.py`（2 件を足した）
+
+### 6.1 直したこと
+
+- 画面に依らない関数 `unrealized_button_label(views, week_index, labels, hq)` を足した。週を選んでいれば、その週の週末の未実現利益の合計（`views["unrealized"]` のその週の `unrealized_hq` の和＝一覧のその週の列と同じ出どころ）と、未評価の lot があればその数。週を選んでいなければ、前と同じ最後の週末の残高。
+- 左の表で行を選ぶ・外す（`<<TreeviewSelect>>`）と、ボタンの名前を作り直す。
+- 表を作り直すとき（`_refresh()`：表示・期間・通貨・法人・ノードの切り替え、新しい計画の表示）は、行の選択を外して最後の週末の名前に戻す。通貨は前と同じ HQ の報告通貨。
+
+### 6.2 合格の条件
+
+| # | 条件 | 結果 | 根拠 |
+|---|---|---|---|
+| S1 | 2028-W28 の行を選ぶと「未実現利益（2028-W28 末）＜合計＞ JPY」で、一覧の 2028-W28 の列の合計と同じ | 合う | テスト `test_button_label_chosen_week_equals_the_list_column_total`。パネルを動かした確かめ：5,907,360 JPY、一覧の列の合計も 5,907,360 |
+| S2 | 選択を外す・表を作り直すと「未実現利益（2029-W52 末）0 JPY」に戻る | 合う | テスト `test_button_label_without_a_chosen_week_is_the_last_week_end`。パネルで、選択を外したとき・期間を累計に変えたときに戻った（表の選択も外れる） |
+| S3 | テストと `quick_check --changed` が通る | 合う | §6.3 |
+
+パネルを動かした確かめは、前回と同じく画面を隠したままの作業用のスクリプト（リポジトリには置いていない）：起動時「2029-W52 末 0 JPY」→ 2028-W28 を選ぶ「2028-W28 末 5,907,360 JPY」→ 外す「2029-W52 末 0 JPY」→ もう一度選ぶ「2028-W28 末 5,907,360 JPY」→ 期間を累計に変える「2029-W52 末 0 JPY」。
+
+### 6.3 テストの段
+
+`tests/test_valuechain_panel_unrealized.py` 7 件 passed。`python -m tools.quick_check --changed`：領域 gui・ppc、490 passed・3 skipped・0 failed（611 秒）。
+
+**実機で確かめる手順（大杉さん）**：化粧品のサンプルで計画した後、Value Chain の左の表で 2028-W28 の行をクリックし、隅のボタンが「未実現利益（2028-W28 末）5,907,360 JPY」になることを見る。押した一覧の 2028-W28 の列の合計と同じ。同じ行を Ctrl ＋クリックで外すか、期間・表示を切り替えると「2029-W52 末 0 JPY」に戻る。
+
 | 版 | 日付 | 内容 |
 |---|---|---|
 | v0.1 | 2026-12-01 | 初版 |
+| v0.2 | 2026-12-01 | §6 を足した（未実現利益のボタンの名前を選んだ週に合わせる） |
