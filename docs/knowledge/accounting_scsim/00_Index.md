@@ -42,7 +42,7 @@ definition: requests/WOM_Accounting_SCSim_Knowledge_System_Definition_v0.2.md（
 | 話 | 対応する本体の章 | 使った根拠 | 整備の状態 |
 |---|---|---|---|
 | [第 1 話 クリーム 24 個の旅](guide/01_Guide_OneLot.md) | 第 1 章（第 0・3 章の入口） | [第 1 章](02_Ch1_OneLot.md)、[照合報告](../../development/WOM_Knowledge_Ch1_OneLot_Reconcile_Report.md) §2・§3 | 本体あり（数字は照合済み）。公開前。note の原稿 [guide/note/01_note_draft.md](guide/note/01_note_draft.md)（図 2 枚：`guide/img/`、作り方 `make_ep1_figures.py`）。実機で確かめる手順 [guide/HANDSON_Ep1_OnWOM.md](guide/HANDSON_Ep1_OnWOM.md)（LOVEM Viewer は確認済み） |
-| [第 2 話 会社の間の値段と、国境で払うお金](guide/02_Guide_TransferPrice_Tariff.md) | 第 2・4・5 章の入口 | 照合報告 §4・§5（確認問題 E2・E3） | 本体の第 2・4・5 章は未着手（用語の対応表と照合報告が根拠）。公開前 |
+| [第 2 話 会社の間の値段と、国境で払うお金](guide/02_Guide_TransferPrice_Tariff.md) | 第 2・4・5 章の入口 | 照合報告 §4・§5（確認問題 E2・E3） | 本体の第 2・4・5 章は未着手（用語の対応表と照合報告が根拠）。公開前。note の原稿 [guide/note/02_note_draft.md](guide/note/02_note_draft.md)（図 2 枚：`guide/img/`、作り方 `make_ep2_figures.py`） |
 | [第 3 話 会社ごとの決算と、グループの決算](guide/03_Guide_Consolidation.md) | 第 0・6 章の入口 | 照合報告 §1・§5、`vc_unrealized_weekly.csv` | 本体の第 6 章は未着手。公開前 |
 | [第 4 話 タイにいつ売り出すか](guide/04_Guide_Cockpit_LaunchWeek.md) | 第 0・7 章の入口 | [投入週の 1 本目](../../development/WOM_Launch_Convert_Slice1_Report.md)・[2 本目](../../development/WOM_Launch_Convert_Slice2_LimitedRaise_Report.md)、業務定義、ロードマップ v0.6 | 本体の第 7 章は未着手。公開前（note では前後編） |
 | 第 5 話 在庫が増えると、何が困る？（予定） | 第 7 章 | 用語の対応表 §5、投入週の 2 本目 §7 | 未着手（第 4 話の問 7 を受ける） |
@@ -69,5 +69,6 @@ definition: requests/WOM_Accounting_SCSim_Knowledge_System_Definition_v0.2.md（
 |---|---|---|
 | v0.1 | 2026-11-28 | 初版（Claude君） |
 | v0.4 | 2026-11-29 | 判断票 J1〜J5 を反映：ガイドと本体と根拠の関係、ガイド一覧を 3 列に・リンク、第 0 章の短い入口、未回答の問い、公開の形、位置づけ |
+| v0.4a | 2026-12-02 | 第 2 話の note 原稿と図へのリンクを追記 |
 | v0.3 | 2026-11-28 | 第 1 章の照合を反映。ファイル名から版を外した（版は各ファイルの冒頭と git の履歴で持つ） |
 | v0.2 | 2026-11-28 | GPT-MC君の会計レビューを反映（第 0 章の表現、第 1 章で未実現利益を短く説明、序章で第 7 章を予告、付録 E の 3 問） |
