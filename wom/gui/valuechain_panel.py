@@ -200,10 +200,12 @@ class ValueChainPanel(tk.Frame):
         self._btn_unreal = tk.Button(corner, text="未実現利益 —", command=self._show_unrealized,
                                      bg=BG_LIGHT, fg="#CE93D8", relief="flat", font=("Segoe UI", 8))
         # 1 箱をたどる（Cost Debugger）
-        tk.Label(corner, text="Lot_ID:", bg=BG_DARK, fg=FG_WHITE, font=("Segoe UI", 8)).pack(side="left")
+        # R5 (Cost Debugger stage 2): a light field with a yellow frame, so it reads as an input box
+        tk.Label(corner, text="Lot_ID:", bg=BG_DARK, fg="#FFD740", font=("Segoe UI", 8, "bold")).pack(side="left")
         self._lot_var = tk.StringVar(value="")
-        self._lot_entry = tk.Entry(corner, textvariable=self._lot_var, width=36, font=("Segoe UI", 8),
-                                   bg=BG_LIGHT, fg=FG_WHITE, insertbackground=FG_WHITE, relief="flat")
+        self._lot_entry = tk.Entry(corner, textvariable=self._lot_var, width=36, font=("Segoe UI", 9),
+                                   bg="#FFFDE7", fg="#000000", insertbackground="#000000", relief="solid", bd=1,
+                                   highlightthickness=2, highlightbackground="#FFD740", highlightcolor="#FFAB00")
         self._lot_entry.pack(side="left", padx=(2, 0))
         self._lot_entry.bind("<Return>", lambda _e: self._open_debugger())
         self._btn_lot = tk.Button(corner, text="1 箱をたどる", command=self._open_debugger,
@@ -216,6 +218,8 @@ class ValueChainPanel(tk.Frame):
         self._note = tk.Label(row2, textvariable=self._note_var, bg=BG_DARK, fg="#90A4AE", anchor="w",
                               justify="left", font=("Segoe UI", 8), wraplength=900)
         self._note.pack(side="left", fill="x", expand=True)
+        self._note_warn = False          # R6: the next note is a warning (yellow, bold)
+        self._note_var.trace_add("write", self._on_note_write)
 
         body = tk.PanedWindow(self, orient="horizontal", bg=BG_DARK, sashwidth=4)
         body.pack(fill="both", expand=True, padx=8, pady=4)
@@ -612,34 +616,75 @@ class ValueChainPanel(tk.Frame):
 
     # ── Cost Debugger（1 箱をたどる） ─────────────────────────────────
     def close_debuggers(self) -> None:
-        """close every open Cost Debugger window (they belong to the ledger shown until now)"""
+        """close every open Cost Debugger window (they belong to the ledger shown until now);
+        a B case being computed in one of them is dropped when it returns"""
         for w in list(getattr(self, "_debuggers", {}).values()):
             w.close()
         if hasattr(self, "_debuggers"):
             self._debuggers.clear()
+        self._front_debugger = None
+
+    def _on_note_write(self, *_):
+        self._note_is_warning = self._note_warn
+        if self._note_warn:
+            self._note.configure(fg="#FFD740", font=("Segoe UI", 9, "bold"))
+            self._note_warn = False
+        else:
+            self._note.configure(fg="#90A4AE", font=("Segoe UI", 8))
+
+    def _clear_warning(self) -> None:
+        """a lot opened: the warning of an earlier try is no longer true"""
+        if getattr(self, "_note_is_warning", False):
+            self._note_var.set("")
+        w = getattr(self, "_front_debugger", None)
+        if w is not None and w.exists():
+            w.show_notice("")
+
+    def _warn(self, text: str) -> None:
+        """R6: a warning in yellow on this panel, and at the top of the Cost Debugger in front (if any)"""
+        self._note_warn = True
+        self._note_var.set(text)
+        w = getattr(self, "_front_debugger", None)
+        if w is not None and w.exists():
+            w.show_notice(text)
+
+    def _debugger_focused(self, w) -> None:
+        self._front_debugger = w
+
+    def _current_ledger(self):
+        """(plan ID, ledger result) on the screen now — a Cost Debugger drops a late B result otherwise"""
+        return self._current_run_id, self._result
 
     def _open_debugger(self):
         lot = self._lot_var.get().strip()
-        res = self._result
         if not lot:
-            self._note_var.set("1 箱をたどる：Lot_ID を入れてください（例 COS_Cream:SG_EC:2028-W30:00001）")
+            self._warn("1 箱をたどる：Lot_ID を入れてください（例 COS_Cream:SG_EC:2028-W30:00001）")
             return
+        self.open_lot(lot)
+
+    def open_lot(self, lot: str, case_b=None):
+        """open (or bring to the front) the Cost Debugger of `lot`. `case_b`: a B case computed in another
+        window (opened from its ⑨): the new window shows the same A / B comparison"""
+        res = self._result
         if res is None or res.get("plan_id") != self._current_run_id:
-            self._note_var.set("1 箱をたどる：今の計画の台帳がまだありません（Planning Engine の実行後、台帳ができてから）")
+            self._warn("1 箱をたどる：今の計画の台帳がまだありません（Planning Engine の実行後、台帳ができてから）")
             return
         lines = res.get("lines")
         if lines is None or lot not in lines:
-            self._note_var.set(f"1 箱をたどる：この台帳には Lot_ID {lot} の明細の行がありません")
+            self._warn(f"1 箱をたどる：この台帳には Lot_ID {lot} の明細の行がありません")
             return
-        key = (res["plan_id"], id(res), lot)
+        key = (res["plan_id"], id(res), lot, id(case_b) if case_b is not None else None)
+        self._clear_warning()
         w = self._debuggers.get(key)
         if w is not None and w.exists():
             w.lift()
             return
         try:
             from wom.gui.cost_debugger import CostDebuggerWindow
-            self._debuggers[key] = CostDebuggerWindow(self, res, lot)
+            self._debuggers[key] = CostDebuggerWindow(self, res, lot, opener=self.open_lot,
+                                                      is_current=self._current_ledger, case_b=case_b,
+                                                      on_focus=self._debugger_focused)
         except Exception as exc:      # shown, not swallowed
             import traceback
             print(f"[CostDebugger] failed:\n{traceback.format_exc()}")
-            self._note_var.set(f"1 箱をたどる：ウィンドウを開けませんでした：{exc}")
+            self._warn(f"1 箱をたどる：ウィンドウを開けませんでした：{exc}")
