@@ -7,7 +7,7 @@ handoff:
   target_commit: "7ac2b29（着手時の HEAD）"
   acceptance:
     ref: "requests/RequestLetter_CostDebugger_Slice1_OneLot_to_CodeKun.md §5"
-  status: "実装済み・試験は緑。実機の確認待ち"
+  status: "実装済み・試験は緑。実機で確認済み（大杉さん、2026-12-05）"
   stop_reasons: []
   next: owner
 ---
@@ -71,7 +71,7 @@ Value Chain の画面の右上に **Lot_ID の欄と「1 箱をたどる」** �
 ## 実機で確かめる手順（大杉さん）
 
 1. `python -m main` → 化粧品の正式なサンプル（`data/sample/cosmetics-sg-th-2027-2029`）を Load Model Folder（推奨のプラグインの組）→ Run Planning Engine。
-2. Management → Value Chain。台帳ができたら右上の Lot_ID 欄に `COS_Cream:SG_EC:2028-W30:00001` を入れて Enter。
+2. Management → Value Chain。台帳ができたら、2 段目（「金額は、評価できた明細の合計…」の説明の右、紫の「未実現利益」ボタンの左）の **「Lot_ID:」の右の暗い入力欄**に `COS_Cream:SG_EC:2028-W30:00001` を入れて Enter。
 3. ③ の 3 行（72,480／239,352／311,832）と ④ の W28 の行（120,000／47,520／72,480）を確かめ、⑦ の行を選んで ②・③ の強調を見る。「1 個あたり」も切り替える。
 4. 存在しない Lot_ID で説明の行が出ること、計画をもう一度実行するとウィンドウが閉じることを確かめる。
 
@@ -82,3 +82,7 @@ Value Chain の画面の右上に **Lot_ID の欄と「1 箱をたどる」** �
 ## 段 2 へ
 
 移転価格・関税を画面で変えて同じ箱を並べる機能は作っていません（依頼書 §6）。
+
+## 実機の確認（大杉さん、2026-12-05）
+
+手順 1〜4 をすべて確認：③・④・⑤ の数字（箱 1 つ・1 個あたり）、⑦ の行を選んだときの ②・③ の強調、無い Lot_ID の説明（Value Chain の画面の側）、計画のやり直しでウィンドウが閉じること。気づいた直す候補（1 個あたりの 0.5 円の丸め、旅程の 6 行目の高さ、⑦ の選択行の色、「読まれる所」の列の幅、Lot_ID の欄と説明の見えにくさ）は段 2 の依頼書で扱う（Claude君）。
