@@ -16,6 +16,9 @@ Management の中の「Value Chain」（RequestLetter_StageD_Phase1 Part 2）
 - 外部チャネル（②）：「グループの外部売上（卸）」「外部チャネルの消費者への販売（観測）」
   「外部チャネルの在庫（観測）」を別の行で出す
 - 今の計画の台帳でなければ数字を出さない（計画 ID で確かめる。PPC の表示と同じ規則）
+- 「1 箱をたどる」：Lot_ID を入れると Cost Debugger（wom/gui/cost_debugger.py）のウィンドウを開く。
+  台帳づくりで金額の明細を Lot_ID ごとに残す（結果の `lines`）。計画の切り替え・台帳の作り直し・画面を
+  空にしたときは、開いている Cost Debugger をすべて閉じる（RequestLetter_CostDebugger_Slice1_OneLot）
 """
 from __future__ import annotations
 
@@ -129,6 +132,7 @@ class ValueChainPanel(tk.Frame):
         self._result = None          # the ledger shown (dict from build_ledger + extras)
         self._building_for = ""
         self._round_var = None
+        self._debuggers = {}         # (plan_id, id(result), lot) -> CostDebuggerWindow
         self._build_ui()
         self.clear("Planning Engine を実行すると、今の計画から台帳を作って表示します")
 
@@ -195,6 +199,16 @@ class ValueChainPanel(tk.Frame):
                                  bg=BG_LIGHT, fg="#81D4FA", relief="flat", font=("Segoe UI", 8))
         self._btn_unreal = tk.Button(corner, text="未実現利益 —", command=self._show_unrealized,
                                      bg=BG_LIGHT, fg="#CE93D8", relief="flat", font=("Segoe UI", 8))
+        # 1 箱をたどる（Cost Debugger）
+        tk.Label(corner, text="Lot_ID:", bg=BG_DARK, fg=FG_WHITE, font=("Segoe UI", 8)).pack(side="left")
+        self._lot_var = tk.StringVar(value="")
+        self._lot_entry = tk.Entry(corner, textvariable=self._lot_var, width=36, font=("Segoe UI", 8),
+                                   bg=BG_LIGHT, fg=FG_WHITE, insertbackground=FG_WHITE, relief="flat")
+        self._lot_entry.pack(side="left", padx=(2, 0))
+        self._lot_entry.bind("<Return>", lambda _e: self._open_debugger())
+        self._btn_lot = tk.Button(corner, text="1 箱をたどる", command=self._open_debugger,
+                                  bg=BG_LIGHT, fg="#69F0AE", relief="flat", font=("Segoe UI", 8))
+        self._btn_lot.pack(side="left", padx=(2, 10))
         for b in (self._btn_unreal, self._btn_unvalued, self._btn_missing, self._btn_fx):
             b.pack(side="left", padx=2)
 
@@ -235,6 +249,8 @@ class ValueChainPanel(tk.Frame):
     # ── state ─────────────────────────────────────────────────────
     def set_current_plan(self, run_id: str) -> None:
         """The plan on the screen. A ledger of another plan is never shown."""
+        if (run_id or "") != self._current_run_id:
+            self.close_debuggers()
         self._current_run_id = run_id or ""
         if self._result is not None and self._result["plan_id"] != self._current_run_id:
             self.clear("今の計画の台帳ではありません（作り直しています）")
@@ -245,6 +261,7 @@ class ValueChainPanel(tk.Frame):
         return ROUND2_LABEL if self._round_var.get() == "r2" else ROUND_LABEL
 
     def clear(self, message: str) -> None:
+        self.close_debuggers()
         self._result = None
         self._band_msg = message
         self._band_var.set(f"{self._round_label()}　｜　{message}")
@@ -279,7 +296,10 @@ class ValueChainPanel(tk.Frame):
         def work():
             try:
                 from wom.valuechain.run import build_ledger
-                res = build_ledger(sc_tree, model_dir, run_id, records=records)
+                from wom.gui.cost_debugger import LotLines
+                lines = LotLines()       # the money lines by Lot_ID (for the Cost Debugger)
+                res = build_ledger(sc_tree, model_dir, run_id, sink=lines, records=records)
+                res["lines"] = lines
                 err = None
             except Exception as exc:          # shown on the panel, not swallowed
                 import traceback
@@ -304,6 +324,7 @@ class ValueChainPanel(tk.Frame):
         if res["plan_id"] != self._current_run_id:
             self.clear("今の計画の台帳ではありません（表示しません）")
             return
+        self.close_debuggers()       # they belonged to the ledger shown before
         self._result = res
         m, led = res["masters"], res["ledger"]
         labels = res["records"].week_labels
@@ -588,3 +609,37 @@ class ValueChainPanel(tk.Frame):
         u = (a[a["n_unvalued"] > 0].groupby(["entity", "kind", "scope", "family", "price_type"])["n_unvalued"]
              .sum().reset_index().sort_values("n_unvalued", ascending=False))
         self._popup("未評価の明細（件数）", u)
+
+    # ── Cost Debugger（1 箱をたどる） ─────────────────────────────────
+    def close_debuggers(self) -> None:
+        """close every open Cost Debugger window (they belong to the ledger shown until now)"""
+        for w in list(getattr(self, "_debuggers", {}).values()):
+            w.close()
+        if hasattr(self, "_debuggers"):
+            self._debuggers.clear()
+
+    def _open_debugger(self):
+        lot = self._lot_var.get().strip()
+        res = self._result
+        if not lot:
+            self._note_var.set("1 箱をたどる：Lot_ID を入れてください（例 COS_Cream:SG_EC:2028-W30:00001）")
+            return
+        if res is None or res.get("plan_id") != self._current_run_id:
+            self._note_var.set("1 箱をたどる：今の計画の台帳がまだありません（Planning Engine の実行後、台帳ができてから）")
+            return
+        lines = res.get("lines")
+        if lines is None or lot not in lines:
+            self._note_var.set(f"1 箱をたどる：この台帳には Lot_ID {lot} の明細の行がありません")
+            return
+        key = (res["plan_id"], id(res), lot)
+        w = self._debuggers.get(key)
+        if w is not None and w.exists():
+            w.lift()
+            return
+        try:
+            from wom.gui.cost_debugger import CostDebuggerWindow
+            self._debuggers[key] = CostDebuggerWindow(self, res, lot)
+        except Exception as exc:      # shown, not swallowed
+            import traceback
+            print(f"[CostDebugger] failed:\n{traceback.format_exc()}")
+            self._note_var.set(f"1 箱をたどる：ウィンドウを開けませんでした：{exc}")

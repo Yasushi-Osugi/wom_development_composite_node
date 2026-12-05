@@ -83,6 +83,7 @@ AREAS = {
     "test_valuechain_customs_value.py": ("ppc",),
     "test_valuechain_trade_terms.py": ("ppc",),
     "test_valuechain_panel_unrealized.py": ("ppc", "gui"),
+    "test_cost_debugger_one_lot.py": ("ppc", "gui"),
     # allocation (Management layer)
     "test_allocation_analytics.py": ("allocation",),
     "test_allocation_cli.py": ("allocation",),
