@@ -82,6 +82,7 @@ AREAS = {
     "test_valuechain_distributor_mdf.py": ("ppc",),
     "test_valuechain_customs_value.py": ("ppc",),
     "test_valuechain_trade_terms.py": ("ppc",),
+    "test_valuechain_assembly_merge.py": ("ppc",),
     "test_valuechain_panel_unrealized.py": ("ppc", "gui"),
     "test_cost_debugger_one_lot.py": ("ppc", "gui"),
     "test_cost_debugger_compare.py": ("ppc", "gui"),

@@ -718,6 +718,9 @@ class Ledger:
                         for k in range(3):
                             keep.cost[b][k] += other.cost[b][k]
                     keep.valued = keep.valued and other.valued
+                    # a part that arrived earlier may already carry this node's costs: keep the mark,
+                    # or the costs are booked again on the merged record (parts arriving in different weeks)
+                    keep.costs_done |= other.costs_done
                     if _isnan(keep.purchase[0]) is False and not _isnan(other.purchase[0]):
                         if keep.purchase[1] == other.purchase[1]:
                             keep.purchase = (keep.purchase[0] + other.purchase[0], keep.purchase[1])
