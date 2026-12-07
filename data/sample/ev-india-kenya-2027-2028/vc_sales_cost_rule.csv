@@ -1,0 +1,4 @@
+node_id,product_id,cost_item,ppc_cost_type,basis,rate,currency,note
+KE_NBO_Own,EV_C,store_operating,sga_cost,revenue,0.08,KES,直営ショールームの運営・販売費 8%
+KE_Online_Fleet,EV_C,payment_platform_fee,sga_cost,revenue,0.05,KES,EC 基盤・フリート営業 5%
+KE_Dealer,EV_C,distributor_mdf,marketing_cost,revenue,0.02,KES,ディーラー向け販促協賛金 2%（負担：ケニア販社）

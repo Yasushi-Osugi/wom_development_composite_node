@@ -1,0 +1,5 @@
+entity_id,entity_name,kind,functional_currency,consolidated
+E_IN,インド本社（メーカー）,group,INR,1
+E_KE,ケニア販社,group,KES,1
+EXT_SUP_IN,外部の供給者（インド）,external_supplier,INR,0
+EXT_CH_KE_DEALER,外部のディーラー網（ケニア）,external_channel,KES,0

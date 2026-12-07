@@ -1,0 +1,4 @@
+sku_id,region,src_region,dst_region,hs_code,product_type,assembly_cost_usd_per_lot
+EV_C,KE_NBO_Own,IN,KE,870380,finished_goods,0
+EV_C,KE_Dealer,IN,KE,870380,finished_goods,0
+EV_C,KE_Online_Fleet,IN,KE,870380,finished_goods,0

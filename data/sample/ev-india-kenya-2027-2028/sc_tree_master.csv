@@ -1,0 +1,12 @@
+node_name,parent_node,product_name,node_type,side,lt_wks,region,ss_days,buffering_stock_flag,description,supply_role,bom_qty,yield_rate,init_stock_days,demand_envelope
+SP_EV_C_KE,,EV_C,supply_point,outbound,0,,,0,"Supply Point bridge (EV_C, ケニア向け需給調整・仮想)",,,,,
+DC_Mombasa_Port,SP_EV_C_KE,EV_C,dad,outbound,4,KE,14,1,モンバサ港の輸入 DC（保税・通関・PDI 前在庫）。lt_wks 4 = インド南部の港→モンバサの海上輸送＋荷役・通関,,,,,
+DC_Nairobi,DC_Mombasa_Port,EV_C,dad,outbound,1,KE,7,0,ナイロビ DC。lt_wks 1 = モンバサ→ナイロビ 鉄道・トラック,,,,,
+KE_NBO_Own,DC_Nairobi,EV_C,leaf_out,outbound,1,KE_NBO_Own,,0,ナイロビ直営ショールーム（自社 ①）,,,,,
+KE_Dealer,DC_Nairobi,EV_C,leaf_out,outbound,1,KE_Dealer,,0,地方の外部ディーラー網（モンバサ・キスム・ナクル、外部 ②、sell-in）,,,,,
+KE_Online_Fleet,DC_Nairobi,EV_C,leaf_out,outbound,1,KE_Online_Fleet,,0,オンライン直販・法人フリート（自社ネット ③）,,,,,
+Assembly_IN_C,,EV_C,mom,inbound,,IN,,0,インド南部の組立工場（C model、ケニア向け割当）,,,,,
+Battery_Pack_Yard,Assembly_IN_C,EV_C,stockyard,inbound,0,IN,,0,電池パック部材置場（Kitting Gate、工場構内 LT 0）,,,,,
+Drive_Body_Kit_Yard,Assembly_IN_C,EV_C,stockyard,inbound,0,IN,,0,駆動・車体キット部材置場（Kitting Gate、工場構内 LT 0）,,,,,
+Battery_Pack_IN,Battery_Pack_Yard,EV_C,leaf_in,inbound,2,IN,,0,電池パック供給者（インド国内、セル輸入・パック組立）,,,,,
+Drive_Body_Kit_IN,Drive_Body_Kit_Yard,EV_C,leaf_in,inbound,1,IN,,0,モーター・インバーター・車体部品の供給者（工場近郊）,,,,,

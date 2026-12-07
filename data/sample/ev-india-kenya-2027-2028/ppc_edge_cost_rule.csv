@@ -1,0 +1,7 @@
+edge_id,product_id,cost_type,basis,rate,fixed_amount,currency
+Assembly_IN_C->DC_Mombasa_Port,EV_C,logistics_cost,per_lot,0,1200,USD
+Assembly_IN_C->DC_Mombasa_Port,EV_C,insurance_cost,per_lot,0.005,0,USD
+DC_Mombasa_Port->DC_Nairobi,EV_C,logistics_cost,per_lot,0,50000,KES
+DC_Nairobi->KE_NBO_Own,EV_C,logistics_cost,per_lot,0,8000,KES
+DC_Nairobi->KE_Dealer,EV_C,logistics_cost,per_lot,0,25000,KES
+DC_Nairobi->KE_Online_Fleet,EV_C,logistics_cost,per_lot,0,10000,KES

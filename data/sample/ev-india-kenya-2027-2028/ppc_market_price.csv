@@ -1,0 +1,4 @@
+market_node,product_id,week,market_price,currency
+KE_NBO_Own,EV_C,2026-W37,2900000,KES
+KE_Dealer,EV_C,2026-W37,2550000,KES
+KE_Online_Fleet,EV_C,2026-W37,2750000,KES

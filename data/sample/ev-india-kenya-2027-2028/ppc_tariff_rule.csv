@@ -1,0 +1,3 @@
+edge_id,from_country,to_country,product_id,hs_code,tariff_rate,tariff_basis
+Assembly_IN_C->DC_Mombasa_Port,IN,KE,EV_C,870380,0.25,transfer_price
+DC_Mombasa_Port->DC_Nairobi,KE,KE,EV_C,870380,0.0,transfer_price

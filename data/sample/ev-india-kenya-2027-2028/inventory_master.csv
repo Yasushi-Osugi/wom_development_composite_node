@@ -1,0 +1,4 @@
+sku_id,region,on_hand_qty,on_order_qty,week
+EV_C,KE_NBO_Own,0,0,2027-W01
+EV_C,KE_Dealer,0,0,2027-W01
+EV_C,KE_Online_Fleet,0,0,2027-W01

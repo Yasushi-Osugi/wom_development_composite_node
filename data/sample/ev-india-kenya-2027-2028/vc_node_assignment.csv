@@ -1,0 +1,12 @@
+node_id,product_id,entity_id,channel_type,local_currency
+Battery_Pack_IN,EV_C,EXT_SUP_IN,,
+Drive_Body_Kit_IN,EV_C,EXT_SUP_IN,,
+Battery_Pack_Yard,EV_C,E_IN,,
+Drive_Body_Kit_Yard,EV_C,E_IN,,
+Assembly_IN_C,EV_C,E_IN,,
+SP_EV_C_KE,EV_C,E_IN,,
+DC_Mombasa_Port,EV_C,E_KE,,
+DC_Nairobi,EV_C,E_KE,,
+KE_NBO_Own,EV_C,E_KE,own,KES
+KE_Dealer,EV_C,EXT_CH_KE_DEALER,external,KES
+KE_Online_Fleet,EV_C,E_KE,online,KES

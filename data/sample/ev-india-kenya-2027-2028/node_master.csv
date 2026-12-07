@@ -1,0 +1,10 @@
+node_id,node_name,node_type,lat,lon,sku_id,region,description
+Assembly_IN_C,インド南部の組立工場（C model）,mother_plant,12.83,79.95,EV_C,IN,EV 組立。ケニア向け割当 16 台/週
+Battery_Pack_IN,電池パック供給者（インド南部）,sku_supplier,12.97,80.05,EV_C,IN,電池パック
+Drive_Body_Kit_IN,駆動・車体キット供給者（インド南部）,sku_supplier,12.7,79.9,EV_C,IN,モーター・インバーター・車体
+SP_EV_C_KE,SP_EV_C_KE（ケニア向け需給調整・仮想）,procurement,13.08,80.27,,KE,仮想の供給点
+DC_Mombasa_Port,モンバサ港 輸入 DC,region_dc,-4.05,39.66,,KE,保税・通関・在庫バッファ
+DC_Nairobi,ナイロビ DC,region_dc,-1.32,36.9,,KE,PDI・国内配送
+KE_NBO_Own,ナイロビ直営ショールーム,marketing,-1.29,36.82,,KE_NBO_Own,自社 ①
+KE_Dealer,地方ディーラー網（代表地点：ナクル）,marketing,-0.3,36.07,,KE_Dealer,外部 ②
+KE_Online_Fleet,オンライン直販・フリート（ナイロビ）,marketing,-1.27,36.8,,KE_Online_Fleet,自社ネット ③

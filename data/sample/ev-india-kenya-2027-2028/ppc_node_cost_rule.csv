@@ -1,0 +1,8 @@
+node_id,product_id,cost_type,basis,rate,fixed_amount,currency,note
+Assembly_IN_C,EV_C,conversion_cost,per_lot,0,80000,INR,組立労務費・工場間接費 INR/台
+DC_Mombasa_Port,EV_C,conversion_cost,per_lot,0,202500,KES,"物品税 10%（(CIF＋輸入関税)×10% の固定額近似、CIF≈USD 12,560）KES/台"
+DC_Mombasa_Port,EV_C,warehouse_cost,per_lot,0,120000,KES,"IDF 2.5%＋RDL 2%（CIF 比、約 73,000）＋港湾・通関・保税保管 約 47,000 KES/台"
+DC_Nairobi,EV_C,warehouse_cost,per_lot,0,25000,KES,PDI（納車前点検）・保管 KES/台
+KE_NBO_Own,EV_C,sga_cost,revenue,0.08,0,KES,直営ショールームの運営・販売費 売上の 8%
+KE_Dealer,EV_C,marketing_cost,revenue,0.02,0,KES,ディーラー向け販促協賛金（MDF）卸売額の 2%（負担：ケニア販社）
+KE_Online_Fleet,EV_C,sga_cost,revenue,0.05,0,KES,EC 基盤・フリート営業 売上の 5%

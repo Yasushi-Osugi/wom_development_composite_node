@@ -1,0 +1,4 @@
+sku_id,sku_name,region,uom,unit_cost,safety_stock_wks,lead_time_wks,order_multiple,max_order_qty,shelf_life_wks,active,selling_price,dso_wks,dpo_wks
+EV_C,EV C model (Kenya),KE_NBO_Own,EA,,,,,,,True,,,
+EV_C,EV C model (Kenya),KE_Dealer,EA,,,,,,,True,,,
+EV_C,EV C model (Kenya),KE_Online_Fleet,EA,,,,,,,True,,,

@@ -1,0 +1,4 @@
+sku_id,leaf_node_name,mom_node_id,priority
+EV_C,KE_NBO_Own,IN:mom:Assembly_IN_C:EV_C,1
+EV_C,KE_Dealer,IN:mom:Assembly_IN_C:EV_C,1
+EV_C,KE_Online_Fleet,IN:mom:Assembly_IN_C:EV_C,1
