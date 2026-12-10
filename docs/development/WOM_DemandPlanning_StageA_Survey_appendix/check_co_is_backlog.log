@@ -1,0 +1,4 @@
+OUT:Sales:EC:P1 最後の週末に残る要求 0 [] （CO の行き先なし）
+OUT:Sales:EC:P1 不一致の週 0 | CO の全週の和 4 | 届かなかった lot 0 | 遅れた lot 3
+OUT:Sales:ST:P1 最後の週末に残る要求 2 ['P1:ST:2027-W01:00001', 'P1:ST:2027-W16:00001'] （CO の行き先なし）
+OUT:Sales:ST:P1 不一致の週 0 | CO の全週の和 15 | 届かなかった lot 2 | 遅れた lot 0

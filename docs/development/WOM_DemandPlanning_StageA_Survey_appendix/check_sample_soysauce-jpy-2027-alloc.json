@@ -1,0 +1,85 @@
+{
+ "model": "data/sample/soysauce-jpy-2027-alloc",
+ "plugins": "BufferingStockOptimizerPlugin,CapacityOverridePlugin,HolidayCalendarPlugin",
+ "mode": "identity",
+ "leaves": [
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_US_West",
+   "requests": 17588,
+   "unshipped_end": 4607,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 178245,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  },
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_US_East",
+   "requests": 17588,
+   "unshipped_end": 4746,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 184486,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  },
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_JP",
+   "requests": 30150,
+   "unshipped_end": 6366,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 241293,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  },
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_FR",
+   "requests": 15075,
+   "unshipped_end": 4068,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 158128,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  },
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_BE",
+   "requests": 10050,
+   "unshipped_end": 2711,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 105342,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  },
+  {
+   "product": "Soy_Sauce",
+   "leaf": "Rest_NL",
+   "requests": 10050,
+   "unshipped_end": 2712,
+   "late": 0,
+   "early": 0,
+   "CO_sum_weeks": 105419,
+   "weeks_CO_ne_backlog": 0,
+   "S_week_ne_lot_week": 0,
+   "plan_mode": "pull",
+   "is_decoupling": false
+  }
+ ]
+}
