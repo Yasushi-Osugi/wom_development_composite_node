@@ -1,0 +1,10 @@
+﻿sku_id,region,week_index,week,open_carried,open_undetermined,new_requests,policy_fulfilled,policy_fulfilled_on_time,policy_fulfilled_carried,policy_fulfilled_undetermined,lost_demand,lost_not_available,lost_expired,lost_other,lost_shipped_later_in_plan,end_carried,end_undetermined,undetermined_to_carried,plan_shipped,balance_ok
+P1,EC,6,2027-W07,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,2,True
+P1,EC,9,2027-W10,0,0,6,6,6,0,0,0,0,0,0,0,0,0,0,6,True
+P1,EC,12,2027-W13,0,0,5,2,2,0,0,0,0,0,0,0,3,0,0,2,True
+P1,EC,13,2027-W14,3,0,0,2,0,2,0,0,0,0,0,0,1,0,0,2,True
+P1,EC,14,2027-W15,1,0,0,1,0,1,0,0,0,0,0,0,0,0,0,1,True
+P1,EC,15,2027-W16,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,2,True
+P1,ST,0,2027-W01,0,0,1,0,0,0,0,1,1,0,0,0,0,0,0,0,True
+P1,ST,9,2027-W10,0,0,4,4,4,0,0,0,0,0,0,0,0,0,0,4,True
+P1,ST,15,2027-W16,0,0,1,0,0,0,0,1,1,0,0,0,0,0,0,0,True

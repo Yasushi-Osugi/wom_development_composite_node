@@ -1,0 +1,11 @@
+﻿source_demand_ref,sku_id,region,request_week,lost_week,lost_demand_qty,lost_demand_lots,lot_id,lost_reason,lost_basis,shipped_later_in_plan_qty,shipped_later_week,plan_boundary_flag,policy_version
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00001,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00002,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00003,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00004,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00005,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00006,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00007,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00008,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00009,expired,assumed,1,2027-W13,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W12,1,1,P1:EC:2027-W10:00010,expired,assumed,1,2027-W13,0,test@v

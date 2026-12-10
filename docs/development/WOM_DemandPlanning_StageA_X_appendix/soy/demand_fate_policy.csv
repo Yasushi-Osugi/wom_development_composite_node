@@ -1,0 +1,3 @@
+sku_id,region,fate,carry_expire_weeks,reason
+Soy_Sauce,JP,carry,2,試行：国内は確定注文として 2 週待つ（仮置き）
+Soy_Sauce,US_W,carry,,試行：期限なしで繰り越す（仮置き）

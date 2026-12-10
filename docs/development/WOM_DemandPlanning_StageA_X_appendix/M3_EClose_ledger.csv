@@ -1,0 +1,3 @@
+﻿source_demand_ref,sku_id,region,request_week,lost_week,lost_demand_qty,lost_demand_lots,lot_id,lost_reason,lost_basis,shipped_later_in_plan_qty,shipped_later_week,plan_boundary_flag,policy_version
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W10,10,1,P1:EC:2027-W10:00009,not_available,assumed,10,2027-W12,0,test@v
+P1|EC|2027-W10,P1,EC,2027-W10,2027-W10,10,1,P1:EC:2027-W10:00010,not_available,assumed,10,2027-W12,0,test@v

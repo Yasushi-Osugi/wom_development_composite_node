@@ -1,0 +1,11 @@
+﻿lot_id,sku_id,region,request_week,ship_week,fate,carry_expire_weeks,category,event_week,lost_reason,shipped_later_in_plan,plan_boundary_flag,undetermined_until,rule_reason
+P1:EC:2027-W10:00001,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00002,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00003,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00004,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00005,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00006,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00007,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00008,P1,EC,2027-W10,2027-W10,lose,,on_time,2027-W10,,0,0,,test
+P1:EC:2027-W10:00009,P1,EC,2027-W10,2027-W12,lose,,lost,2027-W10,not_available,1,0,,test
+P1:EC:2027-W10:00010,P1,EC,2027-W10,2027-W12,lose,,lost,2027-W10,not_available,1,0,,test

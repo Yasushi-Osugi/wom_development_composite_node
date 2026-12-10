@@ -1,0 +1,42 @@
+{
+ "model": "C:\\Users\\ohsug\\WOM_V0R2M1_new_cockpit\\wom-v1r6m0_BS-SEAF\\output\\demand_fate_x\\model_soy",
+ "policy_version": "demand_fate_policy.csv@sha256:f6706d81b84d",
+ "plugins": "safe",
+ "lot_flow_mode": "identity",
+ "report_start": "2027-W01",
+ "report_start_source": "最初の非ゼロ需要週",
+ "cpu_size": 1,
+ "unit_note": "週の収支・区分の数は lot。台帳の数量は lot × cpu_size",
+ "totals": {
+  "requests": 100501,
+  "on_time": 75291,
+  "carried_fulfilled": 0,
+  "fulfilled_undetermined": 0,
+  "lost": 20603,
+  "end_carry": 4607,
+  "undetermined": 0,
+  "policy_fulfilled": 75291,
+  "lost_demand": 20603,
+  "lost_shipped_later_in_plan": 0,
+  "plan_shipped": 75291,
+  "identity": true
+ },
+ "checks_ok": true,
+ "policy_rows": [
+  {
+   "sku_id": "Soy_Sauce",
+   "region": "JP",
+   "fate": "carry",
+   "carry_expire_weeks": 2,
+   "reason": "試行：国内は確定注文として 2 週待つ（仮置き）"
+  },
+  {
+   "sku_id": "Soy_Sauce",
+   "region": "US_W",
+   "fate": "carry",
+   "carry_expire_weeks": null,
+   "reason": "試行：期限なしで繰り越す（仮置き）"
+  }
+ ],
+ "default_for_missing_rows": "lose"
+}
