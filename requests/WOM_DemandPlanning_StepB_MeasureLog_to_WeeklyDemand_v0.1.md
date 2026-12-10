@@ -3,7 +3,7 @@ title: 需要計画の段 B：4P の施策の変更記録から、週次の需�
 version: v0.1
 date: 2026-12-11
 author: Claude君（設計）
-status: 設計案。判断事項（§7）は 2026-12-11 に、3 点とも推奨どおり決定（大杉さん）。コードはまだ作らない。
+status: 実装済み（Code君、2026-12-11。報告 docs/development/WOM_DemandPlanning_StepB_Report.md）。判断事項（§7）は 3 点とも推奨どおり決定（大杉さん）。
 parent: requests/WOM_DemandPlanning_4P_Definition_v0.1.md の §6 段 B・段 C
 related:
   - requests/WOM_DemandPlanning_StageA_Quantities_and_DemandFate_v0.1.md（段階 A。指定表は別の入力）
@@ -88,7 +88,7 @@ related:
 2. 丸めは、既存と同じく四捨五入（0.5 は切り上げ）。lot の整数にそろえる。
 3. 出力の並びと形式は、既存の道具と同じにする（4 列、LF）。並びは、**通常の期間は `channel_launch` の行の順、助走の部分は既存の道具と同じ順**（助走の正規形）。これを変えると、既存の助走の処理が書き直してしまうため。
 4. `demand_generation_log.json` に、入力の記録の内容と sha256、期間、製品 × 販路ごとの合計、**各週の量が、どの施策の行から出たか**を残す。週ごとに、開始（`channel_launch`）・その週に適用された `steady_level`・立ち上がり（`launch_ramp`）の、それぞれの `measure_id` と `version` を記録し、入力の記録の行（行番号・sha256）と対応づける。
-5. 止める条件（理由と直し方を出す。黙った既定値を作らない）：`channel_launch` がない／重複、`launch_ramp` が複数、`launch_ramp` の `start_week` が `channel_launch` と違う、同じ開始週の `steady_level` の重複、同じ `measure_id` の複数の版、`end_week` が空でない、`start_week` が期間の外、数値が不正・負、種類・4P の値が未対応、販路が計画の木に無い、`evidence_class` が空・未知の値、鍵の重複。
+5. 止める条件（理由と直し方を出す。黙った既定値を作らない）：`channel_launch` がない／重複、`launch_ramp` が複数、`launch_ramp` の `start_week` が `channel_launch` と違う、同じ開始週の `steady_level` の重複、同じ `measure_id` の複数の版、`end_week` が空でない、`start_week` が期間の外、数値が不正・負、種類・4P の値が未対応、販路が計画の木に無い、`evidence_class` が空・未知の値、鍵の重複、**`steady_level` の開始週が販売開始より前、使わない `param_2` に値がある、`measure_kind` と `p_type` の組み合わせの違い**（最後の 3 つは、書いた値が効かないのに黙って通る場合なので、Code君の実装で追加。2026-12-11）。
 6. **対象外**：価格・通貨の照合（既存の道具が `ppc_market_price.csv` と照合する確認）は、この入力の表に価格・通貨が無いので、段 B では行わない。実在名の検出は、道具の中では行わず、**commit する記録の表を、既存の `tests/test_no_real_names.py` の対象にする**（設計書と依頼書で同じ扱い）。
 
 ## 6. 受入の条件（段 B の完了）

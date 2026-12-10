@@ -1,0 +1,628 @@
+{
+ "tool": "tools.gen_demand_from_measure_log",
+ "measure_log_path": "output/demand_stepB/model/plan_measure_log.csv",
+ "measure_log_sha256": "790f75867eb98beecdfc31761c9cbca08b61988db1dfbd89a64eeec5baa87c73",
+ "measure_log_rows": [
+  {
+   "measure_id": "M01_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Serum",
+   "region": "SG_Store",
+   "start_week": "2027-W14",
+   "end_week": "",
+   "param_1": "4",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 2
+  },
+  {
+   "measure_id": "M01_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Serum",
+   "region": "SG_Store",
+   "start_week": "2027-W14",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 3
+  },
+  {
+   "measure_id": "M02_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Serum",
+   "region": "SG_EC",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "3",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 4
+  },
+  {
+   "measure_id": "M02_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Serum",
+   "region": "SG_EC",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 5
+  },
+  {
+   "measure_id": "M03_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Serum",
+   "region": "SG_Distributor",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "6",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 6
+  },
+  {
+   "measure_id": "M03_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Serum",
+   "region": "SG_Distributor",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 7
+  },
+  {
+   "measure_id": "M04_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Cream",
+   "region": "SG_Store",
+   "start_week": "2027-W14",
+   "end_week": "",
+   "param_1": "3",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 8
+  },
+  {
+   "measure_id": "M04_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Cream",
+   "region": "SG_Store",
+   "start_week": "2027-W14",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 9
+  },
+  {
+   "measure_id": "M05_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Cream",
+   "region": "SG_EC",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "2",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 10
+  },
+  {
+   "measure_id": "M05_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Cream",
+   "region": "SG_EC",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 11
+  },
+  {
+   "measure_id": "M06_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Cream",
+   "region": "SG_Distributor",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "5",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 12
+  },
+  {
+   "measure_id": "M06_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Cream",
+   "region": "SG_Distributor",
+   "start_week": "2027-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 13
+  },
+  {
+   "measure_id": "M07_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Serum",
+   "region": "TH_Distributor",
+   "start_week": "2028-W01",
+   "end_week": "",
+   "param_1": "4",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 14
+  },
+  {
+   "measure_id": "M07_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Serum",
+   "region": "TH_Distributor",
+   "start_week": "2028-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 15
+  },
+  {
+   "measure_id": "M08_LAUNCH",
+   "version": "v1",
+   "p_type": "place",
+   "measure_kind": "channel_launch",
+   "sku_id": "COS_Cream",
+   "region": "TH_Distributor",
+   "start_week": "2028-W01",
+   "end_week": "",
+   "param_1": "3",
+   "param_2": "",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 16
+  },
+  {
+   "measure_id": "M08_RAMP",
+   "version": "v1",
+   "p_type": "promotion",
+   "measure_kind": "launch_ramp",
+   "sku_id": "COS_Cream",
+   "region": "TH_Distributor",
+   "start_week": "2028-W01",
+   "end_week": "",
+   "param_1": "13",
+   "param_2": "0.5",
+   "evidence_class": "assumption",
+   "basis_note": "教育用の仮定（サンプル README の A7・A8）",
+   "_row": 17
+  }
+ ],
+ "plan_start": "2026-W37",
+ "plan_end": "2029-W52",
+ "weeks": 173,
+ "rule": "(a) effective steady (channel_launch, replaced by steady_level in week order); (b) times the ramp ratio during the first param_1 weeks of launch_ramp; (c) round half up once; 0 before channel_launch",
+ "totals_by_key": {
+  "COS_Cream:SG_Distributor": 754,
+  "COS_Cream:SG_EC": 299,
+  "COS_Cream:SG_Store": 416,
+  "COS_Cream:TH_Distributor": 299,
+  "COS_Serum:SG_Distributor": 897,
+  "COS_Serum:SG_EC": 455,
+  "COS_Serum:SG_Store": 546,
+  "COS_Serum:TH_Distributor": 390
+ },
+ "total_lots": 4056,
+ "rows_written": 1384,
+ "out": "output/demand_stepB/gen/demand_forecast.csv",
+ "out_sha256": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "trace_note": "per key and week: the quantity and the measure rows it came from (launch = channel_launch, steady = the steady_level applied that week or null = the launch level, ramp = launch_ramp when the week is in the ramp; row = line in the log) [appendix excerpt: weeks 2027-W13, W14, W26, W27 only]",
+ "trace": {
+  "COS_Serum:SG_Store": [
+   {
+    "week": "2027-W13",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M01_LAUNCH",
+     "version": "v1",
+     "row": 2
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M01_RAMP",
+     "version": "v1",
+     "row": 3
+    }
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M01_LAUNCH",
+     "version": "v1",
+     "row": 2
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M01_RAMP",
+     "version": "v1",
+     "row": 3
+    }
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 4,
+    "launch": {
+     "measure_id": "M01_LAUNCH",
+     "version": "v1",
+     "row": 2
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Serum:SG_EC": [
+   {
+    "week": "2027-W13",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M02_LAUNCH",
+     "version": "v1",
+     "row": 4
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M02_RAMP",
+     "version": "v1",
+     "row": 5
+    }
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M02_LAUNCH",
+     "version": "v1",
+     "row": 4
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M02_LAUNCH",
+     "version": "v1",
+     "row": 4
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M02_LAUNCH",
+     "version": "v1",
+     "row": 4
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Serum:SG_Distributor": [
+   {
+    "week": "2027-W13",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M03_LAUNCH",
+     "version": "v1",
+     "row": 6
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M03_RAMP",
+     "version": "v1",
+     "row": 7
+    }
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 6,
+    "launch": {
+     "measure_id": "M03_LAUNCH",
+     "version": "v1",
+     "row": 6
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 6,
+    "launch": {
+     "measure_id": "M03_LAUNCH",
+     "version": "v1",
+     "row": 6
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 6,
+    "launch": {
+     "measure_id": "M03_LAUNCH",
+     "version": "v1",
+     "row": 6
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Cream:SG_Store": [
+   {
+    "week": "2027-W13",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M04_LAUNCH",
+     "version": "v1",
+     "row": 8
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M04_RAMP",
+     "version": "v1",
+     "row": 9
+    }
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M04_LAUNCH",
+     "version": "v1",
+     "row": 8
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M04_RAMP",
+     "version": "v1",
+     "row": 9
+    }
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M04_LAUNCH",
+     "version": "v1",
+     "row": 8
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Cream:SG_EC": [
+   {
+    "week": "2027-W13",
+    "quantity": 1,
+    "launch": {
+     "measure_id": "M05_LAUNCH",
+     "version": "v1",
+     "row": 10
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M05_RAMP",
+     "version": "v1",
+     "row": 11
+    }
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M05_LAUNCH",
+     "version": "v1",
+     "row": 10
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M05_LAUNCH",
+     "version": "v1",
+     "row": 10
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 2,
+    "launch": {
+     "measure_id": "M05_LAUNCH",
+     "version": "v1",
+     "row": 10
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Cream:SG_Distributor": [
+   {
+    "week": "2027-W13",
+    "quantity": 3,
+    "launch": {
+     "measure_id": "M06_LAUNCH",
+     "version": "v1",
+     "row": 12
+    },
+    "steady": null,
+    "ramp": {
+     "measure_id": "M06_RAMP",
+     "version": "v1",
+     "row": 13
+    }
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 5,
+    "launch": {
+     "measure_id": "M06_LAUNCH",
+     "version": "v1",
+     "row": 12
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 5,
+    "launch": {
+     "measure_id": "M06_LAUNCH",
+     "version": "v1",
+     "row": 12
+    },
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 5,
+    "launch": {
+     "measure_id": "M06_LAUNCH",
+     "version": "v1",
+     "row": 12
+    },
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Serum:TH_Distributor": [
+   {
+    "week": "2027-W13",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   }
+  ],
+  "COS_Cream:TH_Distributor": [
+   {
+    "week": "2027-W13",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W14",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W26",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   },
+   {
+    "week": "2027-W27",
+    "quantity": 0,
+    "launch": null,
+    "steady": null,
+    "ramp": null
+   }
+  ]
+ }
+}
