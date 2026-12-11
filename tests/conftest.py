@@ -118,6 +118,7 @@ AREAS = {
     "test_cockpit_case_actions.py": ("allocation", "gui"),
     "test_cockpit_after_cost.py": ("allocation", "gui"),
     "test_cockpit_measure_log.py": ("allocation", "gui"),
+    "test_cockpit_demand_assumption.py": ("allocation", "gui"),
     "test_allocation_equal_quota.py": ("allocation",),
     "test_period_fulfillment.py": ("allocation",),
     "test_strategy_convert.py": ("allocation",),
@@ -204,6 +205,7 @@ SLOW = frozenset((
     "test_rice_seasonal_layer.py::test_k_r10_migration_copy_regression",       # 42.6 s
     "test_cockpit_case_runner.py::test_cosmetics_base_late_case_end_to_end",   # added 2026-11-15 (3 planning runs)
     "test_cockpit_measure_log.py::test_cosmetics_measure_log_cases_end_to_end",   # added 2026-12-11 (5 cases, 15 planning runs)
+    "test_cockpit_demand_assumption.py::test_screen_end_to_end",   # added 2026-12-11 (6 cases run and 4 compared, screen)
     "test_demand_step_c.py::test_matches_compare_scenarios_and_diff_weeks",    # added 2026-12-11 (2 cosmetics case runs)
 ))
 

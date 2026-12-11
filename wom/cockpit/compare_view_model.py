@@ -407,6 +407,7 @@ def comparison(ws: str, base: str, alt: str) -> dict:
     raise_use(ws, d, base, alt, out["money"]["fixed_cost"])
     out["money"]["after_cost"] = after_cost_view(ws, d, base, alt, hide=out["cost_stale"])
     out["summary"] = summary(ws, base, alt, out)
+    out["assumption"] = demand_assumption_view(ws, base, alt, out["record"], out["supply"])     # 段 D2
     return out
 
 
@@ -987,6 +988,202 @@ def common_shortages(sv: dict) -> List[str]:
 
 
 # ── ④ 読むときの注意 ─────────────────────────────────────────────────────
+# ── 段 D2：需要の仮定（施策の記録の違い・需要の差・原因の施策の行） ──────────────────────
+# 設計 requests/WOM_DemandPlanning_StepD2_DemandAssumptionTab_v0.1.md §3。読むだけ（比較のフォルダの CSV と
+# compare.json、両案の plan_measure_log.csv）。数字を作り直さない。
+LOG_DIFF_COLS = ["measure_id", "measure_kind", "sku_id", "region", "change", "affects_quantity", "column", "value_a",
+                 "value_b", "version_a", "version_b"]
+ATTR_COLS = ["sku_id", "region", "week", "qty_a", "qty_b", "diff", "rows_a", "rows_b", "cause_rows", "cause_note"]
+MEASURE_COLS = ["measure_id", "version", "measure_kind", "sku_id", "region", "start_week", "end_week", "param_1",
+                "param_2", "evidence_class", "basis_note"]
+NO_QTY_EFFECT = "数量計算への影響なし"
+ASSUMPTION_BAND = "この差の原因の行は、仮定（教育用）です。実証された効果ではありません"
+SAME_DEMAND = "この週の需要は、両案で同じです"
+DEPENDENCY = "依存（移し替え・変えていない）"
+EARLY_RESULT_NOTE = ("結果の差が、需要の差より前の週から出ています。この設例（直営店の開店週）では、直営店向けの生産・出荷が"
+                     "前の週に動くことを確認しています（段 C の報告）。ほかの案では、工場の見出し・明細で確かめてください")
+OLD_COMPARE = ("この比較には施策の記録の比較の記録がありません（段 D1 より前に並べた比較）。両案が施策の記録を持つなら、"
+               f"{RECOMPARE}と出ます")
+
+
+def _need_cols(df: pd.DataFrame, cols: List[str], name: str) -> None:
+    miss = [c for c in cols if c not in df.columns]
+    if miss:
+        raise ValueError(f"{name} に列がありません：{', '.join(miss)}")
+
+
+def _ids(s: str) -> List[str]:
+    return [x for x in str(s or "").split(";") if x]
+
+
+def _strip_ver(ref: str) -> str:
+    return ref.split("@", 1)[0]
+
+
+def demand_assumption_view(ws: str, base: str, alt: str, record: dict, sv: Optional[dict] = None) -> dict:
+    """The 需要の仮定 tab. {"available", "reason", "error", "log_diff", "attribution", "totals", "logs", "band",
+    "start", "notices", "link"}. Not available (reason only, no tables) when the cases do not both hold a measure
+    log. A missing file, column or value is an error (shown as such, never an empty table)."""
+    out = {"available": False, "reason": "", "error": "", "notices": [], "band": "", "start": {}, "link": {}}
+    if "measure_log_compare" not in record:
+        out["reason"] = OLD_COMPARE
+        return out
+    mlc = record.get("measure_log_compare")
+    if not mlc:
+        out["reason"] = record.get("measure_log_compare_skipped") or "施策の記録の比較は出していない"
+        return out
+    d = compare_dir(ws, base, alt)
+    try:
+        ld = _csv(os.path.join(d, "measure_log_diff.csv"), dtype=str, keep_default_na=False)
+        _need_cols(ld, LOG_DIFF_COLS, "measure_log_diff.csv")
+        at = _csv(os.path.join(d, "demand_attribution.csv"), dtype=str, keep_default_na=False)
+        _need_cols(at, ATTR_COLS, "demand_attribution.csv")
+        for c in ("sku_id", "region", "week", "qty_a", "qty_b", "diff"):
+            bad = at[at[c].str.strip() == ""]
+            if len(bad):
+                raise ValueError(f"demand_attribution.csv の {c} が空の行があります（{len(bad)} 行）")
+        for c in ("qty_a", "qty_b", "diff"):
+            at[c] = at[c].astype(int)
+        if ((at["qty_b"] - at["qty_a"]) != at["diff"]).any():
+            raise ValueError("demand_attribution.csv の diff が qty_b − qty_a と合わない行があります")
+        if (at["diff"] != 0).any() and (at.loc[at["diff"] != 0, "cause_rows"].str.strip() == "").any():
+            raise ValueError("demand_attribution.csv に原因（cause_rows）の無い差の行があります")
+        ld["affects_quantity"] = ld["affects_quantity"].astype(int)
+        logs = {}
+        for side, cid in (("base", base), ("alt", alt)):
+            p = os.path.join(C.case_dir(ws, cid), "model", C.MEASURE_LOG)
+            lg = _csv(p, dtype=str, keep_default_na=False)
+            _need_cols(lg, MEASURE_COLS, f"{cid} の {C.MEASURE_LOG}")
+            logs[side] = {r["measure_id"]: r for r in lg.to_dict("records")}
+    except FileNotFoundError as e:
+        out["error"] = f"施策の記録の比較のファイルがありません：{os.path.basename(str(e.filename))}"
+        return out
+    except ValueError as e:
+        out["error"] = str(e)
+        return out
+    tot = {"base": int(mlc["total_a"]), "alt": int(mlc["total_b"]), "diff": int(mlc["total_diff"])}
+    if int(at["diff"].sum()) != tot["diff"]:
+        out["error"] = (f"demand_attribution.csv の差の合計 {int(at['diff'].sum()):+,} が compare.json の "
+                        f"{tot['diff']:+,} と合いません")
+        return out
+    out.update(available=True, log_diff=ld, attribution=at, totals=tot, logs=logs,
+               notices=list(mlc.get("notices") or []))
+    causes = sorted({c for s in at["cause_rows"] for c in _ids(s)})
+    ev = {c: (logs["alt"].get(c) or logs["base"].get(c) or {}).get("evidence_class", "") for c in causes}
+    n_assume = sum(1 for c in causes if ev[c] == "assumption")
+    if n_assume:
+        out["band"] = f"⚠ {ASSUMPTION_BAND}（原因の行 {len(causes)} 行のうち、根拠が仮定（assumption）の行 {n_assume} 行）"
+    out["start"] = start_weeks(d, at)
+    out["link"] = link_check(sv, at) if sv is not None else {"ok": True, "reason": ""}
+    return out
+
+
+def start_weeks(d: str, at: pd.DataFrame) -> dict:
+    """The first week of the result difference (supply by request week, P0 by booking week, from tool 2's
+    diff_weeks.csv) next to the first week of the demand difference. The caution only when a result is earlier."""
+    nz = at[at["diff"] != 0]
+    out = {"demand": min(nz["week"]) if len(nz) else "", "supply": "", "money": "", "early": False, "note": "",
+           "text": ""}
+    p = os.path.join(d, "diff_weeks.csv")
+    if os.path.exists(p):
+        dw = _csv(p, dtype=str, keep_default_na=False)
+        first = dw[dw["which"] == "first"].set_index("measure")["week"].to_dict()
+        out["supply"] = first.get("supply_by_request_week", "")
+        out["money"] = first.get("profit_r2_by_week", "")
+    res = [w for w in (out["supply"], out["money"]) if w]
+    out["text"] = (f"結果の差の始まり：供給（要求週）{out['supply'] or '差なし'}、金額（P0、計上週）{out['money'] or '差なし'}"
+                   f" ／ 需要の差の始まり：{out['demand'] or '差なし'}")
+    if not os.path.exists(p):
+        out["text"] += "（diff_weeks.csv が無い：結果の始まりの週は出せない）"
+    if out["demand"] and res and min(res) < out["demand"]:
+        out["early"], out["note"] = True, EARLY_RESULT_NOTE
+    return out
+
+
+def link_check(sv: dict, at: pd.DataFrame) -> dict:
+    """The demand difference and the supply table are joined on (product, demand region). A key of the demand
+    difference that the supply table does not have means the names do not link (the button is disabled)."""
+    keys = set(sv["keys"])
+    miss = sorted({(r.sku_id, r.region) for r in at.itertuples()} - keys)
+    if miss:
+        return {"ok": False, "reason": "需要の差の鍵が供給の表に見つかりません（market_map.csv の市場の名前と販路の名前が"
+                                       f"結べない）：{'、'.join(f'{s}:{g}' for s, g in miss)}"}
+    return {"ok": True, "reason": ""}
+
+
+def log_diff_rows(av: dict, show_same: bool = False) -> List[dict]:
+    """The rows of the measure log difference as shown. A change with no effect on the quantity (description,
+    evidence, version only) is kept and marked with the text (and gray on the screen); unchanged rows are hidden
+    unless show_same."""
+    rows = []
+    for r in av["log_diff"].to_dict("records"):
+        if r["change"] == "same" and not show_same:
+            continue
+        if r["change"] == "same":
+            eff = "変えていない"
+        else:
+            eff = "あり" if r["affects_quantity"] else NO_QTY_EFFECT
+        ver = (f"{r['version_a'] or '—'} → {r['version_b'] or '—'}" if r["version_a"] != r["version_b"]
+               else r["version_a"])
+        rows.append({**r, "effect": eff, "gray": r["change"] != "same" and not r["affects_quantity"],
+                     "version_text": ver})
+    return rows
+
+
+def attribution_rows(av: dict, sku: str = "", region: str = "") -> pd.DataFrame:
+    at = av["attribution"]
+    if sku:
+        at = at[at["sku_id"] == sku]
+    if region:
+        at = at[at["region"] == region]
+    return at
+
+
+def _pair(a: str, b: str) -> str:
+    return a if a == b else f"{a or '—'} → {b or '—'}"
+
+
+def cause_rows(av: dict, sku: str, region: str, week: str) -> dict:
+    """The cause rows of one demand difference (product x market x request week): {"found", "message", "row",
+    "rows"}. Each row: the measure with its version (base → alt), kind, start and end weeks and parameters
+    (base → alt), evidence class and description. A channel_shift used for this week (not changed) is listed after
+    the causes, so the dependency of a moved quantity is visible."""
+    at = av["attribution"]
+    hit = at[(at["sku_id"] == sku) & (at["region"] == region) & (at["week"] == week)]
+    if hit.empty:
+        return {"found": False, "message": SAME_DEMAND, "row": None, "rows": []}
+    r = hit.iloc[0].to_dict()
+    lb, la = av["logs"]["base"], av["logs"]["alt"]
+    out = []
+    causes = _ids(r["cause_rows"])
+    used = [_strip_ver(x) for x in _ids(r["rows_a"]) + _ids(r["rows_b"])]
+    shifts = [m for m in dict.fromkeys(used) if m not in causes
+              and (la.get(m) or lb.get(m) or {}).get("measure_kind") == "channel_shift"]
+    for role, mids in (("原因", causes), (DEPENDENCY, shifts)):
+        for m in mids:
+            b, a = lb.get(m, {}), la.get(m, {})
+            g = lambda c: _pair(b.get(c, ""), a.get(c, ""))
+            out.append({"role": role, "measure": f"{m}@{g('version')}", "measure_id": m,
+                        "kind": a.get("measure_kind") or b.get("measure_kind", ""),
+                        "sku_id": a.get("sku_id") or b.get("sku_id", ""), "region": a.get("region") or b.get("region", ""),
+                        "start_week": g("start_week"), "end_week": g("end_week"), "param_1": g("param_1"),
+                        "param_2": g("param_2"), "evidence_class": g("evidence_class"), "basis_note": g("basis_note"),
+                        "in_base": bool(b), "in_alt": bool(a)})
+    return {"found": True, "message": r["cause_note"], "row": r, "rows": out}
+
+
+def first_supply_week(sv: dict, base: str, alt: str, sku: str, region: str) -> str:
+    """The first request week where the supply of one key differs between the cases ('' when none)."""
+    c = sv["cells"]
+    cols = SUPPLY_KEYS
+    b = c[(c["case"] == base) & (c["sku_id"] == sku) & (c["region"] == region)].set_index("request_week")[cols]
+    a = c[(c["case"] == alt) & (c["sku_id"] == sku) & (c["region"] == region)].set_index("request_week")[cols]
+    for w in sv["weeks"]:
+        if w in b.index and w in a.index and (b.loc[w] != a.loc[w]).any():
+            return w
+    return ""
+
+
 def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] = None) -> List[str]:
     out = []
     if base and alt:
@@ -1036,6 +1233,9 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
         out.append(f"確保費の週額の仮置き：{av['reason']}")
     for c in common_shortages(cmp["supply"]):
         out.append(c)
+    for n in (cmp.get("assumption") or {}).get("notices", []):         # 段 D2: the notices of the measure log comparison
+        out.append(f"施策の記録の比較の注意：販促後の落ち込みの一部（またはすべて）が計画の期間外です（期間内の純増が大きく見えます）：{n}"
+                   f"（案 A ＝ 基準 {base}、案 B ＝ 相手 {alt}）")
     out.append(f"{EDGE_WEEKS_TEXT}：{', '.join(fv['boundary_weeks'])}。ここで工場が計画値より少なく作るのは計画の端の効果")
     sv = cmp["supply"]
     t = sv["totals"]

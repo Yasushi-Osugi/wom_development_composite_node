@@ -128,12 +128,16 @@ class CompareScreen(ttk.Frame):
         self.nb.add(self.tab_supply, text="供給：鍵 × 要求週")
         self.nb.add(self.tab_factory, text="工場：生産と計画値")
         self.nb.add(self.tab_money, text="金額と境目")
+        self.tab_assume = ttk.Frame(self.nb, width=760, height=420)          # 段 D2: 需要の仮定（5 つ目）
+        self.tab_assume.pack_propagate(False)
+        self.nb.add(self.tab_assume, text="需要の仮定")
         self.summary = tk.Text(self.tab_summary, wrap="word", font=("Yu Gothic UI", 10))
         self.summary.tag_configure("h", font=("Yu Gothic UI", 10, "bold"))
         self.summary.pack(fill="both", expand=True)
         self._build_supply_tab()
         self._build_factory_tab()
         self._build_money_tab()
+        self._build_assume_tab()
         hp.add(f3, weight=5)
         vp.add(hp, weight=6)
         self._hp = hp
@@ -176,6 +180,21 @@ class CompareScreen(ttk.Frame):
         self.diff_label.pack(side="left")
         self.supply_diff = self._table(area, ["鍵", "需要", "当週", "早出し", "遅配", "未配分", "配分後の未充足",
                                                          "最低ちょうどの週"], height=3)
+        # 段 D2: from a row of the supply tables (a key) and a request week to the demand difference of the same key x week
+        jb = ttk.Frame(area)
+        jb.pack(fill="x", pady=(2, 2))
+        self.jump_key_label = ttk.Label(jb, text="鍵：（上の表か下の合計の表で行を選ぶ）")
+        self.jump_key_label.pack(side="left")
+        ttk.Label(jb, text="  要求週:").pack(side="left")
+        self.jump_week = ttk.Combobox(jb, state="readonly", width=10)
+        self.jump_week.pack(side="left")
+        self.jump_button = ttk.Button(jb, text="需要の仮定で見る", command=self.do_show_demand, state="disabled")
+        self.jump_button.pack(side="left", padx=4)
+        self.jump_msg = ttk.Label(jb, text="", foreground="#a33")
+        self.jump_msg.pack(side="left", padx=4)
+        self.supply_diff.bind("<<TreeviewSelect>>", lambda _e: self._on_supply_row(self.supply_diff))
+        self._jump_key = None
+        self._row_keys = {}
         bar2 = ttk.Frame(area)
         bar2.pack(fill="x")
         ttk.Label(bar2, text="SKU:").pack(side="left")
@@ -191,6 +210,7 @@ class CompareScreen(ttk.Frame):
                                                            "早出し", "遅配", "配分後の未充足（⑤）", "②÷①（配分の規則）",
                                                            "④÷①（納品の結果）", "④÷②", "最低ちょうどの週",
                                                            "うち削って最低"], height=12)
+        self.supply_totals.bind("<<TreeviewSelect>>", lambda _e: self._on_supply_row(self.supply_totals))
 
     def _build_factory_tab(self):
         bar = ttk.Frame(self.tab_factory)
@@ -260,6 +280,204 @@ class CompareScreen(ttk.Frame):
             "シナリオ", "年率", "控除後の差（相手 − 基準）", "ac_b", "ac_a", "wa_b", "wa_a", "rc_b", "rc_a", "h_b", "h_a"],
             height=12)
         self._heads(self.money_ac, self._ac_heads("基準", "相手"))
+
+    # ── 段 D2：需要の仮定 ────────────────────────────────────────────────
+    def _build_assume_tab(self):
+        sc, area = self._scroll_area(self.tab_assume)
+        self.assume_scroll = sc
+        self.assume_band = ttk.Label(area, text="", foreground="#9a4b00", font=("Yu Gothic UI", 9, "bold"), wraplength=740)
+        self.assume_band.pack(fill="x", anchor="w")
+        self.assume_reason = ttk.Label(area, text="", foreground="#a33", wraplength=740)
+        self.assume_reason.pack(fill="x", anchor="w")
+        bar = ttk.Frame(area)
+        bar.pack(fill="x", pady=(4, 0))
+        ttk.Label(bar, text="施策の記録の違い", font=("Yu Gothic UI", 9, "bold")).pack(side="left")
+        self.assume_show_same = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="変えていない行も出す", variable=self.assume_show_same,
+                        command=self._draw_assume_log).pack(side="left", padx=10)
+        self.assume_log = self._table(area, ["施策", "種類", "製品", "販路", "変更", "列", "基準", "相手", "版（基準 → 相手）",
+                                             "数量への影響"], height=6)
+        self.assume_log.tag_configure("gray", foreground="#888888")
+        self._widths(self.assume_log, {"施策": 110, "種類": 120, "製品": 90, "販路": 110, "変更": 70, "列": 90, "基準": 90,
+                                       "相手": 90, "版（基準 → 相手）": 120, "数量への影響": 150})
+        bar2 = ttk.Frame(area)
+        bar2.pack(fill="x", pady=(6, 0))
+        self._assume_area, self._assume_bar2 = area, bar2
+        ttk.Label(bar2, text="需要の差（鍵 × 週）", font=("Yu Gothic UI", 9, "bold")).pack(side="left")
+        ttk.Label(bar2, text="  SKU:").pack(side="left")
+        self.assume_sku = ttk.Combobox(bar2, state="readonly", width=14)
+        self.assume_sku.pack(side="left")
+        ttk.Label(bar2, text=" 販路:").pack(side="left")
+        self.assume_region = ttk.Combobox(bar2, state="readonly", width=16)
+        self.assume_region.pack(side="left")
+        for cb in (self.assume_sku, self.assume_region):
+            cb.bind("<<ComboboxSelected>>", lambda _e: self._draw_assume_demand())
+        self.assume_total = ttk.Label(bar2, text="")
+        self.assume_total.pack(side="left", padx=10)
+        self.assume_demand = self._table(area, ["鍵", "週", "基準", "相手", "差", "原因の行"], height=8)
+        self.assume_demand.bind("<<TreeviewSelect>>", lambda _e: self._on_assume_row())
+        self._widths(self.assume_demand, {"鍵": 220, "週": 80, "基準": 60, "相手": 60, "差": 60, "原因の行": 300})
+        ttk.Label(area, text="選んだ行の原因", font=("Yu Gothic UI", 9, "bold")).pack(anchor="w", pady=(6, 0))
+        self.assume_cause_msg = ttk.Label(area, text="需要の差の行を選ぶと、原因の施策の行が出る", foreground="#245",
+                                          wraplength=740)
+        self.assume_cause_msg.pack(fill="x", anchor="w")
+        self.assume_cause = self._table(area, ["関係", "施策@版", "種類", "製品", "販路", "開始週", "終了週", "param_1",
+                                               "param_2", "根拠の種類", "説明"], height=4)
+        self._widths(self.assume_cause, {"関係": 190, "施策@版": 170, "種類": 110, "製品": 85, "販路": 95,
+                                         "開始週": 150, "終了週": 150, "param_1": 60, "param_2": 60, "根拠の種類": 150,
+                                         "説明": 320})
+        self.assume_start = ttk.Label(area, text="", wraplength=740)
+        self.assume_start.pack(fill="x", anchor="w", pady=(6, 0))
+        self.assume_early = ttk.Label(area, text="", foreground="#9a4b00", wraplength=740)
+        self.assume_early.pack(fill="x", anchor="w")
+        self.assume_notices = ttk.Label(area, text="", foreground="#9a4b00", wraplength=740)
+        self.assume_notices.pack(fill="x", anchor="w")
+        self._assume_rows = {}
+
+    @staticmethod
+    def _widths(tv: ttk.Treeview, widths: Dict[str, int]) -> None:
+        for col, w in widths.items():
+            tv.column(col, width=w, anchor="w")
+
+    @staticmethod
+    def _next_iid(tv: ttk.Treeview) -> str:
+        return f"r{len(tv.get_children())}"
+
+    def _assume(self) -> dict:
+        return (self.cmp or {}).get("assumption") or {}
+
+    def _clear_assume(self):
+        for tv in (self.assume_log, self.assume_demand, self.assume_cause):
+            tv.delete(*tv.get_children())
+        for lb in (self.assume_band, self.assume_reason, self.assume_total, self.assume_start, self.assume_early,
+                   self.assume_notices):
+            lb.configure(text="")
+        self.assume_cause_msg.configure(text="需要の差の行を選ぶと、原因の施策の行が出る")
+        self._assume_rows = {}
+
+    def _draw_assume(self):
+        self._clear_assume()
+        if not (self.cmp and self.cmp["available"]):
+            self.assume_reason.configure(text=self.cmp_msg.cget("text"))
+            return
+        av = self._assume()
+        if not av.get("available"):
+            self.assume_reason.configure(text=(f"エラー：{av['error']}" if av.get("error") else av.get("reason", "")))
+            return
+        self.assume_band.configure(text=av["band"])
+        if not av["link"]["ok"]:
+            self.assume_reason.configure(text=av["link"]["reason"])
+        at = av["attribution"]
+        skus = [""] + sorted(set(at["sku_id"]))
+        regs = [""] + sorted(set(at["region"]))
+        for cb, vals in ((self.assume_sku, skus), (self.assume_region, regs)):
+            cb.configure(values=[v or "全部" for v in vals])
+            if cb.get() not in cb.cget("values"):
+                cb.set("全部")
+        t = av["totals"]
+        self.assume_total.configure(text=f"総 lot：基準 {t['base']:,} → 相手 {t['alt']:,}（{t['diff']:+,}）、需要の差の行 {len(at)}")
+        st = av["start"]
+        self.assume_start.configure(text=st["text"])
+        self.assume_early.configure(text=f"注意：{st['note']}" if st["early"] else "")
+        if av["notices"]:
+            self.assume_notices.configure(text="注意：販促後の落ち込みの一部（またはすべて）が計画の期間外です（期間内の純増が"
+                                               "大きく見えます）：" + "；".join(av["notices"])
+                                               + f"（案 A ＝ 基準 {self.base}、案 B ＝ 相手 {self.alt}）")
+        self._draw_assume_log()
+        self._draw_assume_demand()
+
+    def _draw_assume_log(self):
+        tv = self.assume_log
+        tv.delete(*tv.get_children())
+        av = self._assume()
+        if not av.get("available"):
+            return
+        for r in V.log_diff_rows(av, self.assume_show_same.get()):
+            tv.insert("", "end", values=[r["measure_id"], r["measure_kind"], r["sku_id"], r["region"], r["change"],
+                                         r["column"], r["value_a"], r["value_b"], r["version_text"], r["effect"]],
+                      tags=("gray",) if r["gray"] else ())
+
+    def _draw_assume_demand(self):
+        tv = self.assume_demand
+        tv.delete(*tv.get_children())
+        self._assume_rows = {}
+        av = self._assume()
+        if not av.get("available"):
+            return
+        f = lambda cb: "" if cb.get() in ("", "全部") else cb.get()
+        sv = self.cmp["supply"]
+        for r in V.attribution_rows(av, f(self.assume_sku), f(self.assume_region)).itertuples():
+            iid = f"{r.sku_id}|{r.region}|{r.week}"
+            self._assume_rows[iid] = (r.sku_id, r.region, r.week)
+            tv.insert("", "end", iid=iid, values=[V.key_text(sv, r.sku_id, r.region), r.week, f"{r.qty_a:,}",
+                                                  f"{r.qty_b:,}", f"{r.diff:+,}", r.cause_rows])
+
+    def _on_assume_row(self):
+        sel = self.assume_demand.selection()
+        if sel and sel[0] in self._assume_rows:
+            self._show_causes(*self._assume_rows[sel[0]])
+
+    def _show_causes(self, sku: str, region: str, week: str) -> dict:
+        tv = self.assume_cause
+        tv.delete(*tv.get_children())
+        cr = V.cause_rows(self._assume(), sku, region, week)
+        key = V.key_text(self.cmp["supply"], sku, region) if self.cmp else f"{sku}:{region}"
+        self.assume_cause_msg.configure(text=f"{key} × {week}：{cr['message']}")
+        for r in cr["rows"]:
+            tv.insert("", "end", values=[r["role"], r["measure"], r["kind"], r["sku_id"], r["region"], r["start_week"],
+                                         r["end_week"], r["param_1"], r["param_2"], r["evidence_class"], r["basis_note"]])
+        return cr
+
+    def _on_supply_row(self, tv: ttk.Treeview):
+        sel = tv.selection()
+        if not sel:
+            return
+        k = self._row_keys.get((str(tv), sel[0]))
+        if k:
+            self.select_supply_key(*k)
+
+    def select_supply_key(self, sku: str, region: str, week: Optional[str] = None) -> None:
+        """Choose a key (as a click on its row in the supply tables) and a request week (default: the first week
+        whose supply differs). The button is enabled when the comparison has the demand difference tables and the
+        names link."""
+        self._jump_key = (sku, region)
+        sv = self.cmp["supply"]
+        self.jump_key_label.configure(text=f"鍵：{V.key_text(sv, sku, region)}")
+        self.jump_week.configure(values=sv["weeks"])
+        self.jump_week.set(week or V.first_supply_week(sv, self.base, self.alt, sku, region) or sv["weeks"][0])
+        av = self._assume()
+        if not av.get("available"):
+            self.jump_button.configure(state="disabled")
+            self.jump_msg.configure(text=av.get("error") or av.get("reason", ""))
+        elif not av["link"]["ok"]:
+            self.jump_button.configure(state="disabled")
+            self.jump_msg.configure(text=av["link"]["reason"])
+        else:
+            self.jump_button.configure(state="normal")
+            self.jump_msg.configure(text="")
+
+    def do_show_demand(self) -> dict:
+        """The button 需要の仮定で見る: go to the tab, select the demand difference row of the same key x request week
+        and show its causes (or 'この週の需要は、両案で同じです')."""
+        if not self._jump_key or str(self.jump_button.cget("state")) == "disabled":
+            return {"found": False, "message": self.jump_msg.cget("text")}
+        sku, region = self._jump_key
+        week = self.jump_week.get()
+        self.nb.select(self.tab_assume)
+        self.assume_sku.set(sku)
+        self.assume_region.set(region)
+        self._draw_assume_demand()
+        iid = f"{sku}|{region}|{week}"
+        if iid in self._assume_rows:
+            self.assume_demand.selection_set(iid)
+            self.assume_demand.see(iid)
+        else:
+            self.assume_demand.selection_remove(*self.assume_demand.selection())
+        cr = self._show_causes(sku, region, week)
+        self.master.update_idletasks()               # show the demand table and the causes (the tab scrolls)
+        h = max(1, self._assume_area.winfo_height())
+        self.assume_scroll.yview_moveto(self._assume_bar2.winfo_y() / h)
+        return cr
 
     # ── workspace ───────────────────────────────────────────────────────
     def _choose(self):
@@ -352,6 +570,8 @@ class CompareScreen(ttk.Frame):
             L.append(f"道具の言葉：{V.message_gist(d['run_message'])}")
             L.append(f"ログ：{d['log_dir']}")
         L += ["", "■ 投入の表（需要の仮説）"]
+        if d.get("demand_source") == C.SRC_MEASURE_LOG:
+            L.append(f"  {d['demand_source_note']}")
         for r in d["entry_plan"]:
             L.append(f"  {r['sku_id']}:{r['region']}  投入 {r['launch_week']}  定常 {r['steady_lots_per_week']} lot／週"
                      f"（立ち上がり {r['ramp_weeks']} 週 × {r['ramp_ratio']}）")
@@ -398,6 +618,11 @@ class CompareScreen(ttk.Frame):
             elif self.cmp["cost_stale"]:
                 msg = f"比較 {self.base} → {self.alt}：{self.cmp['reason']}"
         self.cmp_msg.configure(text=msg)
+        self._jump_key = None
+        self._row_keys = {}
+        self.jump_key_label.configure(text="鍵：（上の表か下の合計の表で行を選ぶ）")
+        self.jump_button.configure(state="disabled")
+        self.jump_msg.configure(text="")
         if self.cmp and self.cmp["available"]:
             self._heads_for_pair()
             skus = sorted({k[0] for k in self.cmp["supply"]["keys"]})
@@ -413,6 +638,7 @@ class CompareScreen(ttk.Frame):
         else:
             for cv in (self.supply_canvas, self.factory_canvas, self.money_canvas):
                 cv.draw_idle()
+        self._draw_assume()
         self._show_notes()
 
     @staticmethod
@@ -479,10 +705,13 @@ class CompareScreen(ttk.Frame):
         tv = self.supply_diff
         tv.delete(*tv.get_children())
         sd = self.cmp["supply_diff"]
+        self._row_keys = {}
         if sd.empty:
             tv.insert("", "end", values=["供給の差なし"] + [""] * 7)
         for r in sd.itertuples():
-            tv.insert("", "end", values=[V.key_text(sv, r.sku_id, r.region), f"{r.demand:+,}", f"{r.on_time:+,}", f"{r.early:+,}",
+            iid = self._next_iid(tv)
+            self._row_keys[(str(tv), iid)] = (r.sku_id, r.region)
+            tv.insert("", "end", iid=iid, values=[V.key_text(sv, r.sku_id, r.region), f"{r.demand:+,}", f"{r.on_time:+,}", f"{r.early:+,}",
                                          f"{r.late:+,}", f"{r.unallocated:+,}", f"{r.backlog:+,}",
                                          f"{r.min_supply_exact_weeks:+,}"])
         sku = self.supply_sku.get()
@@ -528,7 +757,9 @@ class CompareScreen(ttk.Frame):
         tv = self.supply_totals
         tv.delete(*tv.get_children())
         for r in sv["totals"].itertuples():
-            tv.insert("", "end", values=[f"{'基準' if r.side == 'base' else '相手'} {r.case}", V.key_text(sv, r.sku_id, r.region),
+            iid = self._next_iid(tv)
+            self._row_keys[(str(tv), iid)] = (r.sku_id, r.region)
+            tv.insert("", "end", iid=iid, values=[f"{'基準' if r.side == 'base' else '相手'} {r.case}", V.key_text(sv, r.sku_id, r.region),
                                          r.demand, r.in_scope, r.unallocated if sv["allocation"] or r.unallocated else "—",
                                          r.on_time, r.early, r.late, r.backlog, V.fmt_pct(r.r21), V.fmt_pct(r.r41),
                                          V.fmt_pct(r.r42), r.min_supply_exact_weeks, r.cut_to_minimum_weeks])
@@ -1131,6 +1362,14 @@ class CompareScreen(ttk.Frame):
                 "factory_age": tv(self.factory_age), "money_p0": tv(self.money_p0),
                 "money_fixed_cost": tv(self.money_fc), "money_holding": tv(self.money_hold),
                 "money_after_cost": tv(self.money_ac),
+                "assume_log": tv(self.assume_log), "assume_demand": tv(self.assume_demand),
+                "assume_cause": tv(self.assume_cause),
+                "assume_text": pd.DataFrame({"part": ["band", "reason", "total", "cause", "start", "early", "notices",
+                                                      "jump"],
+                                             "text": [w.cget("text") for w in (
+                                                 self.assume_band, self.assume_reason, self.assume_total,
+                                                 self.assume_cause_msg, self.assume_start, self.assume_early,
+                                                 self.assume_notices, self.jump_msg)]}),
                 "summary": pd.DataFrame({"line": self.summary.get("1.0", "end").strip().splitlines()}),
                 "notes": pd.DataFrame({"note": self.notes.get("1.0", "end").strip().splitlines()}),
                 "inputs": pd.DataFrame({"line": self.inputs.get("1.0", "end").strip().splitlines()}),

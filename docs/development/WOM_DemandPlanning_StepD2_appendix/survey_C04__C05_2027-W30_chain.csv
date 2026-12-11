@@ -1,0 +1,13 @@
+﻿money_week,product,what,family,node,lot_id,p0_base,p0_alt,p0_diff,market,request_week,demand_diff,cause_rows,measure_base,measure_alt
+2027-W30,COS_Serum,グループの外部原価,sale,SG_EC,COS_Serum:SG_EC:2027-W30:00001,-56928.0,0.0,56928.0,SG_EC,2027-W30,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,外部売上,sale,SG_EC,COS_Serum:SG_EC:2027-W30:00001,433320.0,0.0,-433320.0,SG_EC,2027-W30,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,freight,SG_EC,COS_Serum:SG_EC:2027-W30:00001,-8280.0,0.0,8280.0,SG_EC,2027-W30,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,marketing_cost,SG_EC,COS_Serum:SG_EC:2027-W30:00001,-64997.99999999999,0.0,64997.99999999999,SG_EC,2027-W30,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,sga_cost,SG_EC,COS_Serum:SG_EC:2027-W30:00001,-64998.0,0.0,64998.0,SG_EC,2027-W30,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,warehouse_cost,WH_JP_Released,COS_Serum:SG_EC:2027-W33:00001,-720.0,0.0,720.0,SG_EC,2027-W33,1→0（-1）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,グループの外部原価,sale,SG_Store,COS_Serum:SG_Store:2027-W30:00005,0.0,-56928.0,-56928.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,外部売上,sale,SG_Store,COS_Serum:SG_Store:2027-W30:00005,0.0,455400.0,455400.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,sga_cost,SG_Store,COS_Serum:SG_Store:2027-W30:00005,0.0,-204930.0,-204930.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,グループの外部原価,sale,SG_Store,COS_Serum:SG_Store:2027-W30:00006,0.0,-56928.0,-56928.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,外部売上,sale,SG_Store,COS_Serum:SG_Store:2027-W30:00006,0.0,455400.0,455400.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
+2027-W30,COS_Serum,費用,sga_cost,SG_Store,COS_Serum:SG_Store:2027-W30:00006,0.0,-204930.0,-204930.0,SG_Store,2027-W30,4→6（2）,P02,P02（base の記録に無い）,P02@v1 promo_uplift 開始 2027-W30 根拠 assumption
