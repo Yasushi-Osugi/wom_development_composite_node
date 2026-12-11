@@ -19,12 +19,14 @@ demand_measure_trace.json。CSV と JSON を読んで書くだけ（WOM のエ�
     demand_attribution.csv 需要（lot）が両案で違う鍵 × 週ごとに qty_a・qty_b・diff（＝ b − a）、rows_a・rows_b
                            （その週の量を出した施策の行：トレースの launch・steady・ramp・shift と、shift が依存した
                            移り先の行）、cause_rows（rows_a・rows_b に現れ、affects_quantity ＝ 1 の変更がある行）、
-                           cause_note。並び：製品・販路・週。cause_rows は採用したモデルの中の計算上の依存関係で、
+                           cause_note。並び：製品・販路・週。段 C2：トレースの promo・rebound も、量を出した行として読む
+                           （shift が依存した移り先の行にも含める）。cause_rows は採用したモデルの中の計算上の依存関係で、
                            顧客行動の因果効果を示すものではない
 
 止める条件（終了コード 2。理由を出す。何も書かない）：ファイルが無い、列の不足、表とトレースの食い違い
 （トレースの measure_log_sha256 が表の sha256 と違う）、両案の期間（週）が違う、需要が違う週に原因の行が 1 つも
 特定できない（記録の計算に影響する違いが無いのに需要が違う）。
+販促後の落ち込みが計画の期間外に出る記録（トレースの rebound_truncation）は、止めずに、標準出力に注意を 1 行出す。
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ from typing import Dict, List, Optional, Set, Tuple
 
 REQUIRED_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "region", "start_week",
                  "end_week", "param_1", "param_2", "evidence_class", "basis_note"]
+# the trace entries that name the measure rows a week's quantity came from (段 C2 adds promo・rebound)
+ROW_KEYS = ("launch", "steady", "ramp", "promo", "rebound")
 QTY_COLS = ("start_week", "end_week", "param_1", "param_2", "sku_id", "region", "measure_kind", "p_type")
 DIFF_COLS = ["measure_id", "measure_kind", "sku_id", "region", "change", "affects_quantity", "column",
              "value_a", "value_b", "version_a", "version_b"]
@@ -110,10 +114,10 @@ def _ref(x: Optional[dict]) -> Optional[str]:
 def week_rows(entry: dict) -> Set[str]:
     """measure rows the quantity of this key-week came from (launch, steady, ramp, shift and the destination rows
     a shift depended on)."""
-    out = {_ref(entry.get(k)) for k in ("launch", "steady", "ramp")}
+    out = {_ref(entry.get(k)) for k in ROW_KEYS}
     for s in entry.get("shift") or []:
         out.add(_ref(s))
-        for k in ("launch", "steady", "ramp"):
+        for k in ROW_KEYS:
             out.add(_ref((s.get("b_rows") or {}).get(k)))
     out.discard(None)
     return out
@@ -184,7 +188,10 @@ def compare(log_a: str, log_b: str, trace_a: str, trace_b: str, out: str) -> dic
     os.makedirs(out, exist_ok=True)
     _write(os.path.join(out, "measure_log_diff.csv"), DIFF_COLS, diff)
     _write(os.path.join(out, "demand_attribution.csv"), ATTR_COLS, attr)
-    return {"diff_rows": len(diff), "changed": sum(1 for d in diff if d["change"] != "same"),
+    notices = [f"{x['sku_id']} × {x['region']} の落ち込み {x['measure_id']}（案 {n}）は {x['weeks']} 週のうち "
+               f"{x['out_of_period_weeks']} 週が計画の期間外"
+               for n, t in (("A", ta), ("B", tb)) for x in t.get("rebound_truncation", []) if x["out_of_period_weeks"]]
+    return {"notices": notices, "diff_rows": len(diff), "changed": sum(1 for d in diff if d["change"] != "same"),
             "affects_quantity": sum(1 for d in diff if d["affects_quantity"]),
             "attribution_rows": len(attr), "total_diff": sum(r["diff"] for r in attr),
             "total_a": sum(e["quantity"] for lst in ta["trace"].values() for e in lst),
@@ -204,6 +211,9 @@ def main(argv=None) -> int:
     except MeasureCompareError as e:
         print(f"[compare_measure_logs] 止めました（何も書いていません）: {e}", file=sys.stderr)
         return 2
+    if r["notices"]:
+        print("[compare_measure_logs] 注意：販促後の落ち込みの一部（またはすべて）が計画の期間外です（期間内の純増が大きく"
+              "見えます）：" + "；".join(r["notices"]))
     print(f"[compare_measure_logs] 施策の違い {r['changed']} 行（計算に影響 {r['affects_quantity']}）、需要の差のある鍵 × 週 "
           f"{r['attribution_rows']}、差の合計 {r['total_diff']:+d} lot（{r['total_a']} → {r['total_b']}） -> {a.out}")
     return 0

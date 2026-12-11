@@ -69,7 +69,7 @@ TRACE_FILE = "demand_measure_trace.json"
 REQUIRED_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "region", "start_week",
                  "end_week", "param_1", "param_2", "evidence_class", "basis_note"]
 KINDS = {"channel_launch": "place", "launch_ramp": "promotion", "steady_level": "promotion",
-         "channel_shift": "place"}
+         "channel_shift": "place", "promo_uplift": "promotion", "promo_rebound": "promotion"}
 P_TYPES = ("place", "promotion")
 P_TYPES_LATER = ("price", "product")
 EVIDENCE = ("primary", "party", "vendor", "secondary", "assumption")
@@ -172,25 +172,49 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
             parse_week(r["start_week"])
         except ValueError as e:
             raise MeasureLogError(f"{where}: start_week が不正です（{e}）")
-        if r["end_week"] != "":
-            raise MeasureLogError(f"{where}: end_week={r['end_week']!r}。段 B は空欄だけです"
-                                  "（終了後の復帰を伴う施策は段 C で定義する）。直し方：空欄にする")
+        if kind == "promo_uplift":
+            # 段 C2：販促の期間（両端を含む）。end_week は必須
+            if r["end_week"] == "":
+                raise MeasureLogError(f"{where}: promo_uplift の end_week が空です（販促の期間は両端を含む）。"
+                                      "直し方：終わる週を書く")
+            try:
+                parse_week(r["end_week"])
+            except ValueError as e:
+                raise MeasureLogError(f"{where}: end_week が不正です（{e}）")
+            if parse_week(r["end_week"]) < parse_week(r["start_week"]):
+                raise MeasureLogError(f"{where}: promo_uplift の end_week {r['end_week']} が start_week "
+                                      f"{r['start_week']} より前です。直し方：週を直す")
+        elif r["end_week"] != "":
+            raise MeasureLogError(f"{where}: end_week={r['end_week']!r}。{kind} は空欄だけです"
+                                  "（end_week を書けるのは promo_uplift だけ）。直し方：空欄にする")
         ev = r["evidence_class"]
         if ev == "":
             raise MeasureLogError(f"{where}: evidence_class が空です。直し方：{EVIDENCE} のどれかを書く"
                                   "（教育用の仮定なら assumption）")
         if ev not in EVIDENCE:
             raise MeasureLogError(f"{where}: evidence_class={ev!r} は未知の値です（{EVIDENCE}）")
-        p1 = _num(where, "param_1", r["param_1"], integer=True)
-        if kind == "launch_ramp":
+        if kind == "promo_uplift":
+            p1 = _num(where, "param_1（倍率 m）", r["param_1"], integer=False)
+            if p1 < 1:
+                raise MeasureLogError(f"{where}: param_1（倍率 m）={r['param_1']!r} は 1 以上にしてください"
+                                      "（1 より小さい販促は段 C2 では扱いません）")
+        else:
+            p1 = _num(where, "param_1", r["param_1"], integer=True)
+        if kind == "promo_rebound" and p1 < 1:
+            raise MeasureLogError(f"{where}: param_1（落ち込みの週数）={r['param_1']!r} は 1 以上の整数にしてください")
+        if kind in ("launch_ramp", "promo_rebound"):
             p2 = _num(where, "param_2", r["param_2"], integer=False)
+            if kind == "promo_rebound" and not (0 < p2 <= 1):
+                raise MeasureLogError(f"{where}: param_2（落ち込みの割合 r）={r['param_2']!r} は 0 より大きく 1 以下に"
+                                      "してください（販促がない場合のその週の基準需要に対する減少率）")
         else:
             if r["param_2"] != "":
                 raise MeasureLogError(f"{where}: {kind} は param_2 を使いません（{r['param_2']!r}）。直し方：空欄にする")
             p2 = None
         rows.append({"row": i, "measure_id": r["measure_id"], "version": r["version"], "p_type": pt,
                      "measure_kind": kind, "sku_id": r["sku_id"], "region": r["region"],
-                     "start_week": r["start_week"], "param_1": int(p1), "param_2": p2, "raw": r})
+                     "start_week": r["start_week"], "end_week": r["end_week"],
+                     "param_1": p1 if kind == "promo_uplift" else int(p1), "param_2": p2, "raw": r})
     if not rows:
         raise MeasureLogError(f"{path}: 行がありません")
     keys: Dict[Tuple[str, str], dict] = {}
@@ -200,7 +224,8 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
             if k in keys and keys[k].get("launch"):
                 raise MeasureLogError(f"{path} の {r['row']} 行目: {k[0]} × {k[1]} の channel_launch が "
                                       f"{keys[k]['launch']['row']} 行目と重複しています。直し方：1 つにする")
-            keys.setdefault(k, {"launch": None, "ramp": None, "steady": [], "shifts_out": [], "shifts_in": []})["launch"] = r
+            keys.setdefault(k, {"launch": None, "ramp": None, "steady": [], "shifts_out": [], "shifts_in": [],
+                                  "promos": [], "rebounds": []})["launch"] = r
     shift_rows = [r for r in rows if r["measure_kind"] == "channel_shift"]
     for r in shift_rows:
         dest, src = (r["sku_id"], r["region"]), (r["sku_id"], r["param_2"])
@@ -253,10 +278,60 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
                                       f"{r['start_week']} で {dup[0]['row']} 行目と重複しています。"
                                       "直し方：1 つにする（行の順で勝ち負けを決めません）")
             e["steady"].append(r)
+        elif r["measure_kind"] == "promo_uplift":
+            if parse_week(r["start_week"]) < parse_week(launch["start_week"]):
+                raise MeasureLogError(f"{path} の {r['row']} 行目: promo_uplift の start_week {r['start_week']} が "
+                                      f"販売開始 {launch['start_week']}（{launch['row']} 行目）より前です。"
+                                      "直し方：販売開始以降の週にする")
+            e["promos"].append(dict(r, rebound=None))
+        elif r["measure_kind"] == "promo_rebound":
+            e["rebounds"].append(r)
+    for k, e in keys.items():
+        _link_rebounds(path, k, e)
     for e in keys.values():
         e["steady"].sort(key=lambda s: parse_week(s["start_week"]))
     ordered = dict(sorted(keys.items(), key=lambda kv: kv[1]["launch"]["row"]))
     return ordered, rows, raw, path
+
+
+def _wo(label: str) -> int:
+    """week ordinal (consecutive weeks differ by 1)"""
+    return parse_week(label).toordinal() // 7
+
+
+def _link_rebounds(path: str, k, e: dict) -> None:
+    """段 C2：promo_rebound を、start_week ＝ 販促の end_week の翌週で promo_uplift に結ぶ。販促と落ち込みの
+    期間が、別の販促の期間・落ち込みの期間と重なれば止める（自動で掛け合わせない）。"""
+    for r in e["rebounds"]:
+        hit = [p for p in e["promos"] if _wo(p["end_week"]) + 1 == _wo(r["start_week"])]
+        if not hit:
+            raise MeasureLogError(
+                f"{path} の {r['row']} 行目: promo_rebound（start_week {r['start_week']}）に対応する販促がありません"
+                f"（{k[0]} × {k[1]} の promo_uplift で end_week の翌週が {r['start_week']} のもの）。"
+                "直し方：販促の終わった翌週を start_week にする")
+        p = hit[0]
+        if p["rebound"] is not None:
+            raise MeasureLogError(f"{path} の {r['row']} 行目: 販促 {p['measure_id']}（{p['row']} 行目）の落ち込みが "
+                                  f"{p['rebound']['row']} 行目と 2 つあります。直し方：1 つにする")
+        p["rebound"] = r
+    iv = []
+    for p in e["promos"]:
+        iv.append((_wo(p["start_week"]), _wo(p["end_week"]), p, "販促"))
+        if p["rebound"] is not None:
+            a = _wo(p["end_week"]) + 1
+            iv.append((a, a + p["rebound"]["param_1"] - 1, p, "落ち込み"))
+    for i in range(len(iv)):
+        for j in range(i + 1, len(iv)):
+            a, b = iv[i], iv[j]
+            if a[2] is b[2] or a[1] < b[0] or b[1] < a[0]:
+                continue
+            ra = a[2] if a[3] == "販促" else a[2]["rebound"]
+            rb = b[2] if b[3] == "販促" else b[2]["rebound"]
+            kind = ("販促の期間が重なります" if a[3] == b[3] == "販促" else "落ち込みの期間がほかの販促（または落ち込み）の"
+                    "期間に重なります")
+            raise MeasureLogError(
+                f"{path}: {k[0]} × {k[1]} の{a[3]}（{ra['measure_id']}、{ra['row']} 行目）と{b[3]}（{rb['measure_id']}、"
+                f"{rb['row']} 行目）で、{kind}（自動で掛け合わせません）。直し方：期間をずらすか、1 つの販促にまとめる")
 
 
 def _src(r: Optional[dict]) -> Optional[dict]:
@@ -267,11 +342,16 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
     """Returns (lines [(sku, region, week, qty)] in the canonical order, trace {key: [per week]})."""
     pos = {w: i for i, w in enumerate(weeks)}
     for k, e in keys.items():
-        for r in [e["launch"], e["ramp"]] + e["steady"]:
+        for r in [e["launch"], e["ramp"]] + e["steady"] + e.get("promos", []):
             if r is not None and r["start_week"] not in pos:
                 raise MeasureLogError(
                     f"{log_path} の {r['row']} 行目（measure_id={r['measure_id']!r}）: start_week {r['start_week']} が "
                     f"期間 {weeks[0]}〜{weeks[-1]} の外です。直し方：--plan-start・--plan-end を広げるか start_week を直す")
+        for r in e.get("promos", []):
+            if r["end_week"] not in pos:
+                raise MeasureLogError(
+                    f"{log_path} の {r['row']} 行目（measure_id={r['measure_id']!r}）: promo_uplift の end_week "
+                    f"{r['end_week']} が期間 {weeks[0]}〜{weeks[-1]} の外です。直し方：期間を広げるか end_week を直す")
     q: Dict[Tuple[str, str, str], int] = {}
     trace: Dict[str, List[dict]] = {}
     for k, e in keys.items():
@@ -290,10 +370,22 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
             ramp = e["ramp"]
             in_ramp = ramp is not None and wi - li < ramp["param_1"]
             val = steady * ramp["param_2"] if in_ramp else steady   # (b) the ramp ratio
-            qty = round_half_up(val)                                # (c) one rounding at the end
+            extra = {}
+            for p in e.get("promos", []):                           # (c) promotion x m / rebound x (1 - r)
+                if pos[p["start_week"]] <= wi <= pos[p["end_week"]]:
+                    val = val * p["param_1"]
+                    extra["promo"] = dict(_src(p), factor=str(p["param_1"]))
+                rb = p["rebound"]
+                if rb is not None:
+                    a = pos[p["end_week"]] + 1
+                    if a <= wi < a + rb["param_1"]:
+                        val = val * (1 - rb["param_2"])
+                        extra["rebound"] = dict(_src(rb), factor=str(1 - rb["param_2"]),
+                                                truncated=a + rb["param_1"] > len(weeks))
+            qty = round_half_up(val)                                # (d) one rounding at the end
             q[(k[0], k[1], w)] = qty
             tr.append({"week": w, "quantity": qty, "launch": _src(L), "steady": _src(steady_row),
-                       "ramp": _src(ramp) if in_ramp else None})
+                       "ramp": _src(ramp) if in_ramp else None, **extra})
         trace[f"{k[0]}:{k[1]}"] = tr
     if any(e["shifts_out"] for e in keys.values()):
         _apply_shifts(keys, weeks, q, trace, log_path)
@@ -362,7 +454,8 @@ def _apply_shifts(keys, weeks, q, trace, log_path):
                                 "to_region": s["region"], "f": str(s["param_1"]), "f_times_b0": str(d["fb"]),
                                 "T": d["t"], "rounding_diff": str(Decimal(d["t"]) - d["fb"]), "a0": a0,
                                 "b0": d["b0"], "new_part": d["b0"] - d["t"],
-                                "b_rows": {"launch": bt["launch"], "steady": bt["steady"], "ramp": bt["ramp"]}})
+                                "b_rows": {"launch": bt["launch"], "steady": bt["steady"], "ramp": bt["ramp"],
+                                           **{x: bt[x] for x in ("promo", "rebound") if bt.get(x)}}})
                 q[(k[0], k[1], w)] = a0 - sum(x["T"] for x in lst)
                 ent["quantity"] = q[(k[0], k[1], w)]
                 ent["shift"] = lst
@@ -372,6 +465,23 @@ def _apply_shifts(keys, weeks, q, trace, log_path):
                                     "from_region": s["param_2"], "T": detail[s["row"]]["t"],
                                     "new_part": detail[s["row"]]["b0"] - detail[s["row"]]["t"]}
                                    for s in e["shifts_in"]]
+
+
+def _rebound_truncation(keys, weeks) -> List[dict]:
+    """per promo_rebound: the weeks in and out of the plan period (out > 0 = the rebound is cut at the last week)."""
+    pos = {w: i for i, w in enumerate(weeks)}
+    out = []
+    for k, e in keys.items():
+        for p in e.get("promos", []):
+            rb = p["rebound"]
+            if rb is None:
+                continue
+            a = pos[p["end_week"]] + 1
+            inside = max(0, min(len(weeks), a + rb["param_1"]) - a)
+            out.append({"measure_id": rb["measure_id"], "version": rb["version"], "row": rb["row"], "sku_id": k[0],
+                        "region": k[1], "promo_measure_id": p["measure_id"], "weeks": rb["param_1"],
+                        "in_period_weeks": inside, "out_of_period_weeks": rb["param_1"] - inside})
+    return out
 
 
 def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_path: str = None) -> dict:
@@ -396,6 +506,11 @@ def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_pat
         **({"shift_rule": "channel_shift: T = round_half_up(f x B0) per week; A = A0 - T; B = B0 "
                           "(T moved + B0 - T new); stop when T > A0 or the T into one destination > B0"}
            if any(r["measure_kind"] == "channel_shift" for r in rows) else {}),
+        **({"promo_rule": "promo_uplift: x m during start_week..end_week (both included); promo_rebound: x (1 - r) for "
+                          "param_1 weeks from the week after the promotion; applied after the ramp, before the one "
+                          "rounding and before channel_shift",
+            "rebound_truncation": _rebound_truncation(keys, weeks)}
+           if any(r["measure_kind"] in ("promo_uplift", "promo_rebound") for r in rows) else {}),
         "plan_start": plan_start, "plan_end": plan_end, "weeks": len(weeks),
         "rule": "(a) effective steady (channel_launch, replaced by steady_level in week order); "
                 "(b) times the ramp ratio during the first param_1 weeks of launch_ramp; "

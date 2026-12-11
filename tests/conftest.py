@@ -87,6 +87,7 @@ AREAS = {
     "test_demand_fate_ledger.py": ("allocation",),
     "test_demand_measure_log.py": ("allocation",),
     "test_demand_step_c.py": ("allocation",),
+    "test_demand_step_c2.py": ("allocation",),
     "test_cost_debugger_one_lot.py": ("ppc", "gui"),
     "test_cost_debugger_compare.py": ("ppc", "gui"),
     # allocation (Management layer)

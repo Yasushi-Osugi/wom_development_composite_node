@@ -192,7 +192,7 @@ RAMP = ("R", "launch_ramp", "2027-W10", "4", "0.5")
     ([LAUNCH, ("R", "launch_ramp", "2027-W10", "4", "")], "param_2 が空欄"),                     # ramp ratio blank
     ([("L", "channel_launch", "2027-W10", "5", "0.5")], "param_2 を使いません"),                  # unused param_2
     ([("L", "channel_launch", "2027-WXX", "5", "")], "start_week が不正"),                       # bad week label
-    ([("L", "promo_uplift", "2027-W10", "5", "")], "measure_kind"),                              # unknown kind
+    ([("L", "bundle_offer", "2027-W10", "5", "")], "measure_kind"),                              # unknown kind (promo_uplift is known since stage C2)
 ])
 def test_stop_conditions_measures(tmp_path, measures, msg):
     with pytest.raises(ML.MeasureLogError) as e:

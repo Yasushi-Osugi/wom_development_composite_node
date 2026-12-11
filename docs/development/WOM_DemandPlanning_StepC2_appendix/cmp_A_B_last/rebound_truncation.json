@@ -1,0 +1,16 @@
+{
+ "rebound_truncation": [
+  {
+   "measure_id": "P09R",
+   "version": "v1",
+   "row": 19,
+   "sku_id": "COS_Serum",
+   "region": "SG_EC",
+   "promo_measure_id": "P09",
+   "weeks": 2,
+   "in_period_weeks": 0,
+   "out_of_period_weeks": 2
+  }
+ ],
+ "promo_rule": "promo_uplift: x m during start_week..end_week (both included); promo_rebound: x (1 - r) for param_1 weeks from the week after the promotion; applied after the ramp, before the one rounding and before channel_shift"
+}

@@ -1,0 +1,19 @@
+measure_id,version,p_type,measure_kind,sku_id,region,start_week,end_week,param_1,param_2,evidence_class,basis_note
+M01_LAUNCH,v1,place,channel_launch,COS_Serum,SG_Store,2027-W14,,4,,assumption,教育用の仮定（サンプル README の A7・A8）
+M01_RAMP,v1,promotion,launch_ramp,COS_Serum,SG_Store,2027-W14,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M02_LAUNCH,v1,place,channel_launch,COS_Serum,SG_EC,2027-W01,,3,,assumption,教育用の仮定（サンプル README の A7・A8）
+M02_RAMP,v1,promotion,launch_ramp,COS_Serum,SG_EC,2027-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M03_LAUNCH,v1,place,channel_launch,COS_Serum,SG_Distributor,2027-W01,,6,,assumption,教育用の仮定（サンプル README の A7・A8）
+M03_RAMP,v1,promotion,launch_ramp,COS_Serum,SG_Distributor,2027-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M04_LAUNCH,v1,place,channel_launch,COS_Cream,SG_Store,2027-W14,,3,,assumption,教育用の仮定（サンプル README の A7・A8）
+M04_RAMP,v1,promotion,launch_ramp,COS_Cream,SG_Store,2027-W14,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M05_LAUNCH,v1,place,channel_launch,COS_Cream,SG_EC,2027-W01,,2,,assumption,教育用の仮定（サンプル README の A7・A8）
+M05_RAMP,v1,promotion,launch_ramp,COS_Cream,SG_EC,2027-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M06_LAUNCH,v1,place,channel_launch,COS_Cream,SG_Distributor,2027-W01,,5,,assumption,教育用の仮定（サンプル README の A7・A8）
+M06_RAMP,v1,promotion,launch_ramp,COS_Cream,SG_Distributor,2027-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M07_LAUNCH,v1,place,channel_launch,COS_Serum,TH_Distributor,2028-W01,,4,,assumption,教育用の仮定（サンプル README の A7・A8）
+M07_RAMP,v1,promotion,launch_ramp,COS_Serum,TH_Distributor,2028-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+M08_LAUNCH,v1,place,channel_launch,COS_Cream,TH_Distributor,2028-W01,,3,,assumption,教育用の仮定（サンプル README の A7・A8）
+M08_RAMP,v1,promotion,launch_ramp,COS_Cream,TH_Distributor,2028-W01,,13,0.5,assumption,教育用の仮定（サンプル README の A7・A8）
+P01,v1,promotion,promo_uplift,COS_Serum,SG_EC,2027-W20,2027-W23,1.5,,assumption,教育用の仮定（販促の倍率）
+P01R,v1,promotion,promo_rebound,COS_Serum,SG_EC,2027-W24,,2,0.2,assumption,教育用の仮定（販促後の落ち込み）
