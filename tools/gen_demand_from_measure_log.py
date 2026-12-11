@@ -16,6 +16,11 @@ requests/WOM_DemandPlanning_StepB_MeasureLog_to_WeeklyDemand_v0.1.md。
     channel_launch（place）     param_1 ＝ 定常の週あたり lot。開始週より前は 0
     launch_ramp   （promotion） param_1 ＝ 立ち上げの週数、param_2 ＝ 割合。start_week は channel_launch と同じ
     steady_level  （promotion） param_1 ＝ 新しい定常の週あたり lot。start_week 以降の定常を差し替える
+    channel_shift （place）     段 C（RequestLetter_DemandPlanning_StepC）。region ＝ 移り先 B、param_1 ＝ 移る割合 f
+                                （0〜1）、param_2 ＝ 移り元 A の販路（同じ製品）。start_week・end_week は空欄。
+                                週ごとに T ＝ 四捨五入(f × B0)、A ＝ A0 − T、B ＝ B0（段 B の量 A0・B0 が基準）。
+                                T が A0 を超える・移り先ごとの T の合計が B0 を超える週は止める。連鎖・重複も止める。
+                                channel_shift の行が無い記録の出力は、段 B と同じ（バイトで）
 
 規則（製品 × 販路ごと・週ごと。設計書 §5 の 1）：
     (a) 当週に有効な定常量（channel_launch の定常を、steady_level が週の順に差し替える）
@@ -63,7 +68,8 @@ LOG_FILE = "plan_measure_log.csv"
 TRACE_FILE = "demand_measure_trace.json"
 REQUIRED_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "region", "start_week",
                  "end_week", "param_1", "param_2", "evidence_class", "basis_note"]
-KINDS = {"channel_launch": "place", "launch_ramp": "promotion", "steady_level": "promotion"}
+KINDS = {"channel_launch": "place", "launch_ramp": "promotion", "steady_level": "promotion",
+         "channel_shift": "place"}
 P_TYPES = ("place", "promotion")
 P_TYPES_LATER = ("price", "product")
 EVIDENCE = ("primary", "party", "vendor", "secondary", "assumption")
@@ -136,6 +142,32 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
             raise MeasureLogError(
                 f"{where}: 製品 {r['sku_id']} の販路 {r['region']} は計画の木の市場にありません（sc_tree_master.csv "
                 f"の leaf_out の region は {sorted(regions.get(r['sku_id'], set()))}）。直し方：region を合わせる")
+        if kind == "channel_shift":
+            # 段 C：region ＝ 移り先 B、param_1 ＝ 移る割合 f（0〜1）、param_2 ＝ 移り元 A の販路（同じ製品）
+            if r["start_week"] != "" or r["end_week"] != "":
+                raise MeasureLogError(f"{where}: channel_shift の start_week・end_week は空欄だけです（移り先の "
+                                      "channel_launch の開始週から効く）。直し方：空欄にする")
+            ev = r["evidence_class"]
+            if ev == "" or ev not in EVIDENCE:
+                raise MeasureLogError(f"{where}: evidence_class={ev!r} は {EVIDENCE} のどれか（空欄は不可。"
+                                      "移る割合は根拠の弱い係数なので、通常は assumption）")
+            f = _num(where, "param_1（移る割合 f）", r["param_1"], integer=False)
+            if f > 1:
+                raise MeasureLogError(f"{where}: param_1（移る割合 f）={r['param_1']!r} は 0 以上 1 以下にしてください")
+            src = r["param_2"]
+            if src == "":
+                raise MeasureLogError(f"{where}: param_2（移り元の販路）が空欄です。直し方：同じ製品の販路の region を書く")
+            if src not in regions.get(r["sku_id"], set()):
+                raise MeasureLogError(
+                    f"{where}: 移り元の販路 param_2={src!r} は、製品 {r['sku_id']} の計画の木の市場にありません"
+                    f"（{sorted(regions.get(r['sku_id'], set()))}）。移り元と移り先は同じ製品（同じ sku_id の行でしか"
+                    "書けない）。直し方：同じ製品の販路の region を書く")
+            if src == r["region"]:
+                raise MeasureLogError(f"{where}: 移り元と移り先が同じ販路 {src} です。直し方：別の販路にする")
+            rows.append({"row": i, "measure_id": r["measure_id"], "version": r["version"], "p_type": pt,
+                         "measure_kind": kind, "sku_id": r["sku_id"], "region": r["region"], "start_week": "",
+                         "param_1": f, "param_2": src, "raw": r})
+            continue
         try:
             parse_week(r["start_week"])
         except ValueError as e:
@@ -168,8 +200,33 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
             if k in keys and keys[k].get("launch"):
                 raise MeasureLogError(f"{path} の {r['row']} 行目: {k[0]} × {k[1]} の channel_launch が "
                                       f"{keys[k]['launch']['row']} 行目と重複しています。直し方：1 つにする")
-            keys.setdefault(k, {"launch": None, "ramp": None, "steady": []})["launch"] = r
+            keys.setdefault(k, {"launch": None, "ramp": None, "steady": [], "shifts_out": [], "shifts_in": []})["launch"] = r
+    shift_rows = [r for r in rows if r["measure_kind"] == "channel_shift"]
+    for r in shift_rows:
+        dest, src = (r["sku_id"], r["region"]), (r["sku_id"], r["param_2"])
+        if dest not in keys:
+            raise MeasureLogError(f"{path} の {r['row']} 行目: channel_shift の移り先 {dest[0]} × {dest[1]} に "
+                                  "channel_launch がありません。直し方：移り先の販売開始の行を足す")
+        if src not in keys:
+            raise MeasureLogError(f"{path} の {r['row']} 行目: channel_shift の移り元 {src[0]} × {src[1]} に "
+                                  "channel_launch がありません（移り元の量が無い）。直し方：移り元の販売開始の行を足す")
+        dup = [s for s in keys[dest]["shifts_in"] if s["param_2"] == r["param_2"]]
+        if dup:
+            raise MeasureLogError(f"{path} の {r['row']} 行目: 同じ（製品 {dest[0]}・移り先 {dest[1]}・移り元 "
+                                  f"{src[1]}）の channel_shift が {dup[0]['row']} 行目と重複しています。直し方：1 つにする")
+        keys[dest]["shifts_in"].append(r)
+        keys[src]["shifts_out"].append(r)
+    for r in shift_rows:
+        sku = r["sku_id"]
+        dests = {s["region"] for s in shift_rows if s["sku_id"] == sku}
+        srcs = {s["param_2"] for s in shift_rows if s["sku_id"] == sku}
+        both = sorted(dests & srcs)
+        if both:
+            raise MeasureLogError(f"{path} の {r['row']} 行目: 製品 {sku} の販路 {both} が、channel_shift の移り元と"
+                                  "移り先の両方になっています（連鎖）。段 C では連鎖を作りません。直し方：どちらかの行を外す")
     for r in rows:
+        if r["measure_kind"] == "channel_shift":
+            continue
         k = (r["sku_id"], r["region"])
         if k not in keys:
             raise MeasureLogError(f"{path} の {r['row']} 行目: {k[0]} × {k[1]} に channel_launch がありません。"
@@ -238,6 +295,8 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
             tr.append({"week": w, "quantity": qty, "launch": _src(L), "steady": _src(steady_row),
                        "ramp": _src(ramp) if in_ramp else None})
         trace[f"{k[0]}:{k[1]}"] = tr
+    if any(e["shifts_out"] for e in keys.values()):
+        _apply_shifts(keys, weeks, q, trace, log_path)
     nz = [pos[w] for (_s, _g, w), v in q.items() if v != 0]
     real_i = min(nz) if nz else len(weeks)
     out = []
@@ -248,6 +307,71 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
         for w in weeks[real_i:]:
             out.append((k[0], k[1], w, q[(k[0], k[1], w)]))
     return out, trace
+
+
+def _apply_shifts(keys, weeks, q, trace, log_path):
+    """段 C channel_shift（設計書 §5）：段 B の整数の量を基準に、週ごとに
+        T ＝ 四捨五入（0.5 切り上げ）( f × B0 )、A の量 ＝ A0 − T、B の量 ＝ B0（内訳：移動分 T ＋ 新規分 B0 − T）。
+    T（合計）が A0 を超える、移り先ごとの T の合計が B0 を超える週は止める。トレースに、移り元の週ごとに shift
+    （丸め前の f × B0・T・丸めの差・A0・B0・新規分と、その量が依存した移り先の施策の行）、移り先に shift_in を足す。"""
+    base = {k: v for k, v in q.items()}                     # stage B quantities (A0, B0)
+    tidx = {k: {t["week"]: t for t in lst} for k, lst in trace.items()}
+    for wi, w in enumerate(weeks):
+        T: Dict[int, int] = {}
+        detail: Dict[int, dict] = {}
+        for k, e in keys.items():
+            for s in e["shifts_out"]:
+                b0 = base[(s["sku_id"], s["region"], w)]
+                fb = s["param_1"] * Decimal(b0)
+                t = round_half_up(fb)
+                T[s["row"]] = t
+                detail[s["row"]] = {"fb": fb, "b0": b0, "t": t}
+        for k, e in keys.items():                           # per source: the sum of T within A0
+            if not e["shifts_out"]:
+                continue
+            a0 = base[(k[0], k[1], w)]
+            tot = sum(T[s["row"]] for s in e["shifts_out"])
+            if tot > a0:
+                if len(e["shifts_out"]) == 1:
+                    s = e["shifts_out"][0]
+                    raise MeasureLogError(
+                        f"{log_path} の {s['row']} 行目（measure_id={s['measure_id']!r}）: {w} に、移動量 T ＝ "
+                        f"四捨五入({s['param_1']} × 移り先 {s['region']} の {detail[s['row']]['b0']}) ＝ {tot} が、"
+                        f"移り元 {k[0]} × {k[1]} の量 A0 ＝ {a0} を超えます（0 に切り上げて通しません）。"
+                        "直し方：f を小さくするか、移り元・移り先の量を見直す")
+                raise MeasureLogError(
+                    f"{log_path}: {w} に、移り元 {k[0]} × {k[1]} からの移動量 T の合計 {tot}（行 "
+                    f"{[s['row'] for s in e['shifts_out']]}）が A0 ＝ {a0} を超えます。直し方：f を見直す")
+        for k, e in keys.items():                           # per destination: the sum of T within B0
+            if len(e["shifts_in"]) > 1:
+                b0 = base[(k[0], k[1], w)]
+                tot = sum(T[s["row"]] for s in e["shifts_in"])
+                if tot > b0:
+                    raise MeasureLogError(
+                        f"{log_path}: {w} に、移り先 {k[0]} × {k[1]} への移動量 T の合計 {tot}（行 "
+                        f"{[s['row'] for s in e['shifts_in']]}）が B0 ＝ {b0} を超えます。直し方：f を見直す")
+        for k, e in keys.items():
+            if e["shifts_out"]:
+                a0 = base[(k[0], k[1], w)]
+                ent = tidx[f"{k[0]}:{k[1]}"][w]
+                lst = []
+                for s in e["shifts_out"]:
+                    d = detail[s["row"]]
+                    bt = tidx[f"{s['sku_id']}:{s['region']}"][w]
+                    lst.append({"measure_id": s["measure_id"], "version": s["version"], "row": s["row"],
+                                "to_region": s["region"], "f": str(s["param_1"]), "f_times_b0": str(d["fb"]),
+                                "T": d["t"], "rounding_diff": str(Decimal(d["t"]) - d["fb"]), "a0": a0,
+                                "b0": d["b0"], "new_part": d["b0"] - d["t"],
+                                "b_rows": {"launch": bt["launch"], "steady": bt["steady"], "ramp": bt["ramp"]}})
+                q[(k[0], k[1], w)] = a0 - sum(x["T"] for x in lst)
+                ent["quantity"] = q[(k[0], k[1], w)]
+                ent["shift"] = lst
+            if e["shifts_in"]:
+                ent = tidx[f"{k[0]}:{k[1]}"][w]
+                ent["shift_in"] = [{"measure_id": s["measure_id"], "version": s["version"], "row": s["row"],
+                                    "from_region": s["param_2"], "T": detail[s["row"]]["t"],
+                                    "new_part": detail[s["row"]]["b0"] - detail[s["row"]]["t"]}
+                                   for s in e["shifts_in"]]
 
 
 def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_path: str = None) -> dict:
@@ -269,6 +393,9 @@ def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_pat
         "measure_log_path": os.path.abspath(lpath),
         "measure_log_sha256": hashlib.sha256(raw).hexdigest(),
         "measure_log_rows": [dict(r["raw"], _row=r["row"]) for r in rows],
+        **({"shift_rule": "channel_shift: T = round_half_up(f x B0) per week; A = A0 - T; B = B0 "
+                          "(T moved + B0 - T new); stop when T > A0 or the T into one destination > B0"}
+           if any(r["measure_kind"] == "channel_shift" for r in rows) else {}),
         "plan_start": plan_start, "plan_end": plan_end, "weeks": len(weeks),
         "rule": "(a) effective steady (channel_launch, replaced by steady_level in week order); "
                 "(b) times the ramp ratio during the first param_1 weeks of launch_ramp; "

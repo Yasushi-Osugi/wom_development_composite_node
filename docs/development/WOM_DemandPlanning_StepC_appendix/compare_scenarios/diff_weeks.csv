@@ -1,0 +1,5 @@
+measure,which,week,abs_diff
+supply_by_request_week,first,2027-W14,8.0
+supply_by_request_week,max,2027-W14,8.0
+profit_r2_by_week,first,2027-W09,2880.0
+profit_r2_by_week,max,2027-W22,704436.0

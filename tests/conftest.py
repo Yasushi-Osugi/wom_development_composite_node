@@ -86,6 +86,7 @@ AREAS = {
     "test_valuechain_panel_unrealized.py": ("ppc", "gui"),
     "test_demand_fate_ledger.py": ("allocation",),
     "test_demand_measure_log.py": ("allocation",),
+    "test_demand_step_c.py": ("allocation",),
     "test_cost_debugger_one_lot.py": ("ppc", "gui"),
     "test_cost_debugger_compare.py": ("ppc", "gui"),
     # allocation (Management layer)
@@ -200,6 +201,7 @@ SLOW = frozenset((
     "test_valuechain_integration.py::test_alloc_ledger_records_match_the_plan",         # 57.5 s
     "test_rice_seasonal_layer.py::test_k_r10_migration_copy_regression",       # 42.6 s
     "test_cockpit_case_runner.py::test_cosmetics_base_late_case_end_to_end",   # added 2026-11-15 (3 planning runs)
+    "test_demand_step_c.py::test_matches_compare_scenarios_and_diff_weeks",    # added 2026-12-11 (2 cosmetics case runs)
 ))
 
 
