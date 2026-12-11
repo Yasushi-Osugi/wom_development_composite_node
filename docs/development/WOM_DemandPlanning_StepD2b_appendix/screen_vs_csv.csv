@@ -1,0 +1,66 @@
+﻿pair,what,screen,csv,match
+C02__C03,計上週の数,31,31,True
+C02__C03,2027-W09 P0 の差・Lot_ID の数・行数,"2027-W09 +2,880 4 4","2027-W09 +2,880 4 4",True
+C02__C03,2027-W10 P0 の差・Lot_ID の数・行数,"2027-W10 +2,880 4 4","2027-W10 +2,880 4 4",True
+C02__C03,2027-W11 P0 の差・Lot_ID の数・行数,"2027-W11 +2,880 4 4","2027-W11 +2,880 4 4",True
+C02__C03,2027-W12 P0 の差・Lot_ID の数・行数,"2027-W12 +2,880 4 4","2027-W12 +2,880 4 4",True
+C02__C03,2027-W13 P0 の差・Lot_ID の数・行数,"2027-W13 +2,880 4 4","2027-W13 +2,880 4 4",True
+C02__C03,2027-W14 P0 の差・Lot_ID の数・行数,"2027-W14 -703,716 8 16","2027-W14 -703,716 8 16",True
+C02__C03,2027-W15 P0 の差・Lot_ID の数・行数,"2027-W15 -703,716 8 16","2027-W15 -703,716 8 16",True
+C02__C03,2027-W16 P0 の差・Lot_ID の数・行数,"2027-W16 -703,716 8 16","2027-W16 -703,716 8 16",True
+C02__C03,2027-W17 P0 の差・Lot_ID の数・行数,"2027-W17 -703,716 8 16","2027-W17 -703,716 8 16",True
+C02__C03,2027-W18 P0 の差・Lot_ID の数・行数,"2027-W18 -703,716 8 16","2027-W18 -703,716 8 16",True
+C02__C03,2027-W19 P0 の差・Lot_ID の数・行数,"2027-W19 -703,716 8 16","2027-W19 -703,716 8 16",True
+C02__C03,2027-W20 P0 の差・Lot_ID の数・行数,"2027-W20 -703,716 8 16","2027-W20 -703,716 8 16",True
+C02__C03,2027-W21 P0 の差・Lot_ID の数・行数,"2027-W21 -703,716 8 16","2027-W21 -703,716 8 16",True
+C02__C03,2027-W22 P0 の差・Lot_ID の数・行数,"2027-W22 -704,436 7 15","2027-W22 -704,436 7 15",True
+C02__C03,2027-W23 P0 の差・Lot_ID の数・行数,"2027-W23 -704,436 7 15","2027-W23 -704,436 7 15",True
+C02__C03,2027-W24 P0 の差・Lot_ID の数・行数,"2027-W24 -704,436 7 15","2027-W24 -704,436 7 15",True
+C02__C03,2027-W25 P0 の差・Lot_ID の数・行数,"2027-W25 -704,436 7 15","2027-W25 -704,436 7 15",True
+C02__C03,2027-W26 P0 の差・Lot_ID の数・行数,"2027-W26 -704,436 7 15","2027-W26 -704,436 7 15",True
+C02__C03,2027-W27 P0 の差・Lot_ID の数・行数,"2027-W27 -544,680 6 12","2027-W27 -544,680 6 12",True
+C02__C03,2027-W28 P0 の差・Lot_ID の数・行数,"2027-W28 -544,680 6 12","2027-W28 -544,680 6 12",True
+C02__C03,2027-W29 P0 の差・Lot_ID の数・行数,"2027-W29 -544,680 6 12","2027-W29 -544,680 6 12",True
+C02__C03,2027-W30 P0 の差・Lot_ID の数・行数,"2027-W30 -544,680 6 12","2027-W30 -544,680 6 12",True
+C02__C03,2027-W31 P0 の差・Lot_ID の数・行数,"2027-W31 -544,680 6 12","2027-W31 -544,680 6 12",True
+C02__C03,2027-W32 P0 の差・Lot_ID の数・行数,"2027-W32 -544,680 6 12","2027-W32 -544,680 6 12",True
+C02__C03,2027-W33 P0 の差・Lot_ID の数・行数,"2027-W33 -544,680 6 12","2027-W33 -544,680 6 12",True
+C02__C03,2027-W34 P0 の差・Lot_ID の数・行数,"2027-W34 -544,680 6 12","2027-W34 -544,680 6 12",True
+C02__C03,2027-W35 P0 の差・Lot_ID の数・行数,"2027-W35 -546,840 3 9","2027-W35 -546,840 3 9",True
+C02__C03,2027-W36 P0 の差・Lot_ID の数・行数,"2027-W36 -546,840 3 9","2027-W36 -546,840 3 9",True
+C02__C03,2027-W37 P0 の差・Lot_ID の数・行数,"2027-W37 -546,840 3 9","2027-W37 -546,840 3 9",True
+C02__C03,2027-W38 P0 の差・Lot_ID の数・行数,"2027-W38 -546,840 3 9","2027-W38 -546,840 3 9",True
+C02__C03,2027-W39 P0 の差・Lot_ID の数・行数,"2027-W39 -546,840 3 9","2027-W39 -546,840 3 9",True
+C02__C03,P0 の差の合計,"P0 の差の合計 -16,229,148 円","P0 の差の合計 -16,229,148 円",True
+C02__C03,2027-W09 の Lot_ID の行数,4,4,True
+C02__C03,2027-W09 COS_Cream:SG_Store:2027-W14:00001 expense:warehouse_cost,COS_Cream:SG_Store:2027-W14:00001 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Cream:SG_Store:2027-W14:00001 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
+C02__C03,2027-W09 COS_Cream:SG_Store:2027-W14:00002 expense:warehouse_cost,COS_Cream:SG_Store:2027-W14:00002 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Cream:SG_Store:2027-W14:00002 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
+C02__C03,2027-W09 COS_Serum:SG_Store:2027-W14:00001 expense:warehouse_cost,COS_Serum:SG_Store:2027-W14:00001 COS_Serum SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Serum:SG_Store:2027-W14:00001 COS_Serum SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
+C02__C03,2027-W09 COS_Serum:SG_Store:2027-W14:00002 expense:warehouse_cost,COS_Serum:SG_Store:2027-W14:00002 COS_Serum SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Serum:SG_Store:2027-W14:00002 COS_Serum SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
+C04__C05,計上週の数,9,9,True
+C04__C05,2027-W25 P0 の差・Lot_ID の数・行数,"2027-W25 -1,440 2 2","2027-W25 -1,440 2 2",True
+C04__C05,2027-W26 P0 の差・Lot_ID の数・行数,"2027-W26 -1,440 2 2","2027-W26 -1,440 2 2",True
+C04__C05,2027-W27 P0 の差・Lot_ID の数・行数,2027-W27 -720 3 3,2027-W27 -720 3 3,True
+C04__C05,2027-W28 P0 の差・Lot_ID の数・行数,2027-W28 -720 3 3,2027-W28 -720 3 3,True
+C04__C05,2027-W29 P0 の差・Lot_ID の数・行数,2027-W29 +720 1 1,2027-W29 +720 1 1,True
+C04__C05,2027-W30 P0 の差・Lot_ID の数・行数,"2027-W30 +149,688 4 12","2027-W30 +149,688 4 12",True
+C04__C05,2027-W31 P0 の差・Lot_ID の数・行数,"2027-W31 +148,968 3 11","2027-W31 +148,968 3 11",True
+C04__C05,2027-W32 P0 の差・Lot_ID の数・行数,"2027-W32 +148,968 3 11","2027-W32 +148,968 3 11",True
+C04__C05,2027-W33 P0 の差・Lot_ID の数・行数,"2027-W33 +148,968 3 11","2027-W33 +148,968 3 11",True
+C04__C05,P0 の差の合計,"P0 の差の合計 +592,992 円","P0 の差の合計 +592,992 円",True
+C04__C05,2027-W25 の Lot_ID の行数,2,2,True
+C04__C05,2027-W25 COS_Serum:SG_Store:2027-W30:00005 expense:warehouse_cost,COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,True
+C04__C05,2027-W25 COS_Serum:SG_Store:2027-W30:00006 expense:warehouse_cost,COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,True
+C04__C05,2027-W30 の Lot_ID の行数,12,12,True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00005 external_revenue:sale,"COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 external_revenue:sale +0 +455,400 +455,400","COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 external_revenue:sale +0 +455,400 +455,400",True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00006 external_revenue:sale,"COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 external_revenue:sale +0 +455,400 +455,400","COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 external_revenue:sale +0 +455,400 +455,400",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W30:00001 external_revenue:sale,"COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 external_revenue:sale +433,320 +0 -433,320","COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 external_revenue:sale +433,320 +0 -433,320",True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00005 expense:sga_cost,"COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:sga_cost +0 -204,930 -204,930","COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:sga_cost +0 -204,930 -204,930",True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00006 expense:sga_cost,"COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:sga_cost +0 -204,930 -204,930","COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:sga_cost +0 -204,930 -204,930",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W30:00001 expense:marketing_cost,"COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:marketing_cost -64,998 +0 +64,998","COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:marketing_cost -64,998 +0 +64,998",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W30:00001 expense:sga_cost,"COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:sga_cost -64,998 +0 +64,998","COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:sga_cost -64,998 +0 +64,998",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W30:00001 external_cogs_group:sale,"COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 external_cogs_group:sale -56,928 +0 +56,928","COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 external_cogs_group:sale -56,928 +0 +56,928",True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00005 external_cogs_group:sale,"COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 external_cogs_group:sale +0 -56,928 -56,928","COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 external_cogs_group:sale +0 -56,928 -56,928",True
+C04__C05,2027-W30 COS_Serum:SG_Store:2027-W30:00006 external_cogs_group:sale,"COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 external_cogs_group:sale +0 -56,928 -56,928","COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 external_cogs_group:sale +0 -56,928 -56,928",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W30:00001 expense:freight,"COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:freight -8,280 +0 +8,280","COS_Serum:SG_EC:2027-W30:00001 COS_Serum SG_EC 2027-W30 expense:freight -8,280 +0 +8,280",True
+C04__C05,2027-W30 COS_Serum:SG_EC:2027-W33:00001 expense:warehouse_cost,COS_Serum:SG_EC:2027-W33:00001 COS_Serum SG_EC 2027-W33 expense:warehouse_cost -720 +0 +720,COS_Serum:SG_EC:2027-W33:00001 COS_Serum SG_EC 2027-W33 expense:warehouse_cost -720 +0 +720,True

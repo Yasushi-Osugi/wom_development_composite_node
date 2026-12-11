@@ -408,6 +408,7 @@ def comparison(ws: str, base: str, alt: str) -> dict:
     out["money"]["after_cost"] = after_cost_view(ws, d, base, alt, hide=out["cost_stale"])
     out["summary"] = summary(ws, base, alt, out)
     out["assumption"] = demand_assumption_view(ws, base, alt, out["record"], out["supply"])     # 段 D2
+    out["profit_trace"] = profit_trace_view(ws, base, alt)                                       # 段 D2b
     return out
 
 
@@ -1183,6 +1184,95 @@ def first_supply_week(sv: dict, base: str, alt: str, sku: str, region: str) -> s
         if w in b.index and w in a.index and (b.loc[w] != a.loc[w]).any():
             return w
     return ""
+
+
+# ── 段 D2b：結果の差から戻る（利益 P0 の差 → Lot_ID → 需要の差 → 施策の行）────────────────────────
+TRACE_FILE = "money_diff_by_lot.csv"
+TRACE_COLS = ["week", "lot_id", "sku_id", "region", "request_week", "item", "p0_a", "p0_b", "p0_diff"]
+TRACE_TOP = 200                       # rows of one week shown on the screen (all rows are in the CSV)
+TRACE_TITLE = "結果の差から戻る（利益 P0 の差）"
+TRACE_HELP = ("計上週を選ぶと、その週の Lot_ID が出る。Lot_ID を選ぶと、同じ製品 × 販路 × 要求週の需要の差が上の表で選ばれ、"
+              "原因が「選んだ行の原因」に出る")
+TRACE_WEEK_NOTE = "計上週と要求週は違います（例：W09 の倉庫費は、W14 に店頭で売る lot の費用）"
+TRACE_SCOPE = "対象外：在庫・生産・工場の週の差、固定費・確保費・保有費（Lot_ID を持たない）"
+TRACE_OLD = "この比較には、利益の差の Lot_ID の表がありません（もう一度比較すると作られます）"
+TRACE_NO_LOT = "Lot_ID がなく、需要へ結べません"
+TRACE_SAME = ("この Lot_ID の鍵 × 要求週は、需要が両案で同じです（供給の配分・能力の取り合いなど、需要以外の理由。"
+              "記録が足りず、ここでは追えません）")
+TRACE_NO_DIFF = "P0 に入る明細に、両案の差はありません"
+TRACE_TOL = 0.5                       # yen, as tool 2's TOL
+
+
+def profit_trace_view(ws: str, base: str, alt: str) -> dict:
+    """The part 結果の差から戻る: tool 2's money_diff_by_lot.csv, read only. {"available", "reason", "error",
+    "rows", "weeks", "total"}. An older comparison (no file) gives the reason; a missing column, a difference that is
+    not alt − base, a Lot_ID that does not match its key columns, or week sums that differ from money_by_week_sku.csv
+    give an error (never an empty table)."""
+    out = {"available": False, "reason": "", "error": ""}
+    d = compare_dir(ws, base, alt)
+    p = os.path.join(d, TRACE_FILE)
+    if not os.path.exists(p):
+        out["reason"] = TRACE_OLD
+        return out
+    try:
+        t = pd.read_csv(p, dtype=str, keep_default_na=False)
+        _need_cols(t, TRACE_COLS, TRACE_FILE)
+        for c in ("week", "item", "p0_a", "p0_b", "p0_diff"):
+            if (t[c].str.strip() == "").any():
+                raise ValueError(f"{TRACE_FILE} の {c} が空の行があります")
+        for c in ("p0_a", "p0_b", "p0_diff"):
+            t[c] = pd.to_numeric(t[c], errors="raise")
+        if ((t["p0_b"] - t["p0_a"] - t["p0_diff"]).abs() > TRACE_TOL).any():
+            raise ValueError(f"{TRACE_FILE} の p0_diff が p0_b − p0_a と合わない行があります")
+        lot = t[t["lot_id"] != ""]
+        key = lot["sku_id"] + ":" + lot["region"] + ":" + lot["request_week"] + ":"
+        if (~pd.Series([a.startswith(k) for a, k in zip(lot["lot_id"], key)], dtype=bool)).any():
+            raise ValueError(f"{TRACE_FILE} の Lot_ID と 製品・販路・要求週 が合わない行があります")
+        mb = _csv(os.path.join(d, "money_by_week_sku.csv"))
+        wk = mb.groupby("week")["profit_r2_diff"].sum()
+        tw = t.groupby("week")["p0_diff"].sum()
+        bad = [w for w in sorted(set(wk.index) | set(tw.index))
+               if abs(float(tw.get(w, 0.0)) - float(wk.get(w, 0.0))) > TRACE_TOL]
+        if bad:
+            raise ValueError(f"{TRACE_FILE} の計上週ごとの差の合計が money_by_week_sku.csv と合いません（{len(bad)} 週。"
+                             f"最初：{bad[0]} Lot_ID 別 {float(tw.get(bad[0], 0.0)):,.0f} ≠ 週別 "
+                             f"{float(wk.get(bad[0], 0.0)):,.0f}）")
+    except FileNotFoundError as e:
+        out["error"] = f"比較のファイルがありません：{os.path.basename(str(e.filename))}"
+        return out
+    except ValueError as e:
+        out["error"] = str(e)
+        return out
+    g = t.assign(lot=t["lot_id"].replace("", "(Lot_ID なし)")).groupby("week")
+    weeks = pd.DataFrame({"p0_diff": g["p0_diff"].sum(), "lots": g["lot"].nunique(), "rows": g.size()}).reset_index()
+    out.update(available=True, rows=t, weeks=weeks.sort_values("week").reset_index(drop=True),
+               total=float(t["p0_diff"].sum()))
+    return out
+
+
+def trace_lots(pt: dict, week: str, top: int = TRACE_TOP) -> dict:
+    """The rows of one booking week, largest |difference| first; at most `top` (all rows are in the CSV)."""
+    r = pt["rows"][pt["rows"]["week"] == week]
+    r = r.assign(_a=r["p0_diff"].abs()).sort_values(["_a", "lot_id", "item"], ascending=[False, True, True])
+    return {"rows": r.drop(columns="_a").head(top).reset_index(drop=True), "total": len(r), "shown": min(top, len(r))}
+
+
+def trace_link(av: dict, lot_id: str, sku: str, region: str, request_week: str) -> dict:
+    """From one Lot_ID to the demand difference of the same product x market x request week.
+    kind: no_lot (the line has no Lot_ID) / no_table (the comparison has no demand difference tables) /
+    same (the demand is the same in both cases: not traceable here) / found."""
+    if not lot_id:
+        return {"kind": "no_lot", "message": TRACE_NO_LOT}
+    if not av.get("available"):
+        why = f"エラー：{av['error']}" if av.get("error") else av.get("reason", "")
+        return {"kind": "no_table", "message": f"需要の差と原因は出せません：{why}"}
+    cr = cause_rows(av, sku, region, request_week)
+    if not cr["found"]:
+        return {"kind": "same", "message": TRACE_SAME}
+    r = cr["row"]
+    return {"kind": "found", "row": r, "causes": cr,
+            "message": f"需要の差：基準 {int(r['qty_a']):,} → 相手 {int(r['qty_b']):,}（{int(r['diff']):+,}）。"
+                       f"原因の行：{r['cause_rows']}"}
 
 
 def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] = None) -> List[str]:

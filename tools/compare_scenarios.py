@@ -52,6 +52,9 @@ planned_output_weeks.csv（計画の生産量ちょうど作った週）を足�
                                  グループの法人が持つ評価済みの在庫の連結原価・週（B_group_hq）、lot・週、未評価の lot・週
                                  （週ごとの合計を vc_v3_weekly.csv の inv_group_hq と照合。合わなければ止める）
     holding_by_week_sku.csv      その明細（案 × 週 × SKU）と、年率 5・10・15% の保有費（週率 ＝ 年率 ÷ 52）
+    money_diff_by_lot.csv        計上週 × Lot_ID × 費目ごとの P0 の差（相手 − 基準）。差のある行だけ（段 D2b）。費目 item ＝
+                                 「P0 の部分:明細の family」（external_revenue／external_cogs_group／expense と、明細の family 列）。
+                                 計上週ごとの差の合計を money_by_week_sku.csv の試算利益の差と照合（合わなければ止める）
     holding_sensitivity.csv      年率ごとの保有費（報告期間・助走・計）、案の差、費目ごとの境目
                                  f* ＝（ΔP0 − ほかの費目の差 − 保有費の差）÷ ΔW（助走を含む・報告期間だけ）。P0 には入れない
     comparison_summary.md        まとめ
@@ -387,6 +390,61 @@ def money_by_week_sku(run: dict, name: str) -> pd.DataFrame:
     df.attrs["unvalued_consolidated_lines"] = nun
     df.insert(0, "case", name)
     return df
+
+
+# 段 D2b（RequestLetter_DemandPlanning_StepD2b_ProfitDiffTrace §1）：P0 の差を、計上週 × Lot_ID × 費目に分ける
+MONEY_DIFF_BY_LOT_COLS = ["week", "lot_id", "sku_id", "region", "request_week", "item", "p0_a", "p0_b", "p0_diff"]
+P0_PARTS = (("external_revenue", 1.0), ("external_cogs_group", -1.0), ("expense", -1.0))   # sign in P0
+
+
+def p0_by_lot(run: dict) -> pd.Series:
+    """Signed P0 of the consolidated, valued lines (the same lines as money_by_week_sku), summed by
+    (week_index, lot_id, item). item = '<part of P0>:<family of the line>'; a line without a Lot_ID has lot_id ''."""
+    parts = []
+    for frame, (part, sign) in zip(consolidated_money_frames(run), P0_PARTS):
+        f = pd.DataFrame({"week_index": frame["week_index"].astype(int),
+                          "lot_id": frame["lot_id"].fillna("").astype(str).str.strip(),
+                          "item": part + ":" + frame["family"].fillna("").astype(str),
+                          "p0": sign * frame["amt_hq"].astype(float)})
+        parts.append(f)
+    return pd.concat(parts).groupby(["week_index", "lot_id", "item"])["p0"].sum()
+
+
+def check_money_diff_by_lot(md: pd.DataFrame, money_sbs: pd.DataFrame, labels: List[str], tol: float = TOL) -> None:
+    """The per-week sum of p0_diff must equal the per-week profit difference of money_by_week_sku (and the totals).
+    Raises CompareError with the week and both values."""
+    by_lot = md.groupby("week")["p0_diff"].sum() if len(md) else pd.Series(dtype=float)
+    by_week = money_sbs.groupby("week")["profit_r2_diff"].sum()
+    bad = []
+    for w in labels:
+        a, b = float(by_lot.get(w, 0.0)), float(by_week.get(w, 0.0))
+        if abs(a - b) > tol:
+            bad.append((w, a, b))
+    if bad:
+        w, a, b = bad[0]
+        raise CompareError(f"money_diff_by_lot.csv：計上週ごとの P0 の差の合計が money_by_week_sku.csv の試算利益の差と"
+                           f"合いません（{len(bad)} 週。最初：{w} Lot_ID 別 {a:,.2f} ≠ 週別 {b:,.2f}）")
+    ta, tb = float(md["p0_diff"].sum()) if len(md) else 0.0, float(by_week.sum())
+    if abs(ta - tb) > tol:
+        raise CompareError(f"money_diff_by_lot.csv：全期間の P0 の差の合計が合いません（Lot_ID 別 {ta:,.2f} ≠ 週別 {tb:,.2f}）")
+
+
+def money_diff_by_lot(base: dict, alt: dict, money_sbs: pd.DataFrame, eps: float = 1e-6) -> pd.DataFrame:
+    """P0 difference (alt - base) by booking week x Lot_ID x item, only the rows that differ; checked by week."""
+    labels = base["week_labels"]
+    j = pd.concat([p0_by_lot(base).rename("p0_a"), p0_by_lot(alt).rename("p0_b")], axis=1).fillna(0.0)
+    j["p0_diff"] = j["p0_b"] - j["p0_a"]
+    for c in ("p0_a", "p0_b", "p0_diff"):            # sums of floats: drop the noise below 1e-6 yen in the file
+        j[c] = j[c].round(6)
+    j = j[j["p0_diff"].abs() > eps].reset_index().sort_values(["week_index", "lot_id", "item"])
+    keys = {lot: (parse_lot(lot)[:3] if lot else ("", "", "")) for lot in j["lot_id"].unique()}
+    j["sku_id"] = [keys[x][0] for x in j["lot_id"]]
+    j["region"] = [keys[x][1] for x in j["lot_id"]]
+    j["request_week"] = [keys[x][2] for x in j["lot_id"]]
+    j["week"] = [labels[int(i)] for i in j["week_index"]]
+    md = j[MONEY_DIFF_BY_LOT_COLS].reset_index(drop=True)
+    check_money_diff_by_lot(md, money_sbs, labels)
+    return md
 
 
 def money_totals(mb: pd.DataFrame, run: dict, name: str) -> pd.DataFrame:
@@ -1186,6 +1244,8 @@ def compare(base_run: str, alt_run: str, base_model: str, alt_model: str, out: s
     msbs = side_by_side(mb.drop(columns="case"), ma.drop(columns="case"),
                         ["week_index", "week", "product", "in_report"], MONEY_COLS)
     msbs.to_csv(os.path.join(out, "money_by_week_sku.csv"), index=False)
+    mdl = money_diff_by_lot(base, alt, msbs)          # 段 D2b: a new file only; stops if it does not add up
+    mdl.to_csv(os.path.join(out, "money_diff_by_lot.csv"), index=False, lineterminator="\n")
     tb, ta = money_totals(mb, base, base_name), money_totals(ma, alt, alt_name)
     tsbs = side_by_side(tb.drop(columns="case"), ta.drop(columns="case"), ["period", "product"],
                         MONEY_COLS + ["v3_profit_r2_hq", "ppc_revenue_full", "ppc_profit_full"])
@@ -1238,7 +1298,7 @@ def compare(base_run: str, alt_run: str, base_model: str, alt_model: str, out: s
     hs = holding_sensitivity(hb, fc, base_name, alt_name)
     hs.to_csv(os.path.join(out, "holding_sensitivity.csv"), index=False)
 
-    res.update({"holding_base": hb, "holding_sensitivity": hs})
+    res.update({"holding_base": hb, "holding_sensitivity": hs, "money_diff_by_lot": mdl})
     res.update({"labels": labels, "demand_diff": dd, "entry_plan_diff": epd, "supply": ssbs, "supply_check": chk,
                 "money": msbs, "totals": tsbs, "inventory_sku": isku, "factory": fw, "age": ag,
                 "diff_weeks": dw, "picks": picks, "boundary": bd, "factory_idle": fi, "fixed_cost": fc, "alloc": alloc,

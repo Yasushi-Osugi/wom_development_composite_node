@@ -317,7 +317,8 @@ class CompareScreen(ttk.Frame):
         self.assume_demand = self._table(area, ["鍵", "週", "基準", "相手", "差", "原因の行"], height=8)
         self.assume_demand.bind("<<TreeviewSelect>>", lambda _e: self._on_assume_row())
         self._widths(self.assume_demand, {"鍵": 220, "週": 80, "基準": 60, "相手": 60, "差": 60, "原因の行": 300})
-        ttk.Label(area, text="選んだ行の原因", font=("Yu Gothic UI", 9, "bold")).pack(anchor="w", pady=(6, 0))
+        self._assume_cause_title = ttk.Label(area, text="選んだ行の原因", font=("Yu Gothic UI", 9, "bold"))
+        self._assume_cause_title.pack(anchor="w", pady=(6, 0))
         self.assume_cause_msg = ttk.Label(area, text="需要の差の行を選ぶと、原因の施策の行が出る", foreground="#245",
                                           wraplength=740)
         self.assume_cause_msg.pack(fill="x", anchor="w")
@@ -326,6 +327,7 @@ class CompareScreen(ttk.Frame):
         self._widths(self.assume_cause, {"関係": 190, "施策@版": 170, "種類": 110, "製品": 85, "販路": 95,
                                          "開始週": 150, "終了週": 150, "param_1": 60, "param_2": 60, "根拠の種類": 150,
                                          "説明": 320})
+        self._build_trace(area)
         self.assume_start = ttk.Label(area, text="", wraplength=740)
         self.assume_start.pack(fill="x", anchor="w", pady=(6, 0))
         self.assume_early = ttk.Label(area, text="", foreground="#9a4b00", wraplength=740)
@@ -333,6 +335,121 @@ class CompareScreen(ttk.Frame):
         self.assume_notices = ttk.Label(area, text="", foreground="#9a4b00", wraplength=740)
         self.assume_notices.pack(fill="x", anchor="w")
         self._assume_rows = {}
+
+    # ── 段 D2b：結果の差から戻る ─────────────────────────────────────────
+    def _build_trace(self, area):
+        self._trace_title = ttk.Label(area, text=V.TRACE_TITLE, font=("Yu Gothic UI", 9, "bold"))
+        self._trace_title.pack(anchor="w", pady=(10, 0))
+        ttk.Label(area, text=V.TRACE_HELP, foreground="#245", wraplength=740).pack(fill="x", anchor="w")
+        self.trace_note = ttk.Label(area, text=f"注意：{V.TRACE_WEEK_NOTE}。{V.TRACE_SCOPE}", foreground="#9a4b00",
+                                    wraplength=740)
+        self.trace_note.pack(fill="x", anchor="w")
+        self.trace_reason = ttk.Label(area, text="", foreground="#a33", wraplength=740)
+        self.trace_reason.pack(fill="x", anchor="w")
+        self.trace_total = ttk.Label(area, text="")
+        self.trace_total.pack(fill="x", anchor="w")
+        self.trace_weeks = self._table(area, ["計上週", "P0 の差（円）", "Lot_ID の数", "行数"], height=6)
+        self._widths(self.trace_weeks, {"計上週": 100, "P0 の差（円）": 140, "Lot_ID の数": 90, "行数": 70})
+        self.trace_weeks.bind("<<TreeviewSelect>>", lambda _e: self._on_trace_week())
+        self.trace_lot_msg = ttk.Label(area, text="計上週を選ぶと、その週の Lot_ID が出る", foreground="#245", wraplength=740)
+        self.trace_lot_msg.pack(fill="x", anchor="w", pady=(4, 0))
+        self.trace_lots = self._table(area, ["Lot_ID", "製品", "販路", "要求週", "費目", "基準（円）", "相手（円）",
+                                             "差（円）"], height=8)
+        self._widths(self.trace_lots, {"Lot_ID": 260, "製品": 90, "販路": 100, "要求週": 80, "費目": 190,
+                                       "基準（円）": 100, "相手（円）": 100, "差（円）": 100})
+        self.trace_lots.bind("<<TreeviewSelect>>", lambda _e: self._on_trace_lot())
+        self.trace_link_msg = ttk.Label(area, text="", foreground="#245", wraplength=740)
+        self.trace_link_msg.pack(fill="x", anchor="w")
+        self._trace_rows: Dict[str, tuple] = {}
+        self._trace_week: Optional[str] = None
+        self._trace_lot: Optional[str] = None
+
+    def _trace(self) -> dict:
+        return (self.cmp or {}).get("profit_trace") or {}
+
+    def _clear_trace(self):
+        for tv in (self.trace_weeks, self.trace_lots):
+            tv.delete(*tv.get_children())
+        for lb in (self.trace_reason, self.trace_total, self.trace_link_msg):
+            lb.configure(text="")
+        self.trace_lot_msg.configure(text="計上週を選ぶと、その週の Lot_ID が出る")
+        self._trace_rows = {}
+        self._trace_week = self._trace_lot = None
+
+    def _draw_trace(self):
+        self._clear_trace()
+        pt = self._trace()
+        if not pt.get("available"):
+            self.trace_reason.configure(text=(f"エラー：{pt['error']}" if pt.get("error") else pt.get("reason", "")))
+            return
+        w = pt["weeks"]
+        self.trace_total.configure(text=f"P0 の差の合計 {pt['total']:+,.0f} 円（相手 − 基準）、計上週 {len(w)}、"
+                                        f"行 {len(pt['rows']):,}（全件は {V.TRACE_FILE}）")
+        if w.empty:
+            self.trace_lot_msg.configure(text=V.TRACE_NO_DIFF)
+        for r in w.itertuples():
+            self.trace_weeks.insert("", "end", iid=r.week, values=[r.week, f"{r.p0_diff:+,.0f}", r.lots, r.rows])
+
+    def _on_trace_week(self):
+        sel = self.trace_weeks.selection()
+        if sel and sel[0] != self._trace_week:      # a selection event of the week already shown changes nothing
+            self.select_trace_week(sel[0])
+
+    def select_trace_week(self, week: str) -> dict:
+        """Choose a booking week: its Lot_ID rows (largest difference first) appear below."""
+        tv = self.trace_lots
+        tv.delete(*tv.get_children())
+        self._trace_rows = {}
+        self._trace_week, self._trace_lot = week, None
+        self.trace_link_msg.configure(text="")
+        pt = self._trace()
+        if not pt.get("available"):
+            return {}
+        if week in self.trace_weeks.get_children() and week not in self.trace_weeks.selection():
+            self.trace_weeks.selection_set(week)
+            self.trace_weeks.see(week)
+        tl = V.trace_lots(pt, week)
+        more = f"（差の大きい順に上位 {tl['shown']} 行を出す。全件は {V.TRACE_FILE}）" if tl["total"] > tl["shown"] else \
+            "（差の大きい順）"
+        self.trace_lot_msg.configure(text=f"{week} の Lot_ID：{tl['total']} 行{more}")
+        for i, r in enumerate(tl["rows"].itertuples()):
+            iid = f"t{i}"
+            self._trace_rows[iid] = (r.lot_id, r.sku_id, r.region, r.request_week)
+            tv.insert("", "end", iid=iid, values=[r.lot_id or "(Lot_ID なし)", r.sku_id, r.region, r.request_week,
+                                                  r.item, f"{r.p0_a:+,.0f}", f"{r.p0_b:+,.0f}", f"{r.p0_diff:+,.0f}"])
+        return tl
+
+    def _on_trace_lot(self):
+        sel = self.trace_lots.selection()
+        if sel and sel[0] in self._trace_rows and sel[0] != self._trace_lot:
+            self.select_trace_lot(sel[0])
+
+    def select_trace_lot(self, iid: str) -> dict:
+        """Choose one Lot_ID row: the demand difference of the same product x market x request week is selected in
+        the table above and its causes are shown (or the reason it cannot be traced)."""
+        lot, sku, region, rw = self._trace_rows[iid]
+        self._trace_lot = iid
+        if iid not in self.trace_lots.selection():
+            self.trace_lots.selection_set(iid)
+        lk = V.trace_link(self._assume(), lot, sku, region, rw)
+        name = lot or "(Lot_ID なし)"
+        if lk["kind"] == "found":
+            self.assume_sku.set(sku)
+            self.assume_region.set(region)
+            self._draw_assume_demand()
+            did = f"{sku}|{region}|{rw}"
+            if did in self._assume_rows:
+                self.assume_demand.selection_set(did)
+                self.assume_demand.see(did)
+            self._show_causes(sku, region, rw)
+            key = V.key_text(self.cmp["supply"], sku, region)
+            self.trace_link_msg.configure(text=f"{name} → {key} × {rw}：{lk['message']}（原因は上の「選んだ行の原因」）")
+        else:
+            self.assume_demand.selection_remove(*self.assume_demand.selection())
+            self.assume_cause.delete(*self.assume_cause.get_children())
+            self.assume_cause_msg.configure(text=f"{name}：{lk['message']}")
+            self.trace_link_msg.configure(text=f"{name}：{lk['message']}")
+        return lk
 
     @staticmethod
     def _widths(tv: ttk.Treeview, widths: Dict[str, int]) -> None:
@@ -357,9 +474,11 @@ class CompareScreen(ttk.Frame):
 
     def _draw_assume(self):
         self._clear_assume()
+        self._clear_trace()
         if not (self.cmp and self.cmp["available"]):
             self.assume_reason.configure(text=self.cmp_msg.cget("text"))
             return
+        self._draw_trace()                           # 段 D2b: also when the demand difference tables are absent
         av = self._assume()
         if not av.get("available"):
             self.assume_reason.configure(text=(f"エラー：{av['error']}" if av.get("error") else av.get("reason", "")))
@@ -1364,6 +1483,11 @@ class CompareScreen(ttk.Frame):
                 "money_after_cost": tv(self.money_ac),
                 "assume_log": tv(self.assume_log), "assume_demand": tv(self.assume_demand),
                 "assume_cause": tv(self.assume_cause),
+                "trace_weeks": tv(self.trace_weeks), "trace_lots": tv(self.trace_lots),
+                "trace_text": pd.DataFrame({"part": ["note", "reason", "total", "lots", "link"],
+                                            "text": [w.cget("text") for w in (
+                                                self.trace_note, self.trace_reason, self.trace_total,
+                                                self.trace_lot_msg, self.trace_link_msg)]}),
                 "assume_text": pd.DataFrame({"part": ["band", "reason", "total", "cause", "start", "early", "notices",
                                                       "jump"],
                                              "text": [w.cget("text") for w in (
