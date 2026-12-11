@@ -168,7 +168,8 @@ def entry_matrix(ws: str, cid: str) -> dict:
     markets = list(dict.fromkeys(r["region"] for r in rows))
     cells = {(r["sku_id"], r["region"]): {**r, "text": f"{r['launch_week']}・定常 {r['steady_lots_per_week']}・"
                                                      f"×{r['ramp_ratio']}（{r['ramp_weeks']} 週）"} for r in rows}
-    return {"products": products, "markets": markets, "cells": cells}
+    return {"products": products, "markets": markets, "cells": cells,
+            "demand_source_note": demand_source_info(ws, cid)["demand_source_note"]}   # 段 D1
 
 
 def notes_changed_after_compare(ws: str, base: str, alt: str) -> List[str]:
@@ -264,6 +265,25 @@ def range_text(rows: List[dict], col: str):
     return "、".join(parts) + f"、ほかは {main if main else UNSET}", main
 
 
+DEMAND_SOURCE_NOTE = {
+    C.SRC_ENTRY_PLAN: "この案は投入の表（market_entry_plan.csv）で需要を作っています",
+    C.SRC_MEASURE_LOG: "この案は施策の記録（plan_measure_log.csv）で需要を作っています。投入の表はありません",
+    C.SRC_DEMAND_ONLY: "この案は投入の表も施策の記録も持たず、モデルの需要 CSV をそのまま使います",
+}
+
+
+def demand_source_info(ws: str, cid: str) -> dict:
+    """段 D1: {"demand_source", "demand_source_note", "measure_log_sha256"} for the input view. A case with both an
+    entry plan and a measure log shows the stop reason as the note (it cannot run) instead of failing."""
+    try:
+        src = C.demand_source(ws, cid)
+    except C.CaseError as e:
+        return {"demand_source": "both", "demand_source_note": str(e), "measure_log_sha256": None}
+    p = os.path.join(C.case_dir(ws, cid), "model", C.MEASURE_LOG)
+    return {"demand_source": src, "demand_source_note": DEMAND_SOURCE_NOTE[src],
+            "measure_log_sha256": C._sha256_file(p) if src == C.SRC_MEASURE_LOG else None}
+
+
 def case_inputs(ws: str, cid: str) -> dict:
     cdir = C.case_dir(ws, cid)
     case = C.read_case(ws, cid)
@@ -275,6 +295,7 @@ def case_inputs(ws: str, cid: str) -> dict:
            "fixed_cost": [], "run_message": run.get("message", "") if st["state"] not in (C.ST_DONE, C.ST_CHANGED) else "",
            "log_dir": os.path.join(cdir, "run", "logs"),
            "note": "入力を変えるのは ② の下のボタンから（変えたら実行し直す）"}
+    out.update(demand_source_info(ws, cid))
     ep = os.path.join(cdir, "model", C.ENTRY_PLAN)
     if os.path.exists(ep):
         d = _csv(ep, dtype=str, keep_default_na=False)
@@ -777,6 +798,13 @@ def summary(ws: str, base: str, alt: str, cmp: dict) -> List[dict]:
         for col, name in (("basis_note", "根拠"), ("promotion_note", "販促のメモ")):     # 到達点 5: the text now in the files
             if (x.get(col) or "") != (y.get(col) or ""):
                 diffs.append(f"{k[0]}:{k[1]} の{name}（基準「{x.get(col) or 'なし'}」、相手「{y.get(col) or 'なし'}」）")
+    # 段 D1: the demand source and the measure log (the rows that differ are in measure_log_diff.csv)
+    names = {C.SRC_ENTRY_PLAN: "投入の表", C.SRC_MEASURE_LOG: "施策の記録", C.SRC_DEMAND_ONLY: "需要 CSV だけ",
+             "both": "投入の表と施策の記録の両方（実行できない）"}
+    if ib["demand_source"] != ia["demand_source"]:
+        diffs.append(f"需要の元（基準 {names[ib['demand_source']]}、相手 {names[ia['demand_source']]}）")
+    elif ib["demand_source"] == C.SRC_MEASURE_LOG and ib["measure_log_sha256"] != ia["measure_log_sha256"]:
+        diffs.append("施策の記録（違う行は比較の measure_log_diff.csv）")
     late = notes_changed_after_compare(ws, base, alt)
     if late:
         diffs.append(f"（根拠の文は比べた後に変わった（数字は同じ）：{'、'.join(late)}）")

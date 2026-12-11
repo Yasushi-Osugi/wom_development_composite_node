@@ -1,0 +1,9 @@
+sku_id,region,week,qty_a,qty_b,diff,rows_a,rows_b,cause_rows,cause_note
+COS_Serum,SG_EC,2027-W30,1,0,-1,M01_LAUNCH@v1;M02_LAUNCH@v1;S01@v1,M01_LAUNCH@v1;M02_LAUNCH@v1;P02@v1;S01@v1,P02,P02 を追加 により、この週は 1 → 0
+COS_Serum,SG_EC,2027-W31,1,0,-1,M01_LAUNCH@v1;M02_LAUNCH@v1;S01@v1,M01_LAUNCH@v1;M02_LAUNCH@v1;P02@v1;S01@v1,P02,P02 を追加 により、この週は 1 → 0
+COS_Serum,SG_EC,2027-W32,1,0,-1,M01_LAUNCH@v1;M02_LAUNCH@v1;S01@v1,M01_LAUNCH@v1;M02_LAUNCH@v1;P02@v1;S01@v1,P02,P02 を追加 により、この週は 1 → 0
+COS_Serum,SG_EC,2027-W33,1,0,-1,M01_LAUNCH@v1;M02_LAUNCH@v1;S01@v1,M01_LAUNCH@v1;M02_LAUNCH@v1;P02@v1;S01@v1,P02,P02 を追加 により、この週は 1 → 0
+COS_Serum,SG_Store,2027-W30,4,6,2,M01_LAUNCH@v1,M01_LAUNCH@v1;P02@v1,P02,P02 を追加 により、この週は 4 → 6
+COS_Serum,SG_Store,2027-W31,4,6,2,M01_LAUNCH@v1,M01_LAUNCH@v1;P02@v1,P02,P02 を追加 により、この週は 4 → 6
+COS_Serum,SG_Store,2027-W32,4,6,2,M01_LAUNCH@v1,M01_LAUNCH@v1;P02@v1,P02,P02 を追加 により、この週は 4 → 6
+COS_Serum,SG_Store,2027-W33,4,6,2,M01_LAUNCH@v1,M01_LAUNCH@v1;P02@v1,P02,P02 を追加 により、この週は 4 → 6

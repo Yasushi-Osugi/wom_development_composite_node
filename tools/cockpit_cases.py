@@ -9,6 +9,10 @@ RequestLetter_Cockpit_Stage3_Step1_CasesAndRunner §2.3。wom/cockpit/cases.py�
     python -m tools.cockpit_cases set     --ws <作業> --case C02 entry-plan  --file <market_entry_plan.csv>
     python -m tools.cockpit_cases set     --ws <作業> --case C02 launch-week --sku COS_Cream --region TH_Distributor --week 2027-W27
     python -m tools.cockpit_cases set     --ws <作業> --case C04 demand-hypothesis --sku COS_Cream --region TH_Distributor --ramp-ratio 1.0 [--steady … --ramp-weeks … --launch-week … --basis-note … --promotion-note …] [--preview]
+    python -m tools.cockpit_cases set     --ws <作業> --case C02 measure-log --file <plan_measure_log.csv>     （需要計画 段 D1）
+    python -m tools.cockpit_cases set     --ws <作業> --case C02 measure-values --change M01_LAUNCH:start_week=2027-W27 --change M01_RAMP:start_week=2027-W27 [--version v2]
+    python -m tools.cockpit_cases set     --ws <作業> --case C02 regenerate-demand
+    python -m tools.cockpit_cases set     --ws <作業> --case C02 restore-entry-plan
     python -m tools.cockpit_cases set     --ws <作業> --case C02 planned-output --sku COS_Cream --cap-soft 12 [--node Factory_JP] [--from-week 2028-W11 --to-week 2029-W46]
     python -m tools.cockpit_cases set     --ws <作業> --case S02 shifts      --sku Soy_Sauce --node Bottling_Noda --shifts 21 [--from-week … --to-week …]
     python -m tools.cockpit_cases set     --ws <作業> --case C01 capacity    --sku COS_Cream --max-supply 13 --cap-soft 11 [--node …]
@@ -80,6 +84,14 @@ def main(argv=None) -> int:
     for c in ("launch-week", "steady", "ramp-weeks", "ramp-ratio", "basis-note", "promotion-note"):
         q.add_argument(f"--{c}", default=None)
     q.add_argument("--preview", action="store_true", help="show the demand change without writing")
+    q = s2.add_parser("measure-log", help="施策の記録を置く（投入の表は案から外して残す）／置き換える")
+    q.add_argument("--file", required=True)
+    q = s2.add_parser("measure-values", help="施策の行の列を変え、版を上げる（1 回で複数の行・同じ版）")
+    q.add_argument("--change", action="append", required=True,
+                   help="<measure_id>:<列>=<値>（列は start_week・end_week・param_1・param_2。何度でも）")
+    q.add_argument("--version", default=None, help="新しい版（省略：変える行の版の最大 + 1）")
+    s2.add_parser("regenerate-demand", help="今の需要の元（投入の表・施策の記録）から需要を作り直す")
+    s2.add_parser("restore-entry-plan", help="施策の記録をやめ、切り替える前の投入の表・需要に戻す")
     q = s2.add_parser("planned-output")
     q.add_argument("--sku", required=True)
     q.add_argument("--cap-soft", required=True)
@@ -160,6 +172,23 @@ def main(argv=None) -> int:
                 if a.preview:
                     return 0
                 r = C.set_demand_hypothesis(a.ws, a.case, a.sku, a.region, **ch)
+            elif a.what == "measure-log":
+                r = C.set_measure_log(a.ws, a.case, a.file)
+            elif a.what == "measure-values":
+                ch = {}
+                for x in a.change:
+                    mid, sep, rest = x.partition(":")
+                    col, sep2, val = rest.partition("=")
+                    if not (sep and sep2 and mid.strip() and col.strip()):
+                        raise C.CaseError(f"--change {x!r} は <measure_id>:<列>=<値> の形ではありません"
+                                          "（例 M01_LAUNCH:start_week=2027-W27）")
+                    ch.setdefault(mid.strip(), {})[col.strip()] = val
+                r = C.set_measure_values(a.ws, a.case, ch, a.version)
+            elif a.what == "regenerate-demand":
+                r = C.regenerate_demand(a.ws, a.case)
+                r = {"total_lots": r["total_lots"], "rows": r["rows_written"]}
+            elif a.what == "restore-entry-plan":
+                r = C.restore_entry_plan(a.ws, a.case)
             elif a.what == "planned-output":
                 r = C.set_planned_output(a.ws, a.case, a.sku, a.cap_soft, a.node, a.from_week, a.to_week)
             elif a.what == "shifts":
@@ -199,6 +228,14 @@ def main(argv=None) -> int:
             for r in rec["fixed_cost"]:
                 print(f"  {r.get('cost_item') or '(固定費の表なし)'}：ΔW {r.get('delta_W')}  {r.get('boundary')}  "
                       f"f* {r.get('f_star_per_week')}")
+            mc = rec.get("measure_log_compare")
+            if mc:
+                print(f"  施策の記録の比較：違う行 {mc['changed']}（数量に影響 {mc['affects_quantity']}）、需要 "
+                      f"{mc['total_a']} → {mc['total_b']}（{mc['total_diff']:+d}）")
+                for n in mc.get("notices") or []:
+                    print(f"  注意：{n}")
+            elif rec.get("measure_log_compare_skipped"):
+                print(f"  {rec['measure_log_compare_skipped']}")
             print(f"  -> {os.path.join(a.ws, 'compare', f'{a.base}__{a.alt}')}")
         elif a.cmd == "after-cost":
             res = AC.after_cost(a.ws, [c.strip() for c in a.cases.split(",") if c.strip()], a.name)

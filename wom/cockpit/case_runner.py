@@ -6,7 +6,8 @@ RequestLetter_Cockpit_Stage3_Step1_CasesAndRunner §2.2、設計書 §4。
 
 1 つの案の段（順に）：
 
-    demand      投入の表から道具 1 で作った需要が、案の需要と同じかを確かめる（案のファイルは書かない）
+    demand      投入の表から道具 1 で作った需要が、案の需要と同じかを確かめる（案のファイルは書かない）。
+                施策の記録の案（需要計画 段 D1）は、道具 B で作った需要・トレースと同じかを確かめる
     allocation  方針ありの案だけ：数量配分（tools.run_quantity_allocation）。案のモデルの写し
                 （udp/work/<案>）で回し、配分後の需要を置いた写し（run/model_alloc）を作る
     plan_ppc    計画・PPC・Flow Check（tools.run_headless_from_folder）
@@ -109,8 +110,44 @@ def _hash_dir(d: str) -> Dict[str, str]:
 
 
 # ── 段 ─────────────────────────────────────────────────────────────────
+def _stage_demand_measure(ctx) -> dict:
+    """段 D1: the demand CSV and the trace must be what tool B makes from the case's measure log (case files are
+    not written: tool B writes into a temporary folder)."""
+    mdir = ctx["model"]
+    tmp = tempfile.mkdtemp(prefix="wom_d1_")
+    try:
+        try:
+            log = C._gen_measure(ctx["ws"]["dir"], ctx["cid"], out=os.path.join(tmp, C.DEMAND))
+        except C.CaseError as e:
+            raise StageStop(C.ST_STOPPED, str(e))
+        with open(os.path.join(tmp, C.DEMAND), "rb") as f:
+            want = f.read()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    with open(os.path.join(mdir, C.DEMAND), "rb") as f:
+        now = f.read()
+    if now != want:
+        raise StageStop(C.ST_STOPPED, f"{mdir}/{C.DEMAND} が施策の記録から道具 B で作った需要と違います。"
+                        "直し方：需要 CSV を直接書き換えず、施策の記録を変える（cases.set_measure_values / "
+                        "set_measure_log が作り直す。そのままの記録で作り直すなら cases.regenerate_demand）")
+    tp = os.path.join(mdir, C.MEASURE_TRACE)
+    t = json.load(open(tp, encoding="utf-8")) if os.path.exists(tp) else {}
+    if t.get("measure_log_sha256") != log["measure_log_sha256"] or \
+            t.get("trace") != json.loads(json.dumps(log["trace"], ensure_ascii=False)):
+        raise StageStop(C.ST_STOPPED, f"{tp} が無いか、施策の記録から作ったトレースと違います。"
+                        "直し方：cases.regenerate_demand で作り直す")
+    return {"source": C.SRC_MEASURE_LOG, "total_lots": log["total_lots"], "rows": log["rows_written"],
+            "measure_log_sha256": log["measure_log_sha256"]}
+
+
 def _stage_demand(ctx) -> dict:
     mdir = ctx["model"]
+    try:
+        src = C.demand_source(ctx["ws"]["dir"], ctx["cid"])
+    except C.CaseError as e:
+        raise StageStop(C.ST_STOPPED, str(e))
+    if src == C.SRC_MEASURE_LOG:
+        return _stage_demand_measure(ctx)
     ep = os.path.join(mdir, C.ENTRY_PLAN)
     if not os.path.exists(ep):
         return {"note": "投入の表なし：モデルの需要をそのまま使う"}
@@ -395,7 +432,42 @@ def compare_cases(ws_dir: str, base: str, alt: str) -> dict:
            "alt_fixed_cost_sha256": C.fixed_cost_hash(ws_dir, alt),
            # 到達点 5 A0-4: the entry plan's text columns as they were when compared (not part of the inputs)
            "base_entry_notes": C.entry_notes(ws_dir, base), "alt_entry_notes": C.entry_notes(ws_dir, alt)}
+    try:
+        rec.update(_compare_measure_logs(ws_dir, base, alt, out))
+    except StageStop as s:
+        rec.update(state=C.ST_INCONSISTENT, message=s.message)
+        C._write_json(os.path.join(out, "compare.json"), rec)
+        raise
     C._write_json(os.path.join(out, "compare.json"), rec)
+    return rec
+
+
+MEASURE_COMPARE_FILES = ("measure_log_diff.csv", "demand_attribution.csv")
+
+
+def _compare_measure_logs(ws_dir: str, base: str, alt: str, out: str) -> dict:
+    """段 D1: when both cases hold a measure log, the two tables of tools.compare_measure_logs into `out`.
+    Otherwise nothing is written and the reason is returned (the comparison does not stop)."""
+    src = {cid: C.demand_source(ws_dir, cid) for cid in (base, alt)}
+    names = {C.SRC_ENTRY_PLAN: "投入の表", C.SRC_MEASURE_LOG: "施策の記録", C.SRC_DEMAND_ONLY: "需要 CSV だけ"}
+    rec = {"base_demand_source": src[base], "alt_demand_source": src[alt]}
+    if src[base] != C.SRC_MEASURE_LOG or src[alt] != C.SRC_MEASURE_LOG:
+        rec["measure_log_compare"] = None
+        rec["measure_log_compare_skipped"] = (
+            f"施策の記録の比較（{'・'.join(MEASURE_COMPARE_FILES)}）は出さない：両方の案が施策の記録を持つときだけ出す"
+            f"（基準 {base}：{names[src[base]]}、相手 {alt}：{names[src[alt]]}）")
+        return rec
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from tools import compare_measure_logs as CM
+    mb, ma = (os.path.join(C.case_dir(ws_dir, c), "model") for c in (base, alt))
+    try:
+        res = CM.compare(os.path.join(mb, C.MEASURE_LOG), os.path.join(ma, C.MEASURE_LOG),
+                         os.path.join(mb, C.MEASURE_TRACE), os.path.join(ma, C.MEASURE_TRACE), out)
+    except CM.MeasureCompareError as e:
+        raise StageStop(C.ST_INCONSISTENT, f"施策の記録の比較（段 C の道具）：{e}")
+    rec["measure_log_compare"] = {"files": list(MEASURE_COMPARE_FILES), **res}
+    rec["measure_log_compare_skipped"] = None
     return rec
 
 

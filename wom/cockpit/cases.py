@@ -21,6 +21,10 @@ RequestLetter_Cockpit_Stage3_Step1_CasesAndRunner（2026-11-13）、設計書
 - 元のモデルには書かない（作業を作るときに写すだけ）。
 - 投入の表を変えたら、そのたびに道具 1（tools.gen_demand_from_entry_plan）で需要を作り直す
   （需要 CSV を直接書き換えない）。
+- 需要計画 段 D1：案は、投入の表のかわりに施策の記録（plan_measure_log.csv）で需要を持てる。需要を作る元は
+  投入の表か施策の記録の一方だけ（両方は止める）。施策の記録の案は、変えるたびに道具 B
+  （tools.gen_demand_from_measure_log）で需要とトレース（demand_measure_trace.json）を作り直す。
+  どちらも持たず需要 CSV だけを持つ案は、従来どおり（その需要をそのまま使う）。
 - 実行の状態は記録から導く：実行の記録なし＝未実行、実行の記録の hash と今の入力の hash が違う＝
   入力が変わった（実行し直す）。入力を変えると hash が変わるので状態は「入力が変わった」になり、
   元に戻すと「済み」に戻る（実行の記録は消さない）。
@@ -53,6 +57,12 @@ CAPACITY = "capacity_plan.csv"
 OPCAL = "operating_calendar.csv"               # 段 4 A1: the shift plan (the planned output where it has rows)
 MAX_SHIFTS = 21                                # 3 shifts x 7 days (wom.model.plan_node.MAX_SHIFTS)
 DEMAND = "demand_forecast.csv"
+MEASURE_LOG = "plan_measure_log.csv"           # 需要計画 段 D1: the measure log (tools.gen_demand_from_measure_log)
+MEASURE_TRACE = "demand_measure_trace.json"    # derived from the log (written by the tool next to the demand)
+SAVED_DIR = "before_measure_log"               # inputs/<this>/: the entry plan / demand kept when switching
+MEASURE_EDIT_COLS = ("start_week", "end_week", "param_1", "param_2")
+SRC_ENTRY_PLAN, SRC_MEASURE_LOG, SRC_DEMAND_ONLY = "entry_plan", "measure_log", "demand_only"
+_VERSION_RE = re.compile(r"^v(\d+)$")
 FIXED_COST_FILE = "fixed_cost.csv"            # inputs/ ; only the comparison reads it
 FIXED_COST_COLS = ["cost_item", "entity", "paid_start_week", "paid_end_week", "weekly_amount",
                    "currency", "note"]
@@ -279,8 +289,37 @@ def _guard_not_running(ws_dir: str, cid: str) -> None:
 
 
 # ── 入力を変える ─────────────────────────────────────────────────────────
+def demand_source(ws_dir: str, cid: str) -> str:
+    """Where the case's demand comes from (段 D1): 'entry_plan' (tool 1), 'measure_log' (tool B of 需要計画 段 B) or
+    'demand_only' (neither: the model's demand CSV is used as it is). Stops when the case has both."""
+    mdir = os.path.join(case_dir(ws_dir, cid), "model")
+    ep, ml = os.path.exists(os.path.join(mdir, ENTRY_PLAN)), os.path.exists(os.path.join(mdir, MEASURE_LOG))
+    if ep and ml:
+        raise CaseError(f"案 {cid} は投入の表（{mdir}/{ENTRY_PLAN}）と施策の記録（{MEASURE_LOG}）の両方を持っています。"
+                        "需要を作る元は一方だけです。直し方：施策の記録に切り替えるなら set_measure_log（投入の表を案から"
+                        "外して残す）、投入の表に戻すなら restore_entry_plan")
+    return SRC_MEASURE_LOG if ml else SRC_ENTRY_PLAN if ep else SRC_DEMAND_ONLY
+
+
+def _gen_measure(ws_dir: str, cid: str, out: str = None) -> dict:
+    """Tool B (tools.gen_demand_from_measure_log) on the case's measure log. out: default the case's demand CSV
+    (the trace is written next to it)."""
+    import sys
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from tools.gen_demand_from_measure_log import run as gen_run, MeasureLogError
+    ws = open_workspace(ws_dir)
+    mdir = os.path.join(case_dir(ws_dir, cid), "model")
+    try:
+        return gen_run(mdir, ws["demand_period"]["start"], ws["demand_period"]["end"], out=out)
+    except MeasureLogError as e:
+        raise CaseError(f"案 {cid} の需要を作れません（施策の記録・道具 B）：{e}")
+
+
 def regenerate_demand(ws_dir: str, cid: str) -> dict:
-    """Tool 1 on the case's entry plan (the only way the demand CSV is written)."""
+    """The only way the demand CSV is written: tool 1 on the entry plan, or (段 D1) tool B on the measure log."""
+    if demand_source(ws_dir, cid) == SRC_MEASURE_LOG:
+        return _gen_measure(ws_dir, cid)
     import sys
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
@@ -291,6 +330,184 @@ def regenerate_demand(ws_dir: str, cid: str) -> dict:
         return gen_run(mdir, ws["demand_period"]["start"], ws["demand_period"]["end"])
     except EntryPlanError as e:
         raise CaseError(f"案 {cid} の需要を作れません（道具 1）：{e}")
+
+
+# ── 施策の記録（需要計画 段 D1） ─────────────────────────────────────────
+def _snapshot(paths: List[str]) -> Dict[str, Optional[bytes]]:
+    return {p: (open(p, "rb").read() if os.path.exists(p) else None) for p in paths}
+
+
+def _restore(snap: Dict[str, Optional[bytes]]) -> None:
+    for p, b in snap.items():
+        if b is None:
+            if os.path.exists(p):
+                os.remove(p)
+        else:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(b)
+
+
+def set_measure_log(ws_dir: str, cid: str, log_file: str) -> dict:
+    """Place a measure log (plan_measure_log.csv) in the case and regenerate the demand with tool B.
+
+    - A case with an entry plan switches to the log: the entry plan is taken out of model/ and kept (with the demand
+      CSV of that moment) in inputs/before_measure_log/ (restore_entry_plan puts them back).
+    - A case with only a demand CSV: the demand CSV is kept there the same way.
+    - A case that already has a log: the file is replaced as a whole.
+    If tool B stops, every file is put back as it was and the stop is raised."""
+    _guard_not_running(ws_dir, cid)
+    if not os.path.exists(log_file):
+        raise CaseError(f"{log_file} がありません")
+    src = demand_source(ws_dir, cid)
+    cdir = case_dir(ws_dir, cid)
+    mdir, sdir = os.path.join(cdir, "model"), os.path.join(cdir, "inputs", SAVED_DIR)
+    files = {k: os.path.join(mdir, k) for k in (ENTRY_PLAN, MEASURE_LOG, MEASURE_TRACE, DEMAND)}
+    saved = {k: os.path.join(sdir, k) for k in (ENTRY_PLAN, DEMAND)}
+    snap = _snapshot(list(files.values()) + list(saved.values()))
+    data = open(log_file, "rb").read()
+    kept = []
+    try:
+        if src != SRC_MEASURE_LOG:
+            if os.path.exists(sdir) and os.listdir(sdir):
+                raise CaseError(f"{sdir} に前の切り替えで残したファイルがあります。直し方：restore_entry_plan で戻すか、"
+                                "中身を確かめて片付ける")
+            os.makedirs(sdir, exist_ok=True)
+            for k in ((ENTRY_PLAN, DEMAND) if src == SRC_ENTRY_PLAN else (DEMAND,)):
+                shutil.copyfile(files[k], saved[k])
+                kept.append(os.path.relpath(saved[k], cdir).replace("\\", "/"))
+            if src == SRC_ENTRY_PLAN:
+                os.remove(files[ENTRY_PLAN])
+        with open(files[MEASURE_LOG], "wb") as f:
+            f.write(data)
+        log = _gen_measure(ws_dir, cid)
+    except Exception:
+        _restore(snap)
+        if src != SRC_MEASURE_LOG and os.path.isdir(sdir) and not os.listdir(sdir):
+            os.rmdir(sdir)
+        raise
+    detail = {"file": os.path.abspath(log_file), "sha256": _sha256_file(files[MEASURE_LOG]),
+              "total_lots": log["total_lots"], "from_source": src, "kept": kept}
+    _record_change(ws_dir, cid, "measure_log", detail)
+    return {"total_lots": log["total_lots"], "from_source": src, "kept": kept, "rows": len(log["measure_log_rows"])}
+
+
+def restore_entry_plan(ws_dir: str, cid: str) -> dict:
+    """Undo set_measure_log on a case that was switched from an entry plan or a demand CSV: the kept files go back
+    to model/, the measure log and its trace are removed, and (with an entry plan) tool 1 regenerates the demand."""
+    _guard_not_running(ws_dir, cid)
+    if demand_source(ws_dir, cid) != SRC_MEASURE_LOG:
+        raise CaseError(f"案 {cid} は施策の記録を持っていません（戻すものがありません）")
+    cdir = case_dir(ws_dir, cid)
+    mdir, sdir = os.path.join(cdir, "model"), os.path.join(cdir, "inputs", SAVED_DIR)
+    if not os.path.exists(os.path.join(sdir, DEMAND)):
+        raise CaseError(f"{sdir} に切り替える前のファイルがありません（この案は最初から施策の記録で需要を作っています）")
+    files = [os.path.join(mdir, k) for k in (ENTRY_PLAN, MEASURE_LOG, MEASURE_TRACE, DEMAND)]
+    snap = _snapshot(files + [os.path.join(sdir, k) for k in (ENTRY_PLAN, DEMAND)])
+    try:
+        for k in (MEASURE_LOG, MEASURE_TRACE):
+            if os.path.exists(os.path.join(mdir, k)):
+                os.remove(os.path.join(mdir, k))
+        for k in (ENTRY_PLAN, DEMAND):
+            if os.path.exists(os.path.join(sdir, k)):
+                shutil.move(os.path.join(sdir, k), os.path.join(mdir, k))
+        log = regenerate_demand(ws_dir, cid) if os.path.exists(os.path.join(mdir, ENTRY_PLAN)) else None
+    except Exception:
+        _restore(snap)
+        raise
+    os.rmdir(sdir)
+    src = demand_source(ws_dir, cid)
+    _record_change(ws_dir, cid, "restore_entry_plan", {"to_source": src,
+                                                       "total_lots": log["total_lots"] if log else None})
+    return {"to_source": src, "total_lots": log["total_lots"] if log else None}
+
+
+def read_measure_log(ws_dir: str, cid: str):
+    """(fields, rows, path) of the case's measure log (values as text). Stops when the case has none."""
+    if demand_source(ws_dir, cid) != SRC_MEASURE_LOG:
+        raise CaseError(f"案 {cid} は施策の記録（{MEASURE_LOG}）を持っていません。直し方：set_measure_log で置く")
+    p = os.path.join(case_dir(ws_dir, cid), "model", MEASURE_LOG)
+    fields, rows, _t, _b = _read_rows(p)
+    return fields, rows, p
+
+
+def set_measure_values(ws_dir: str, cid: str, changes: Dict[str, Dict[str, str]], version: str = None) -> dict:
+    """Change columns of measure rows and raise their version (段 D1 §1). changes = {measure_id: {column: value}},
+    columns from MEASURE_EDIT_COLS. All the changed rows get the same new version: `version` when given, else
+    v<n+1> where n is the largest version number of the changed rows (stops if a version is not 'v<number>').
+    The tool's own checks still apply (e.g. launch_ramp must start on the channel_launch week: change both rows
+    in one call). On a stop every file is put back. Returns {"version", "changes", "total_lots"}."""
+    _guard_not_running(ws_dir, cid)
+    if not changes:
+        raise CaseError("変える施策がありません（{measure_id: {列: 値}}）")
+    fields, rows, p = read_measure_log(ws_dir, cid)
+    _f, _r, term, bom = _read_rows(p)
+    by_id = {}
+    for r in rows:
+        by_id.setdefault((r.get("measure_id") or "").strip(), []).append(r)
+    diff: Dict[str, dict] = {}
+    for mid, cols in changes.items():
+        hit = by_id.get(str(mid).strip(), [])
+        if len(hit) != 1:
+            raise CaseError(f"{p}: measure_id {mid!r} の行が {len(hit)} 行です（1 行のはず）。今ある施策：{sorted(by_id)}")
+        if not cols:
+            raise CaseError(f"measure_id {mid}: 変える列がありません（{list(MEASURE_EDIT_COLS)}）")
+        row = hit[0]
+        d = {}
+        for col, v in cols.items():
+            if col not in MEASURE_EDIT_COLS:
+                raise CaseError(f"measure_id {mid}: 列 {col!r} は変えられません（変えられる列：{list(MEASURE_EDIT_COLS)}。"
+                                "施策の種類・販路を変えるときは、記録のファイルを置き換える）")
+            if col not in fields:
+                raise CaseError(f"{p}: 列 {col} がありません")
+            t = "" if v is None else str(v).strip()
+            if col in ("start_week", "end_week") and t:
+                t = _check_week(t, f"measure_id {mid} の {col}")
+            if t != (row.get(col) or "").strip():
+                d[col] = [(row.get(col) or "").strip(), t]
+        if d:
+            diff[str(mid).strip()] = d
+    if not diff:
+        raise CaseError("値は今と同じです（変える値がありません）")
+    olds = {mid: (by_id[mid][0].get("version") or "").strip() for mid in diff}
+    if version is None:
+        nums = []
+        for mid, v in olds.items():
+            m = _VERSION_RE.match(v)
+            if not m:
+                raise CaseError(f"measure_id {mid} の版 {v!r} は v<数> の形ではありません。直し方：新しい版を version で指定する")
+            nums.append(int(m.group(1)))
+        version = f"v{max(nums) + 1}"
+    version = str(version).strip()
+    same = [mid for mid, v in olds.items() if v == version]
+    if not version or same:
+        raise CaseError(f"新しい版 {version!r} が今の版と同じ施策があります：{same}。直し方：別の版にする")
+    mdir = os.path.dirname(p)
+    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+    for mid, d in diff.items():
+        row = by_id[mid][0]
+        for col, (_a, b) in d.items():
+            row[col] = b
+        row["version"] = version
+    _write_rows(p, fields, rows, term, bom)
+    try:
+        log = _gen_measure(ws_dir, cid)
+    except Exception:
+        _restore(snap)
+        raise
+    _record_change(ws_dir, cid, "measure_values", {"version": version, "from_versions": olds, "changes": diff,
+                                                    "sha256": _sha256_file(p), "total_lots": log["total_lots"]})
+    return {"version": version, "from_versions": olds, "changes": diff, "total_lots": log["total_lots"]}
+
+
+def measure_launch_weeks(ws_dir: str, cid: str) -> Dict[str, str]:
+    """{'sku:region': start_week of channel_launch} of the case's measure log (empty without one)."""
+    p = os.path.join(case_dir(ws_dir, cid), "model", MEASURE_LOG)
+    if not os.path.exists(p):
+        return {}
+    _f, rows, _t, _b = _read_rows(p)
+    return {f"{(r.get('sku_id') or '').strip()}:{(r.get('region') or '').strip()}": (r.get("start_week") or "").strip()
+            for r in rows if (r.get("measure_kind") or "").strip() == "channel_launch"}
 
 
 def set_entry_plan(ws_dir: str, cid: str, plan_file: str) -> dict:
@@ -785,6 +1002,10 @@ def input_hashes(ws_dir: str, cid: str) -> Dict[str, str]:
         for fn in files:
             p = os.path.join(root, fn)
             rel = os.path.relpath(p, cdir).replace("\\", "/")
+            if rel == f"model/{MEASURE_TRACE}":
+                # 段 D1: derived from the measure log (hashed) and the demand period; it holds absolute paths.
+                # The run's demand stage checks that it matches the log.
+                continue
             # 到達点 5 A0-3: the entry plan without its text columns; every other file as a whole
             out[rel] = _entry_plan_digest(p) if rel == f"model/{ENTRY_PLAN}" else _sha256_file(p)
     case = read_case(ws_dir, cid)
@@ -847,6 +1068,8 @@ def input_summary(ws_dir: str, cid: str) -> dict:
     if os.path.exists(ep):
         _f, rows, _t, _b = _read_rows(ep)
         s["launch_week"] = {f"{r['sku_id'].strip()}:{r['region'].strip()}": r["launch_week"].strip() for r in rows}
+    else:       # 段 D1: a case with a measure log shows the start week of its channel_launch rows
+        s["launch_week"] = measure_launch_weeks(ws_dir, cid)
     _f, rows, _t, _b = _read_rows(os.path.join(cdir, "model", CAPACITY))
     by = {}
     for r in rows:
