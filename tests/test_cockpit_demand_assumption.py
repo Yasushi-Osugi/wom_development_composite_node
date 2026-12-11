@@ -158,6 +158,29 @@ def _dw(d, supply, money):
         os.path.join(d, "diff_weeks.csv"), index=False)
 
 
+def _neutral(note):
+    """H5 (2026-12-12): the caution does not speak as if it were about one particular case; the store example
+    may appear only as an example that was checked. It does not assert lead time as the reason."""
+    for w in ("この設例", "開店週で確認", "開店週）では", "段 C の報告", "リードタイムのため"):
+        assert w not in note, w
+    assert "考えられます" in note and "確認した例" in note
+
+
+def test_the_same_neutral_caution_for_the_promotion_pair(ws, tmp_path):
+    """H5: C04 → C05 (promotion and channel_shift; money from W25, demand from W30) gets the same text."""
+    s = _case(ws, tmp_path, "S", B.cosmetics_log_rows() + [SC.shift_row()])
+    sp = _case(ws, tmp_path, "SP", B.cosmetics_log_rows() + [SC.shift_row()] + SC2.store_promo(), parent=s)
+    av = V.demand_assumption_view(ws, s, sp, _pair(ws, s, sp), _sv(ws, s))
+    d = V.compare_dir(ws, s, sp)
+    _dw(d, "2027-W30", "2027-W25")
+    st = V.start_weeks(d, av["attribution"])
+    assert (st["demand"], st["money"], st["early"]) == ("2027-W30", "2027-W25", True)
+    assert st["note"] == V.EARLY_RESULT_NOTE
+    _neutral(st["note"])
+    _dw(d, "2027-W30", "2027-W30")
+    assert not V.start_weeks(d, av["attribution"])["early"]
+
+
 def test_start_weeks_caution_only_when_a_result_is_earlier(ws, store):
     a, b, _rec, av = store
     d = V.compare_dir(ws, a, b)
@@ -166,6 +189,7 @@ def test_start_weeks_caution_only_when_a_result_is_earlier(ws, store):
     st = V.start_weeks(d, at)
     assert (st["demand"], st["supply"], st["money"], st["early"]) == ("2027-W14", "2027-W14", "2027-W09", True)
     assert st["note"] == V.EARLY_RESULT_NOTE and "リードタイム" not in st["note"]
+    _neutral(st["note"])
     _dw(d, "2027-W14", "2027-W14")
     st = V.start_weeks(d, at)
     assert not st["early"] and st["note"] == ""
@@ -275,6 +299,7 @@ def test_screen_end_to_end(tmp_path):
         # 7: the result (P0 from W09) is earlier than the demand (W14)
         assert "金額（P0、計上週）2027-W09" in txt["start"] and "需要の差の始まり：2027-W14" in txt["start"]
         assert V.EARLY_RESULT_NOTE in txt["early"]
+        _neutral(txt["early"])
         # 4: the representative operation from the supply table
         scr.select_supply_key("COS_Serum", "SG_Store")
         assert scr.jump_week.get() == "2027-W14" and str(scr.jump_button.cget("state")) == "normal"
@@ -301,6 +326,9 @@ def test_screen_end_to_end(tmp_path):
         scr._fill_case_table()
         scr._show_comparison()
         root.update()
+        txt = dict(zip(scr.displayed_tables()["assume_text"]["part"], scr.displayed_tables()["assume_text"]["text"]))
+        assert "金額（P0、計上週）2027-W25" in txt["start"] and "需要の差の始まり：2027-W30" in txt["start"]
+        assert V.EARLY_RESULT_NOTE in txt["early"]                     # H5: the same text as for the store pair
         scr.select_supply_key("COS_Serum", "SG_EC", "2027-W30")
         cz = (scr.do_show_demand(), scr.displayed_tables()["assume_cause"])[1]
         assert list(cz["関係"]) == ["原因", V.DEPENDENCY]
