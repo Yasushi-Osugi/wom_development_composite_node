@@ -5,7 +5,7 @@
 参照：`wom-v1r6m0_BS-SEAF` `c2d924f8b25c72bb031be5a0c9fe67713777974c`  
 [ロードマップ v0.3](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.3.md)を更新する案。[Claude君の依頼書](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/requests/RequestLetter_Roadmap_Milestone5_Review_to_GPT_v0.1.md)に基づく。採否は[到達点5の判断票](./WOM_Cockpit_Milestone5_Decision_v0.1.md)へ記録する。
 
-> **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D3 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
+> **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D4 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
 >
 > | 段 | 実装済み | 主な報告 |
 > |---|---|---|
