@@ -728,6 +728,248 @@ def save_measure_change(ws: str, cid: str, changes: dict, token: Optional[str]) 
     return r
 
 
+# ── 施策の記録の案：販促を加える・この案では実施しない（需要計画 段 D4） ─────────────────
+# 行の追加・削除は cases.add_measure_rows／remove_measure_rows。検証と需要の計算は道具 B。ここは、経営上の 1 件
+# （販促と、必要なら反動減）を記録の行に組み立てることと、書かない確認・保存の印だけ。
+PROMO_NOTE_DEFAULT = "画面から加えた仮定"
+PROMO_EVIDENCE = "assumption"
+PROMO_ONLY = "この段で外せるのは、販促（promo_uplift）と、その反動減（promo_rebound）だけです。開店・立ち上がり・" \
+             "定常量・販路の移動は、この段では扱いません"
+REBOUND_SELECT_PROMO = "反動減だけは外せません。対応する販促を選ぶと、反動減も一緒に外れます"
+REMOVE_KEEP_ORIGINAL = "この案から販促を外します。元の案を残したい場合は、先に『複製…』で複製した案で行ってください"
+PROMO_FIELDS = [("start_week", "開始週", "週"), ("end_week", "終了週", "週"), ("ratio", "販促倍率", "倍"),
+                ("rebound_weeks", "反動減の週数", "週"), ("rebound_rate", "反動減率", "割合"),
+                ("rebound_start", "反動減の開始週", "週（自動：販促の終了週の翌週）"), ("note", "根拠の文", "任意")]
+_PR_RE = re.compile(r"^[PR](\d+)$")
+
+
+def promo_targets(ws: str, cid: str) -> Result:
+    """The products x markets a promotion can be added to: those of the case's log that have a launch or a steady
+    level (no new product or market in this step)."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    keys = []
+    for r in m.data["rows"]:
+        k = (r["sku_id"], r["region"])
+        if r["kind"] in ("channel_launch", "steady_level") and k not in keys:
+            keys.append(k)
+    return Result(True, "", {"targets": keys})
+
+
+def next_promo_number(ws: str, cid: str) -> Result:
+    """P<nn> and R<nn> of the next number: one more than the largest number of the log's P*/R* rows."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    ids = {r["measure_id"] for r in m.data["rows"]}
+    nums = [int(x.group(1)) for x in (_PR_RE.match(i) for i in ids) if x]
+    n = max(nums) + 1 if nums else 1
+    p, r = f"P{n:02d}", f"R{n:02d}"
+    used = sorted({p, r} & ids)
+    if used:
+        return _fail(f"施策の番号 {used} は、もう使われている", f"案 {cid} の施策の記録", "記録の番号を確かめる")
+    return Result(True, "", {"promo_id": p, "rebound_id": r})
+
+
+def promo_add_rows(ws: str, cid: str, sku: str, region: str, values: dict, rebound: bool) -> Result:
+    """The rows of one promotion (and its rebound when `rebound`): promo_uplift start..end x ratio; promo_rebound from
+    the week after the end, for rebound_weeks weeks at rebound_rate. Version v1, evidence assumption. The values are
+    checked by tool B when the rows are tried (preview) or saved."""
+    v = {k: ("" if x is None else str(x).strip()) for k, x in (values or {}).items()}
+    where = "② 販促を加える"
+    t = promo_targets(ws, cid)
+    if not t.ok:
+        return t
+    if (sku, region) not in t.data["targets"]:
+        return _fail(f"{sku}:{region} は、この案の記録に無い製品 × 販路", where,
+                     f"今ある組 {[f'{a}:{b}' for a, b in t.data['targets']]} から選ぶ")
+    for col, lab in (("start_week", "開始週"), ("end_week", "終了週")):
+        if not _week_ok(v.get(col, "")):
+            return _fail(f"{lab} {v.get(col, '')!r} は週のラベルではない", where, "2027-W30 の形で入れる")
+    for col, lab, ok in (("ratio", "販促倍率", True), ("rebound_weeks", "反動減の週数", rebound),
+                         ("rebound_rate", "反動減率", rebound)):
+        if ok and not v.get(col, ""):
+            return _fail(f"{lab}が空", where, "値を入れる")
+    nx = next_promo_number(ws, cid)
+    if not nx.ok:
+        return nx
+    note = v.get("note", "") or PROMO_NOTE_DEFAULT
+    base = {"version": "v1", "p_type": "promotion", "sku_id": sku, "region": region, "evidence_class": PROMO_EVIDENCE,
+            "basis_note": note}
+    rows = [{**base, "measure_id": nx.data["promo_id"], "measure_kind": "promo_uplift", "start_week": v["start_week"],
+             "end_week": v["end_week"], "param_1": v["ratio"], "param_2": ""}]
+    if rebound:
+        rows.append({**base, "measure_id": nx.data["rebound_id"], "measure_kind": "promo_rebound",
+                     "start_week": _next_week(v["end_week"]), "end_week": "", "param_1": v["rebound_weeks"],
+                     "param_2": v["rebound_rate"]})
+    return Result(True, "", {"rows": rows})
+
+
+def promo_list(ws: str, cid: str) -> Result:
+    """The promotions of the case's log (promo_uplift) with the rebound tied to each (same product x market,
+    starting the week after the promotion's end: tool B's rule)."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    rows = m.data["rows"]
+    val = lambda r, c: next((f["value"] for f in r["fields"] if f["col"] == c), "")
+    out = []
+    for r in rows:
+        if r["kind"] != "promo_uplift":
+            continue
+        end = val(r, "end_week")
+        nx = _next_week(end) if _week_ok(end) else ""
+        rb = [x for x in rows if x["kind"] == "promo_rebound" and (x["sku_id"], x["region"]) == (r["sku_id"], r["region"])
+              and val(x, "start_week") == nx]
+        out.append({"measure_id": r["measure_id"], "sku_id": r["sku_id"], "region": r["region"],
+                    "start_week": val(r, "start_week"), "end_week": end, "ratio": val(r, "param_1"),
+                    "rebounds": [x["measure_id"] for x in rb],
+                    "rebound_text": "、".join(f"{x['measure_id']}（{val(x, 'param_1')} 週・{val(x, 'param_2')}）"
+                                             for x in rb) or "なし"})
+    return Result(True, "", {"promos": out})
+
+
+def promo_remove_ids(ws: str, cid: str, measure_id: str) -> Result:
+    """The rows that go out with one promotion: the promo_uplift and its rebound(s). Only promotions (a rebound alone
+    or another kind is refused with the reason)."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    kinds = {r["measure_id"]: r["kind"] for r in m.data["rows"]}
+    mid = (measure_id or "").strip()
+    if mid not in kinds:
+        return _fail(f"施策 {mid!r} が無い", f"案 {cid} の施策の記録", f"今ある施策 {sorted(kinds)} から選ぶ")
+    if kinds[mid] == "promo_rebound":
+        return Result(False, REBOUND_SELECT_PROMO)
+    if kinds[mid] != "promo_uplift":
+        return Result(False, PROMO_ONLY)
+    p = next(x for x in promo_list(ws, cid).data["promos"] if x["measure_id"] == mid)
+    return Result(True, "", {"ids": [mid] + p["rebounds"]})
+
+
+def remove_warning(ws: str, cid: str, base: Optional[str] = None, alt: Optional[str] = None) -> str:
+    """REMOVE_KEEP_ORIGINAL when the case is run (済み) and is a base or an alternative of a comparison (on the screen
+    or in the workspace's compare folder); else ''."""
+    try:
+        st = C.status(ws, cid)["state"]
+    except C.CaseError:
+        return ""
+    if st != C.ST_DONE:
+        return ""
+    used = cid in (base, alt)
+    cdir = os.path.join(ws, "compare")
+    if not used and os.path.isdir(cdir):
+        used = any(cid in n.split("__") for n in os.listdir(cdir))
+    return REMOVE_KEEP_ORIGINAL if used else ""
+
+
+def _row_line(fields: List[str], r: dict) -> str:
+    return ",".join(r.get(c, "") for c in fields)
+
+
+def _token_op(ws: str, cid: str, op: dict) -> str:
+    import hashlib
+    import json
+    mdir = os.path.join(C.case_dir(ws, cid), "model")
+    body = json.dumps({"case": cid, "op": op, "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
+                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv"))},
+                      ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _op_call(ws: str, cid: str, op: dict):
+    if "add" in op:
+        return C.add_measure_rows(ws, cid, op["add"])
+    return C.remove_measure_rows(ws, cid, op["remove"])
+
+
+def preview_measure_rows(ws: str, cid: str, op: dict) -> Result:
+    """段 D4: the demand difference of adding rows ({"add": [rows]}) or taking rows out ({"remove": [ids]}), without
+    writing anything to the case: the same cases function (the same checks, the same tool B) runs on a copy of the
+    case in a temporary folder."""
+    import shutil
+    import tempfile
+    g = _guard(ws, cid)
+    if g:
+        return g
+    if not (op.get("add") or op.get("remove")):
+        return _fail("加える・外す行がありません", "② 販促", "行を選ぶ・入れる")
+    try:
+        src = C.case_dir(ws, cid)
+        fields, rows, _p = C.read_measure_log(ws, cid)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    tmp = tempfile.mkdtemp(prefix="wom_preview_")
+    try:
+        shutil.copy2(os.path.join(ws, C.WORKSPACE_FILE), os.path.join(tmp, C.WORKSPACE_FILE))
+        os.makedirs(os.path.join(tmp, cid))
+        shutil.copy2(os.path.join(src, C.CASE_FILE), os.path.join(tmp, cid, C.CASE_FILE))
+        shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, cid, "model"))
+        try:
+            res = _op_call(tmp, cid, op)
+        except C.CaseError as e:
+            msg = str(e).replace(os.path.join(tmp, cid), C.case_dir(ws, cid)).replace(
+                os.path.join(tmp, cid).replace("\\", "/"), C.case_dir(ws, cid))
+            return Result(False, f"{msg}（確かめただけ。保存していない）")
+        before = _read_demand(os.path.join(src, "model", "demand_forecast.csv"))
+        after = _read_demand(os.path.join(tmp, cid, "model", "demand_forecast.csv"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    dd = _demand_diff(before, after)
+    kind = "add" if "add" in op else "remove"
+    lines = [_row_line(fields, r) for r in res["added" if kind == "add" else "removed"]]
+    pv = {**dd, "kind": kind, "fields": fields, "lines": lines}
+    return Result(True, _preview_rows_text(pv), {"preview": pv, "token": _token_op(ws, cid, op)})
+
+
+def _preview_rows_text(pv: dict) -> str:
+    L = [f"需要の差 {pv['total_diff']:+,} lot（全体 {pv['total_before']:,} → {pv['total_after']:,}）"]
+    if pv["moved_only"]:
+        L.append(MOVED_ONLY)
+    if pv["keys"]:
+        L.append("製品 × 販路：" + "、".join(f"{k['sku_id']}:{k['region']} {k['diff']:+,}（{k['weeks']} 週）"
+                                          + ("（総量は同じ・週別の配置が変わる）" if k["diff"] == 0 else "")
+                                          for k in pv["keys"]))
+    if pv["weeks"]:
+        wk = pv["weeks"]
+        shown = "、".join(f"{w['week']} {w['diff']:+,}" for w in wk[:PREVIEW_WEEKS_SHOWN])
+        more = f" ほか {len(wk) - PREVIEW_WEEKS_SHOWN} 週" if len(wk) > PREVIEW_WEEKS_SHOWN else ""
+        L.append(f"差が出る週：{len(wk)} 週（{wk[0]['week']}〜{wk[-1]['week']}）。週ごとの差（全体）：{shown}{more}")
+    elif not pv["rows"]:
+        L.append("需要は変わらない（週別の需要が今と同じ）")
+    L.append(("加わる行" if pv["kind"] == "add" else "外れる行") + f"（{len(pv['lines'])} 行）：")
+    L.append("  列：" + ",".join(pv["fields"]))
+    L.extend("  " + x for x in pv["lines"])
+    return "\n".join(L)
+
+
+def save_measure_rows(ws: str, cid: str, op: dict, token: Optional[str]) -> Result:
+    """Save the addition or the removal (cases.add_measure_rows／remove_measure_rows: the same checks; on a stop every
+    file is put back). Needs the token of a preview of the same operation on the same files."""
+    g = _guard(ws, cid)
+    if g:
+        return g
+    if not (op.get("add") or op.get("remove")):
+        return _fail("加える・外す行がありません", "② 販促", "行を選ぶ・入れる")
+    try:
+        if not token or token != _token_op(ws, cid, op):
+            return Result(False, PREVIEW_STALE)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    r = _call(_op_call, ws, cid, op, ok_message="")
+    if r.ok:
+        res = r.data["result"]
+        if "add" in op:
+            ids = "・".join(x["measure_id"] for x in res["added"])
+            r.message = f"{cid}：販促を加えた（{ids}、版 v1）。需要を作り直した（総 {res['total_lots']:,} lot）。実行し直す"
+        else:
+            ids = "・".join(x["measure_id"] for x in res["removed"])
+            r.message = (f"{cid}：この案では販促を実施しない（{ids} を記録から外した。全文は変更履歴に残る）。"
+                         f"需要を作り直した（総 {res['total_lots']:,} lot）。実行し直す")
+    return r
+
+
 def can_compare(ws: str, base: Optional[str], alt: Optional[str]) -> Result:
     if not (base and alt):
         return _fail("基準 ◎ と相手 ○ が選ばれていない", "① 案の表", "案を選んで「基準にする」「比べる相手にする」を押す")

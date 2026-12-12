@@ -500,6 +500,80 @@ def set_measure_values(ws_dir: str, cid: str, changes: Dict[str, Dict[str, str]]
     return {"version": version, "from_versions": olds, "changes": diff, "total_lots": log["total_lots"]}
 
 
+def _row_text(fields, row: dict) -> dict:
+    return {c: ("" if row.get(c) is None else str(row.get(c)).strip()) for c in fields}
+
+
+def add_measure_rows(ws_dir: str, cid: str, new_rows: List[dict]) -> dict:
+    """Add rows at the end of the case's measure log and regenerate the demand with tool B (段 D4). Each row is
+    {column: value} with the log's columns (a missing column is empty). The measure_id must be new. The rows of the
+    log that are there stay as they are (their versions do not change). On a stop every file is put back. The change
+    history gets `measure_add` with the full text of the added rows. Returns {"added", "total_lots"}."""
+    _guard_not_running(ws_dir, cid)
+    if not new_rows:
+        raise CaseError("加える行がありません")
+    fields, rows, p = read_measure_log(ws_dir, cid)
+    _f, _r, term, bom = _read_rows(p)
+    have = {(r.get("measure_id") or "").strip() for r in rows}
+    added, seen = [], set()
+    for nr in new_rows:
+        extra = [c for c in nr if c not in fields]
+        if extra:
+            raise CaseError(f"{p}: 列 {extra} がありません（記録の列：{list(fields)}）")
+        row = _row_text(fields, nr)
+        mid = row.get("measure_id", "")
+        if not mid:
+            raise CaseError("加える行の measure_id が空です")
+        if mid in have or mid in seen:
+            raise CaseError(f"measure_id {mid} は、もう使われています。直し方：別の番号にする")
+        seen.add(mid)
+        added.append(row)
+    mdir = os.path.dirname(p)
+    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+    _write_rows(p, fields, rows + added, term, bom)
+    try:
+        log = _gen_measure(ws_dir, cid)
+    except Exception:
+        _restore(snap)
+        raise
+    _record_change(ws_dir, cid, "measure_add", {"rows": added, "sha256": _sha256_file(p),
+                                                "total_lots": log["total_lots"]})
+    return {"added": added, "total_lots": log["total_lots"]}
+
+
+def remove_measure_rows(ws_dir: str, cid: str, measure_ids: List[str]) -> dict:
+    """Take rows out of the case's measure log and regenerate the demand with tool B (段 D4). The other rows stay as
+    they are. On a stop (e.g. a row that another row depends on) every file is put back. The change history gets
+    `measure_remove` with the full text of the removed rows (they can be put back from it). Returns
+    {"removed", "total_lots"}."""
+    _guard_not_running(ws_dir, cid)
+    ids = [str(m).strip() for m in (measure_ids or []) if str(m).strip()]
+    if not ids:
+        raise CaseError("外す行がありません")
+    fields, rows, p = read_measure_log(ws_dir, cid)
+    _f, _r, term, bom = _read_rows(p)
+    by_id = {}
+    for r in rows:
+        by_id.setdefault((r.get("measure_id") or "").strip(), []).append(r)
+    for mid in ids:
+        if len(by_id.get(mid, [])) != 1:
+            raise CaseError(f"{p}: measure_id {mid!r} の行が {len(by_id.get(mid, []))} 行です（1 行のはず）。"
+                            f"今ある施策：{sorted(by_id)}")
+    removed = [_row_text(fields, by_id[mid][0]) for mid in ids]
+    keep = [r for r in rows if (r.get("measure_id") or "").strip() not in set(ids)]
+    mdir = os.path.dirname(p)
+    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+    _write_rows(p, fields, keep, term, bom)
+    try:
+        log = _gen_measure(ws_dir, cid)
+    except Exception:
+        _restore(snap)
+        raise
+    _record_change(ws_dir, cid, "measure_remove", {"rows": removed, "sha256": _sha256_file(p),
+                                                   "total_lots": log["total_lots"]})
+    return {"removed": removed, "total_lots": log["total_lots"]}
+
+
 def measure_launch_weeks(ws_dir: str, cid: str) -> Dict[str, str]:
     """{'sku:region': start_week of channel_launch} of the case's measure log (empty without one)."""
     p = os.path.join(case_dir(ws_dir, cid), "model", MEASURE_LOG)

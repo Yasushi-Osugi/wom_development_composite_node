@@ -1201,7 +1201,8 @@ TRACE_SAME = ("この製品・販路・要求週の需要は、両案で同じ�
               "この追跡では説明できません")
 TRACE_TOTAL_LABEL = "全計画期間の P0 差"     # 段 D3: the total covers the whole plan period (not only the report period)
 TRACE_NO_DIFF = "P0 に入る明細に、両案の差はありません"
-EVALUATION_NOTES = ("販促費・値引きは、この評価に入っていません",
+EVALUATION_NOTES = ("追加した販促に固有の費用（広告費など）は、この評価に入っていません。元のモデルにある通常の広告・"   # 段 D4
+                    "販促費は、費用として入っている場合があります。値引きは扱っていません。",
                     "『失った需要』は計算後の分類で、計画上は後で販売され、利益に残る場合があります。"
                     "採用の判断に使う前に、扱いを確認してください")
 TRACE_TOL = 0.5                       # yen, as tool 2's TOL

@@ -108,9 +108,12 @@ class CompareScreen(ttk.Frame):
             w.grid(row=1 + i // 3, column=i % 3, sticky="we", padx=1, pady=1)
             self._write_buttons.append(w)
         self._measure_buttons = []                                           # 段 D3: only for a measure-log case
-        for j, (text, cmd) in enumerate((("開店週…", self._dlg_measure_launch), ("施策の値…", self._dlg_measure_values))):
+        for j, (text, cmd, span) in enumerate((("開店週…", self._dlg_measure_launch, 1),
+                                               ("施策の値…", self._dlg_measure_values, 1),
+                                               ("販促を加える…", self._dlg_promo_add, 1),               # 段 D4
+                                               ("この案では販促を実施しない…", self._dlg_promo_remove, 2))):
             w = ttk.Button(bb, text=text, command=cmd)
-            w.grid(row=3, column=j, sticky="we", padx=1, pady=1)
+            w.grid(row=3 + j // 3, column=j % 3, columnspan=span, sticky="we", padx=1, pady=1)
             w.grid_remove()
             self._write_buttons.append(w)
             self._measure_buttons.append(w)
@@ -1258,8 +1261,11 @@ class CompareScreen(ttk.Frame):
     def do_save_measure(self, changes: dict, token: Optional[str]) -> A.Result:
         return self._need_selected() or self._report(A.save_measure_change(self.ws, self.selected, changes, token))
 
-    def _measure_dialog_tail(self, d, row: int, get_changes, handle: dict):
-        """The preview text, the two buttons, and the preview's validity (a new input makes it invalid)."""
+    def _measure_dialog_tail(self, d, row: int, get_changes, handle: dict, preview_call=None, save_call=None):
+        """The preview text, the two buttons, and the preview's validity (a new input makes it invalid).
+        preview_call(changes, linked) / save_call(changes, token): default the D3 measure-value change."""
+        preview_call = preview_call or self.do_preview_measure
+        save_call = save_call or self.do_save_measure
         pv = tk.StringVar(value="")
         ttk.Label(d, textvariable=pv, wraplength=820, foreground="#1f4e79", justify="left").grid(
             row=row, column=0, columnspan=4, sticky="w", padx=6, pady=4)
@@ -1276,7 +1282,7 @@ class CompareScreen(ttk.Frame):
                 state["token"] = None
                 pv.set(c.message)
                 return c
-            r = self.do_preview_measure(c.data["changes"], c.data.get("linked"))
+            r = preview_call(c.data["changes"], c.data.get("linked"))
             state["token"] = r.data.get("token") if r.ok else None
             pv.set(r.message)
             return r
@@ -1286,7 +1292,7 @@ class CompareScreen(ttk.Frame):
             if not c.ok:
                 pv.set(c.message)
                 return self._report(c, refresh=False)
-            r = self.do_save_measure(c.data["changes"], state["token"])
+            r = save_call(c.data["changes"], state["token"])
             if r.ok:
                 d.destroy()
             else:
@@ -1406,6 +1412,135 @@ class CompareScreen(ttk.Frame):
         tv.bind("<<TreeviewSelect>>", build)
         h["build"] = build
         self._mvalues_dialog = h
+
+    # ── 段 D4：販促を加える・この案では実施しない ─────────────────────────────────
+    def do_preview_promo(self, op: dict) -> A.Result:
+        """段 D4: the demand difference of adding ({"add": rows}) or taking out ({"remove": ids}) promotion rows, in a
+        temporary copy (nothing of the case is written). Shown in the dialog."""
+        n = self._need_selected()
+        return n or A.preview_measure_rows(self.ws, self.selected, op)
+
+    def do_save_promo(self, op: dict, token: Optional[str], confirmed: bool = False) -> A.Result:
+        """Save the addition or removal. A removal from a case that is run and used in a comparison needs
+        confirmed=True (the dialog asks first: A.REMOVE_KEEP_ORIGINAL)."""
+        n = self._need_selected()
+        if n:
+            return n
+        if "remove" in op and not confirmed:
+            w = A.remove_warning(self.ws, self.selected, self.base, self.alt)
+            if w:
+                return A.Result(False, w, {"needs_confirm": True})
+        return self._report(A.save_measure_rows(self.ws, self.selected, op, token))
+
+    def _dlg_promo_add(self):
+        """段 D4 「販促を加える…」: one promotion (and its rebound) on a product x market of the case's log. The
+        rebound's start is the week after the promotion's end (shown, not entered)."""
+        if self._need_selected():
+            return
+        t = A.promo_targets(self.ws, self.selected)
+        if not t.ok:
+            return self._report(t, refresh=False)
+        nx = A.next_promo_number(self.ws, self.selected)
+        d = self._dialog(f"{self.selected}：販促を加える（施策の記録）")
+        ttk.Label(d, text="対象の製品 × 販路（この案の記録にある組から選ぶ）").grid(row=0, column=0, sticky="w", padx=6, pady=(6, 2))
+        cb = ttk.Combobox(d, state="readonly", width=34, values=[f"{a}:{b}" for a, b in t.data["targets"]])
+        cb.grid(row=0, column=1, columnspan=2, sticky="w", padx=6)
+        ents, h = {}, {}
+        for i, (col, lab, unit) in enumerate(A.PROMO_FIELDS):
+            ttk.Label(d, text=f"{lab}（{unit}）").grid(row=2 + i, column=0, sticky="w", padx=6, pady=1)
+            en = ttk.Entry(d, width=40 if col == "note" else 12)
+            en.grid(row=2 + i, column=1, columnspan=2, sticky="w", padx=6)
+            ents[col] = en
+        rb = tk.BooleanVar(value=False)
+        ttk.Checkbutton(d, text="反動減も見込む", variable=rb).grid(row=1, column=0, sticky="w", padx=6, pady=(6, 1))
+        ents["rebound_start"].state(["disabled"])
+        num = (f"施策の番号：{nx.data['promo_id']}（反動減は {nx.data['rebound_id']}）。版 v1。根拠の種類は仮定（assumption）。"
+               f"根拠の文が空なら「{A.PROMO_NOTE_DEFAULT}」") if nx.ok else nx.message
+        ttk.Label(d, text=num, foreground="#555").grid(row=2 + len(A.PROMO_FIELDS), column=0, columnspan=3,
+                                                         sticky="w", padx=6, pady=2)
+
+        def sync(*_a):
+            on = rb.get()
+            for c in ("rebound_weeks", "rebound_rate"):
+                ents[c].state(["!disabled"] if on else ["disabled"])
+            e = ents["end_week"].get().strip()
+            auto = A._next_week(e) if on and A._week_ok(e) else ""
+            ents["rebound_start"].state(["!disabled"])
+            ents["rebound_start"].delete(0, "end")
+            ents["rebound_start"].insert(0, auto)
+            ents["rebound_start"].state(["disabled"])
+            h["invalidate"]()
+
+        def get_changes():
+            k = cb.get()
+            if not k:
+                return A.Result(False, "対象の製品 × 販路を選ぶ")
+            sku, region = k.split(":", 1)
+            vals = {c: ents[c].get() for c in ("start_week", "end_week", "ratio", "rebound_weeks", "rebound_rate", "note")}
+            r = A.promo_add_rows(self.ws, self.selected, sku, region, vals, rb.get())
+            return A.Result(True, "", {"changes": {"add": r.data["rows"]}}) if r.ok else r
+        h.update({"combo": cb, "entries": ents, "rebound": rb, "sync": sync})
+        h["invalidate"] = lambda: None
+        inv = self._measure_dialog_tail(d, 3 + len(A.PROMO_FIELDS), get_changes, h,
+                                        preview_call=lambda op, _l: self.do_preview_promo(op),
+                                        save_call=lambda op, tok: self.do_save_promo(op, tok))
+        h["invalidate"] = inv
+        sync()
+        cb.bind("<<ComboboxSelected>>", inv)
+        rb.trace_add("write", sync)
+        for c, en in ents.items():
+            en.bind("<KeyRelease>", sync if c == "end_week" else inv)
+        self._promo_add_dialog = h
+
+    def _dlg_promo_remove(self):
+        """段 D4 「この案では販促を実施しない…」: choose one promotion; it goes out of the log with its rebound (the rows
+        are listed before saving). Only promotions."""
+        if self._need_selected():
+            return
+        pl = A.promo_list(self.ws, self.selected)
+        if not pl.ok:
+            return self._report(pl, refresh=False)
+        promos = pl.data["promos"]
+        if not promos:
+            return self._report(A.Result(False, f"{self.selected} の施策の記録に販促（promo_uplift）がありません"),
+                                refresh=False)
+        d = self._dialog(f"{self.selected}：この案では販促を実施しない（施策の記録から外す）")
+        ttk.Label(d, text="外す販促を 1 件選ぶ（対応する反動減も一緒に外れます）").grid(
+            row=0, column=0, columnspan=4, sticky="w", padx=6, pady=(6, 2))
+        cols = ("mid", "sku", "region", "period", "ratio", "rebound")
+        tv = ttk.Treeview(d, columns=cols, show="headings", height=min(8, max(3, len(promos))), selectmode="browse")
+        for c, t, w in zip(cols, ("施策", "製品", "販路", "期間", "倍率", "反動減"), (70, 100, 120, 170, 60, 200)):
+            tv.heading(c, text=t)
+            tv.column(c, width=w, anchor="w")
+        for p in promos:
+            tv.insert("", "end", iid=p["measure_id"], values=[p["measure_id"], p["sku_id"], p["region"],
+                      f"{p['start_week']}〜{p['end_week']}", f"{p['ratio']} 倍", p["rebound_text"]])
+        tv.grid(row=1, column=0, columnspan=4, padx=6, pady=2, sticky="we")
+        ttk.Label(d, text=A.PROMO_ONLY, foreground="#555", wraplength=820, justify="left").grid(
+            row=2, column=0, columnspan=4, sticky="w", padx=6)
+        warn = A.remove_warning(self.ws, self.selected, self.base, self.alt)
+        if warn:
+            ttk.Label(d, text="⚠ " + warn, foreground="#b45309", wraplength=820, justify="left").grid(
+                row=3, column=0, columnspan=4, sticky="w", padx=6, pady=2)
+        h = {"tree": tv, "warning": warn}
+
+        def get_changes():
+            s = tv.selection()
+            if not s:
+                return A.Result(False, "外す販促を選ぶ")
+            r = A.promo_remove_ids(self.ws, self.selected, s[0])
+            return A.Result(True, "", {"changes": {"remove": r.data["ids"]}}) if r.ok else r
+
+        def save(op, tok):
+            r = self.do_save_promo(op, tok)
+            if not r.ok and r.data.get("needs_confirm"):
+                if messagebox.askokcancel("元の案を残す", r.message + "\n\nこのまま続けますか？", parent=d):
+                    r = self.do_save_promo(op, tok, confirmed=True)
+            return r
+        inv = self._measure_dialog_tail(d, 4, get_changes, h, preview_call=lambda op, _l: self.do_preview_promo(op),
+                                        save_call=save)
+        tv.bind("<<TreeviewSelect>>", inv)
+        self._promo_remove_dialog = h
 
     def _dlg_launch(self):
         if self._need_selected():

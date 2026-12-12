@@ -1,0 +1,35 @@
+﻿what,screen,csv,match
+ボタン：施策の記録の案に出るもの,開店週…・施策の値…・販促を加える…・この案では販促を実施しない…,開店週…・施策の値…・販促を加える…・この案では販促を実施しない…,True
+例 A 書かない確認：総 lot の差,4,4,True
+例 A 書かない確認：製品 × 販路の差,COS_Serum:SG_EC -4、COS_Serum:SG_Store 8,COS_Serum:SG_EC -4、COS_Serum:SG_Store 8,True
+例 A 書かない確認：加わる行,"['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定']","['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定']",True
+例 A 書かない確認の後：案のファイル全体の hash,f16886fa185668c6a55e230d82dcbf523dbd475ae4fb1d2433e80c1fd6a2cae8,f16886fa185668c6a55e230d82dcbf523dbd475ae4fb1d2433e80c1fd6a2cae8,True
+例 A 保存の後：C07 と C05 の需要（バイト）,a3ad640ebd253fbe199f0dcaa9d44122990b958a062401d067f73a902ab969dd,a3ad640ebd253fbe199f0dcaa9d44122990b958a062401d067f73a902ab969dd,True
+例 A 変更履歴：種類・行・総 lot,"('measure_add', ['P01'], 3787)","('measure_add', ['P01'], 3787)",True
+例 A 変更履歴：記録の sha256,de80636bf3d81e2c22d89281de3968513480a0fc9f12782441155e4c54925414,de80636bf3d81e2c22d89281de3968513480a0fc9f12782441155e4c54925414,True
+例 A：元の案 C04 のファイル全体の hash,c4a2f7b614080e98b50a2c7ee11affb2d262edbeed44aa5ec3e66843557f85a3,c4a2f7b614080e98b50a2c7ee11affb2d262edbeed44aa5ec3e66843557f85a3,True
+例 A 実行の後：案の状態,済み,済み,True
+例 A 比較の結果：C04→C07 と C04→C05 の money_by_week_sku.csv（バイト）,c75fed1fc45e96eddbc8d5244b763d65b3a62e0446c345dd1fdbaab5f5f3f53c,c75fed1fc45e96eddbc8d5244b763d65b3a62e0446c345dd1fdbaab5f5f3f53c,True
+例 A 比較の結果：C04→C07 と C04→C05 の money_diff_by_lot.csv（バイト）,05842bf8f5f181d8954cdb2c9a5582eb2c5da83fbbf5ca74f1a9219c934e365c,05842bf8f5f181d8954cdb2c9a5582eb2c5da83fbbf5ca74f1a9219c934e365c,True
+例 A 比較の結果：C04→C07 と C04→C05 の demand_attribution.csv（バイト。施策の番号だけ違う）,False,False,True
+例 A 比較の結果：C04→C07 と C04→C05 の demand_attribution.csv（P01 を P02 と読めば同じ文）,True,True,True
+例 A 需要の仮定：施策の記録の違いの行数,1,1,True
+例 A 需要の仮定：需要の差の行（週・基準・相手・差・原因）,"[('2027-W30', 1, 0, -1, 'P01'), ('2027-W31', 1, 0, -1, 'P01'), ('2027-W32', 1, 0, -1, 'P01'), ('2027-W33', 1, 0, -1, 'P01'), ('2027-W30', 4, 6, 2, 'P01'), ('2027-W31', 4, 6, 2, 'P01'), ('2027-W32', 4, 6, 2, 'P01'), ('2027-W33', 4, 6, 2, 'P01')]","[('2027-W30', 1, 0, -1, 'P01'), ('2027-W31', 1, 0, -1, 'P01'), ('2027-W32', 1, 0, -1, 'P01'), ('2027-W33', 1, 0, -1, 'P01'), ('2027-W30', 4, 6, 2, 'P01'), ('2027-W31', 4, 6, 2, 'P01'), ('2027-W32', 4, 6, 2, 'P01'), ('2027-W33', 4, 6, 2, 'P01')]",True
+例 A 需要の仮定：原因の行（画面）,['P01'],['P01'],True
+例 A 需要の仮定：原因の文（CSV）が P01 の追加,True,True,True
+例 A 結果の差から戻る：合計,"全計画期間の P0 差 +592,992 円","全計画期間の P0 差 +592,992 円",True
+例 A 結果の差から戻る：COS_Serum:SG_Store:2027-W30:00005 から需要の行,found,found,True
+例 A 結果の差から戻る：原因の行に P01,True,True,True
+④ 読むときの注意：追加した販促に固有の費用（広…,True,True,True
+④ 読むときの注意：『失った需要』は計算後の分類…,True,True,True
+例 B 反動減の開始週（自動・入力できない）,"('2027-W34', True)","('2027-W34', True)",True
+例 B 保存の後：C08 と C06 の需要（バイト）,f68ceb8601b41e2420446614318bc8b0f283b74c3d13cd1be25132885a21491d,f68ceb8601b41e2420446614318bc8b0f283b74c3d13cd1be25132885a21491d,True
+例 C 書かない確認：外れる行,"['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定']","['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定']",True
+例 C 書かない確認：総 lot の差,-4,-4,True
+例 C 書かない確認の後：案のファイル全体の hash,427b7fdd8a159781feee409e2979415e52729e8e6af39b0c08f5992780a593c2,427b7fdd8a159781feee409e2979415e52729e8e6af39b0c08f5992780a593c2,True
+例 C 元の案を残す案内（比べた・実行済みの案）,この案から販促を外します。元の案を残したい場合は、先に『複製…』で複製した案で行ってください,この案から販促を外します。元の案を残したい場合は、先に『複製…』で複製した案で行ってください,True
+例 C 保存の前に案内を出した,True,True,True
+例 C 保存の後：C07 と C04 の需要（バイト）,a1f2d9ebb514f20c6868639be89fdfaa32ccc10cac9d48c5c1f624ef8b259452,a1f2d9ebb514f20c6868639be89fdfaa32ccc10cac9d48c5c1f624ef8b259452,True
+例 C 変更履歴：種類・外した行の全文,"('measure_remove', ['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定'])","('measure_remove', ['P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定'])",True
+例 C 比較：需要の差の行数,0,0,True
+例 C 比較：P0 差の合計,0.0,0.0,True

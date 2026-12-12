@@ -230,7 +230,8 @@ def test_running_case_cannot_be_changed(ws, tmp_path):
 
 
 def test_texts_of_the_notes_and_the_trace():
-    assert V.EVALUATION_NOTES == ("販促費・値引きは、この評価に入っていません",
+    assert V.EVALUATION_NOTES == ("追加した販促に固有の費用（広告費など）は、この評価に入っていません。元のモデルにある通常の"
+                                  "広告・販促費は、費用として入っている場合があります。値引きは扱っていません。",
                                   "『失った需要』は計算後の分類で、計画上は後で販売され、利益に残る場合があります。"
                                   "採用の判断に使う前に、扱いを確認してください")
     assert V.TRACE_SAME == ("この製品・販路・要求週の需要は、両案で同じです。他市場の需要変化や供給配分を経由した影響は、"
@@ -253,7 +254,7 @@ def test_buttons_and_dialogs_by_case_type(ws, tmp_path):
         assert all(not w.grid_info() for w in scr._measure_buttons)
         scr.select(a)
         root.update()
-        assert [w.cget("text") for w in scr._measure_buttons if w.grid_info()] == ["開店週…", "施策の値…"]
+        assert [w.cget("text") for w in scr._measure_buttons if w.grid_info()][:2] == ["開店週…", "施策の値…"]   # (段 D4 adds two more)
         scr._dlg_hypothesis()
         assert scr.op_msg.cget("text") == A.MEASURE_ONLY
         # 開店週: choose two targets, preview, a new input makes the preview invalid, preview again, change

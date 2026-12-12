@@ -121,6 +121,7 @@ AREAS = {
     "test_cockpit_demand_assumption.py": ("allocation", "gui"),
     "test_cockpit_profit_trace.py": ("allocation", "gui"),
     "test_cockpit_measure_screen.py": ("allocation", "gui"),
+    "test_cockpit_promo_screen.py": ("allocation", "gui"),
     "test_allocation_equal_quota.py": ("allocation",),
     "test_period_fulfillment.py": ("allocation",),
     "test_strategy_convert.py": ("allocation",),
@@ -210,6 +211,7 @@ SLOW = frozenset((
     "test_cockpit_demand_assumption.py::test_screen_end_to_end",   # added 2026-12-11 (6 cases run and 4 compared, screen)
     "test_cockpit_profit_trace.py::test_screen_end_to_end",        # added 2026-12-12 (4 cases run and 2 compared, screen)
     "test_cockpit_measure_screen.py::test_round_trip_on_the_screen",   # added 2026-12-12 (3 runs and 2 compares, screen)
+    "test_cockpit_promo_screen.py::test_round_trip_add_and_remove_on_the_screen",   # added 2026-12-12 (4 runs and 3 compares, screen)
     "test_demand_step_c.py::test_matches_compare_scenarios_and_diff_weeks",    # added 2026-12-11 (2 cosmetics case runs)
 ))
 
