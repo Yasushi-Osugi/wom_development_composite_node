@@ -3,7 +3,7 @@ title: 需要計画の段 D4：販促を加えた案と、実施しない案を�
 version: v0.1
 date: 2026-12-12
 author: Claude君（設計）
-status: 設計案。判断事項（§6）は決定待ち（推奨は GPT君の提案と一致）。着手の基準：D3 の commit f826271（push 済み）。コードはまだ作らない。
+status: 設計案。判断事項（§6）は 2026-12-12 に、3 点とも推奨どおり決定（大杉さん。GPT君の提案と一致）。実装済み（段 D4。大杉さんの Windows での確認も合格）。着手の基準：D3 の commit f826271・eb6f328。
 parent: requests/WOM_DemandPlanning_StepD_TraceInCockpit_v0.1.md、WOM_DemandPlanning_StepD3_ChangeMeasuresOnScreen_v0.1.md
 related:
   - wom/cockpit/cases.py（`set_measure_values`：既存の行の値を変える。行の追加・削除の関数は無い）
@@ -109,7 +109,7 @@ D3 で出した「販促費・値引きは、この評価に入っていませ�
 - 最初の案の作成（ひな形から）。実績との照合。
 - 供給の取り合いの追跡。
 
-## 6. 判断（大杉さんへ）
+## 6. 判断（2026-12-12 に、3 点とも推奨どおり決定。GPT君の提案と一致）
 
 | 事項 | 一言 | 推奨 | ほかの案 |
 |---|---|---|---|

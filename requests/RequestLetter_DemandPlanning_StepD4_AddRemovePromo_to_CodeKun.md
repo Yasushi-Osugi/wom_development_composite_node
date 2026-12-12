@@ -7,7 +7,7 @@ handoff:
   target_commit: "f826271（D3 の報告書の commit。push 済み）以降の HEAD。着手時の SHA を記録"
   acceptance:
     ref: "この依頼書 §3（設計書 §4 の 1〜11）"
-  status: "判断（設計書 §6）の決定後に試行可能"
+  status: "試行可能（設計書 §6 の 3 判断は推奨どおり決定）"
   stop_reasons: []
   next: implement
 ---
