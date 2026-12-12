@@ -12,9 +12,9 @@
 > | A | 需要の行き先の台帳（失った需要・繰越・充足などの分類） | `docs/development/WOM_DemandPlanning_StageA_*` |
 > | B | 施策の記録（`plan_measure_log.csv`）→ 週次需要。開店・立ち上がり・定常量 | `WOM_DemandPlanning_StepB_*` |
 > | C・C2 | 販路間の移動（`channel_shift`）と 2 案の比較。販促（`promo_uplift`）と反動減（`promo_rebound`） | `WOM_DemandPlanning_StepC_*`・`StepC2_*` |
-> | D1〜D3 | コックピットの案が施策の記録を持つ。「需要の仮定」の表示。利益 P0 の差 → Lot_ID → 需要の差 → 施策の行。画面で開店週・施策の値を変え、書かない確認・保存・再実行・再比較・根拠の確認までを一往復（大杉さんの Windows 環境で確認済み） | `WOM_DemandPlanning_StepD1_Report.md`〜`StepD3_Report.md` |
+> | D1〜D4 | コックピットの案が施策の記録を持つ。「需要の仮定」の表示。利益 P0 の差 → Lot_ID → 需要の差 → 施策の行。画面で開店週・施策の値を変え（D3）、販促と反動減を加える・外す（D4）。書かない確認・保存・再実行・再比較・根拠の確認までを一往復（D3・D4 とも大杉さんの Windows 環境で確認済み） | `WOM_DemandPlanning_StepD1_Report.md`〜`StepD4_Report.md` |
 >
-> **残る課題**：(1) 販促の追加・除外（D4。設計 `requests/WOM_DemandPlanning_StepD4_AddRemovePromo_v0.1.md`）、(2) 販促 1 件に追加費用 1 費目を結ぶ（既存の `wom/strategy` の費用変換との接続の調査が先。`docs/design/drafts/WOM_DemandPlanning_CostLink_and_ValidationPrep_v0.1.md`）、(3) 既存の型を使った最初の案の作成画面、(4) 価格施策・別の需要生成方式、(5) 係数の実績検証（段 V の案。元の業務定義の段 E ＝ BS-SEAF としての実証・知識整理とは別の作業）。この段階で確認済みなのは、仮定の値（`assumption`）を変えたときの需要・利益の差とその理由の追跡で、**係数の妥当性は未検証**。追加した販促に固有の費用と、値引きは、評価に入っていない。
+> **残る課題と上位の目標**：**最終目標は「事業の特徴から需要生成方式を選び、最初の案を画面で作る」**（共通の上位方針 `docs/design/WOM_DemandPlanning_UpperGoal_v0.1.md`）。D4 までは、その後ろ半分（編集・実行・比較・追跡）。残るのは、(1) 方式の選定と最初の案の作成（定常週販型 → 来店・試用・購入型）、(2) 販促 1 件に追加費用 1 費目を結ぶ（D5。既存の `wom/strategy` の費用変換との接続の調査が先。`requests/RequestLetter_DemandPlanning_StepD5_CostSurvey_to_CodeKun.md`、`docs/design/drafts/WOM_DemandPlanning_CostLink_and_ValidationPrep_v0.1.md`）、(3) 価格施策・別の需要生成方式、(4) 係数の実績検証（段 V の案。元の業務定義の段 E ＝ BS-SEAF としての実証・知識整理とは別の作業）。この段階で確認済みなのは、仮定の値（`assumption`）を変えたときの需要・利益の差とその理由の追跡で、**係数の妥当性は未検証**。追加した販促に固有の費用と、値引きは、評価に入っていない。
 >
 > **v0.6 で足したこと（2026-11-27、Claude君）**：打ち手の変換を Product（投入週）に広げた区切りを記録した。v0.5 までの記録はそのまま残す。
 >
