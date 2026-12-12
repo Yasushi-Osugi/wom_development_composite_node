@@ -462,6 +462,272 @@ def apply_raise_weeks(ws: str, cid: str, candidate: dict, entity: str, currency:
     return r
 
 
+# ── 施策の記録の案：施策の値を変える（需要計画 段 D3） ─────────────────────────────
+# 入力欄の意味と単位。mode: edit（入力できる）／linked（ほかの欄から連動して決まる）／fixed（変えない）／unused（使わない）。
+# 検証と需要の計算は道具 B（cases.set_measure_values が呼ぶ）に任せる。ここは欄の出し分けと、連動する行の組み立てだけ。
+MEASURE_FIELDS = {
+    "channel_launch": [("start_week", "開店週", "週", "edit"), ("end_week", "終了週", "", "unused"),
+                       ("param_1", "定常需要", "lot／週", "edit"), ("param_2", "—", "", "unused")],
+    "launch_ramp": [("start_week", "開始週", "週", "linked"), ("end_week", "終了週", "", "unused"),
+                    ("param_1", "立ち上がり期間", "週", "edit"), ("param_2", "立ち上がりの割合", "割合", "edit")],
+    "steady_level": [("start_week", "開始週", "週", "edit"), ("end_week", "終了週", "", "unused"),
+                     ("param_1", "定常需要", "lot／週", "edit"), ("param_2", "—", "", "unused")],
+    "channel_shift": [("start_week", "開始週", "", "unused"), ("end_week", "終了週", "", "unused"),
+                      ("param_1", "移動率", "割合", "edit"), ("param_2", "移り元", "販路名", "fixed")],
+    "promo_uplift": [("start_week", "開始週", "週", "edit"), ("end_week", "終了週", "週", "edit"),
+                     ("param_1", "販促倍率", "倍", "edit"), ("param_2", "—", "", "unused")],
+    "promo_rebound": [("start_week", "開始週", "週", "linked"), ("end_week", "終了週", "", "unused"),
+                      ("param_1", "反動減の週数", "週", "edit"), ("param_2", "反動減率", "割合", "edit")],
+}
+LINKED_TEXT = {("launch_ramp", "start_week"): "開店週（channel_launch）と同じ。「開店週…」で一緒に変わる",
+               ("promo_rebound", "start_week"): "販促の終了週の翌週。販促の終了週を変えると一緒に変わる"}
+MEASURE_ONLY = "この案は施策の記録で需要を作っています。『開店週…』『施策の値…』を使ってください"
+NOT_MEASURE = "この案は施策の記録（plan_measure_log.csv）を持っていません。需要は「需要の仮説…」で変える"
+PREVIEW_STALE = "確認（需要の差を見る）の後に、入力か案が変わりました。もう一度「需要の差を見る（書かない）」を押してください"
+MOVED_ONLY = "総量は同じですが、週別の配置が変わります"
+PREVIEW_WEEKS_SHOWN = 12
+
+
+def _next_week(w: str, n: int = 1) -> str:
+    import datetime
+    y, k = w.split("-W")
+    d = datetime.date.fromisocalendar(int(y), int(k), 1) + datetime.timedelta(weeks=n)
+    iy, iw, _ = d.isocalendar()
+    return f"{iy}-W{iw:02d}"
+
+
+def measure_rows(ws: str, cid: str) -> Result:
+    """The rows of the case's measure log for the screen: id, version, kind, product, market, and per column the
+    label, unit, mode and value. Fails (no rows) when the case has no measure log."""
+    try:
+        if C.demand_source(ws, cid) != C.SRC_MEASURE_LOG:
+            return Result(False, NOT_MEASURE)
+        _f, rows, _p = C.read_measure_log(ws, cid)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    out = []
+    for r in rows:
+        kind = (r.get("measure_kind") or "").strip()
+        fields = [{"col": c, "label": lab, "unit": u, "mode": m, "value": (r.get(c) or "").strip(),
+                   "note": LINKED_TEXT.get((kind, c), "")} for c, lab, u, m in MEASURE_FIELDS.get(kind, [])]
+        out.append({"measure_id": (r.get("measure_id") or "").strip(), "version": (r.get("version") or "").strip(),
+                    "kind": kind, "sku_id": (r.get("sku_id") or "").strip(), "region": (r.get("region") or "").strip(),
+                    "fields": fields})
+    return Result(True, "", {"rows": out})
+
+
+def launch_targets(ws: str, cid: str) -> Result:
+    """The open-week targets (product x market of each channel_launch) with their rows (channel_launch and the
+    launch_ramp of the same product x market)."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    rows = m.data["rows"]
+    out = []
+    for r in rows:
+        if r["kind"] != "channel_launch":
+            continue
+        ramps = [x for x in rows if x["kind"] == "launch_ramp" and (x["sku_id"], x["region"]) == (r["sku_id"], r["region"])]
+        out.append({"sku_id": r["sku_id"], "region": r["region"], "week": r["fields"][0]["value"],
+                    "version": r["version"], "rows": [r["measure_id"]] + [x["measure_id"] for x in ramps]})
+    return Result(True, "", {"targets": out})
+
+
+def launch_week_changes(ws: str, cid: str, targets: List[tuple], week: str) -> Result:
+    """The change of the open week of several products x markets: channel_launch and launch_ramp start_week of
+    each target, in one change (one version)."""
+    week = (week or "").strip()
+    if not targets:
+        return _fail("対象が選ばれていない", "② 開店週", "製品 × 販路を 1 つ以上選ぶ")
+    if not _week_ok(week):
+        return _fail(f"開店週 {week!r} は週のラベルではない", "② 開店週", "2027-W27 の形で入れる")
+    lt = launch_targets(ws, cid)
+    if not lt.ok:
+        return lt
+    by_key = {(t["sku_id"], t["region"]): t for t in lt.data["targets"]}
+    changes = {}
+    for k in targets:
+        t = by_key.get(tuple(k))
+        if t is None:
+            return _fail(f"{k[0]}:{k[1]} に開店（channel_launch）の行が無い", f"案 {cid} の施策の記録",
+                         f"今ある対象 {sorted(by_key)} から選ぶ")
+        for mid in t["rows"]:
+            changes[mid] = {"start_week": week}
+    return Result(True, "", {"changes": changes})
+
+
+def value_changes(ws: str, cid: str, measure_id: str, values: dict) -> Result:
+    """The change of one measure row's values (only the editable columns), with the rows that must change with
+    it: channel_launch start_week -> the launch_ramp of the same product x market; promo_uplift end_week -> its
+    promo_rebound start_week (the week after the end)."""
+    m = measure_rows(ws, cid)
+    if not m.ok:
+        return m
+    rows = {r["measure_id"]: r for r in m.data["rows"]}
+    r = rows.get((measure_id or "").strip())
+    if r is None:
+        return _fail(f"施策 {measure_id!r} が無い", f"案 {cid} の施策の記録", f"今ある施策 {sorted(rows)} から選ぶ")
+    spec = {f["col"]: f for f in r["fields"]}
+    own = {}
+    for col, v in (values or {}).items():
+        f = spec.get(col)
+        v = "" if v is None else str(v).strip()
+        if f is None or f["mode"] != "edit":
+            if f is not None and v == f["value"]:
+                continue
+            why = f["note"] if f and f["mode"] == "linked" else "この施策では使わない・変えない欄"
+            return _fail(f"{measure_id} の {f['label'] if f else col} は入力できない", f"② 施策の値 {measure_id}", why)
+        if v != f["value"]:
+            if col in ("start_week", "end_week") and not _week_ok(v):
+                return _fail(f"{f['label']} {v!r} は週のラベルではない", f"② 施策の値 {measure_id}", "2027-W30 の形で入れる")
+            own[col] = v
+    changes = {r["measure_id"]: own} if own else {}
+    linked = []
+    if r["kind"] == "channel_launch" and "start_week" in own:
+        for x in rows.values():
+            if x["kind"] == "launch_ramp" and (x["sku_id"], x["region"]) == (r["sku_id"], r["region"]):
+                changes[x["measure_id"]] = {"start_week": own["start_week"]}
+                linked.append(x["measure_id"])
+    if r["kind"] == "promo_uplift" and "end_week" in own:
+        old_next = _next_week(spec["end_week"]["value"]) if _week_ok(spec["end_week"]["value"]) else ""
+        for x in rows.values():
+            if x["kind"] == "promo_rebound" and (x["sku_id"], x["region"]) == (r["sku_id"], r["region"]) \
+                    and x["fields"][0]["value"] == old_next:
+                changes[x["measure_id"]] = {"start_week": _next_week(own["end_week"])}
+                linked.append(x["measure_id"])
+    return Result(True, "", {"changes": changes, "linked": linked})
+
+
+def _file_sha(p: str) -> str:
+    import hashlib
+    return hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else ""
+
+
+def _token(ws: str, cid: str, changes: dict) -> str:
+    """The preview is valid for this case, these changes, and the files as they were (log and demand)."""
+    import hashlib
+    import json
+    mdir = os.path.join(C.case_dir(ws, cid), "model")
+    body = json.dumps({"case": cid, "changes": {k: dict(sorted(v.items())) for k, v in sorted(changes.items())},
+                       "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
+                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv"))},
+                      ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _read_demand(p: str) -> dict:
+    import csv
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        return {(r["sku_id"], r["region"], r["week"]): int(r["quantity"]) for r in csv.DictReader(f)}
+
+
+def _demand_diff(before: dict, after: dict) -> dict:
+    keys = sorted(set(before) | set(after), key=lambda k: (k[2], k[0], k[1]))
+    rows = [{"sku_id": s, "region": g, "week": w, "before": before.get((s, g, w), 0), "after": after.get((s, g, w), 0)}
+            for s, g, w in keys if before.get((s, g, w), 0) != after.get((s, g, w), 0)]
+    for r in rows:
+        r["diff"] = r["after"] - r["before"]
+    by_key = {}
+    for (s, g, _w), q in before.items():
+        by_key.setdefault((s, g), [0, 0])[0] += q
+    for (s, g, _w), q in after.items():
+        by_key.setdefault((s, g), [0, 0])[1] += q
+    changed = sorted({(r["sku_id"], r["region"]) for r in rows})
+    keys_out = [{"sku_id": s, "region": g, "before": by_key[(s, g)][0], "after": by_key[(s, g)][1],
+                 "diff": by_key[(s, g)][1] - by_key[(s, g)][0],
+                 "weeks": sum(1 for r in rows if (r["sku_id"], r["region"]) == (s, g))} for s, g in changed]
+    weeks = {}
+    for r in rows:
+        weeks[r["week"]] = weeks.get(r["week"], 0) + r["diff"]
+    tb, ta = sum(before.values()), sum(after.values())
+    return {"total_before": tb, "total_after": ta, "total_diff": ta - tb, "keys": keys_out,
+            "weeks": [{"week": w, "diff": d} for w, d in sorted(weeks.items())], "rows": rows,
+            "moved_only": bool(rows) and ta == tb}
+
+
+def preview_measure_change(ws: str, cid: str, changes: dict, linked: Optional[List[str]] = None) -> Result:
+    """The demand difference of a change of measure values, without writing anything to the case: the same change
+    goes through cases.set_measure_values (the same checks, the same tool B, the same version rule) on a copy of
+    the case in a temporary folder; the copy's demand is compared with the case's demand."""
+    import shutil
+    import tempfile
+    g = _guard(ws, cid)
+    if g:
+        return g
+    if not changes:
+        return _fail("変える値がありません", "② 施策の値", "値を変えてから確かめる")
+    try:
+        src = C.case_dir(ws, cid)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    tmp = tempfile.mkdtemp(prefix="wom_preview_")
+    try:
+        shutil.copy2(os.path.join(ws, C.WORKSPACE_FILE), os.path.join(tmp, C.WORKSPACE_FILE))
+        os.makedirs(os.path.join(tmp, cid))
+        shutil.copy2(os.path.join(src, C.CASE_FILE), os.path.join(tmp, cid, C.CASE_FILE))
+        shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, cid, "model"))
+        try:
+            res = C.set_measure_values(tmp, cid, changes)
+        except C.CaseError as e:
+            msg = str(e).replace(os.path.join(tmp, cid), C.case_dir(ws, cid)).replace(
+                os.path.join(tmp, cid).replace("\\", "/"), C.case_dir(ws, cid))
+            return Result(False, f"{msg}（確かめただけ。保存していない）")
+        before = _read_demand(os.path.join(src, "model", "demand_forecast.csv"))
+        after = _read_demand(os.path.join(tmp, cid, "model", "demand_forecast.csv"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    dd = _demand_diff(before, after)
+    rows = [{"measure_id": mid, "column": col, "before": a, "after": b, "linked": mid in (linked or [])}
+            for mid, d in res["changes"].items() for col, (a, b) in d.items()]
+    pv = {**dd, "changes": rows, "version": res["version"], "from_versions": res["from_versions"]}
+    return Result(True, _preview_text(pv), {"preview": pv, "token": _token(ws, cid, changes)})
+
+
+def _preview_text(pv: dict) -> str:
+    L = [f"需要の差 {pv['total_diff']:+,} lot（全体 {pv['total_before']:,} → {pv['total_after']:,}）"]
+    if pv["moved_only"]:
+        L.append(MOVED_ONLY)
+    if pv["keys"]:
+        L.append("製品 × 販路：" + "、".join(f"{k['sku_id']}:{k['region']} {k['diff']:+,}（{k['weeks']} 週）"
+                                          + ("（総量は同じ・週別の配置が変わる）" if k["diff"] == 0 else "")
+                                          for k in pv["keys"]))
+    if pv["weeks"]:
+        wk = pv["weeks"]
+        shown = "、".join(f"{w['week']} {w['diff']:+,}" for w in wk[:PREVIEW_WEEKS_SHOWN])
+        more = f" ほか {len(wk) - PREVIEW_WEEKS_SHOWN} 週" if len(wk) > PREVIEW_WEEKS_SHOWN else ""
+        L.append(f"差が出る週：{len(wk)} 週（{wk[0]['week']}〜{wk[-1]['week']}）。週ごとの差（全体）：{shown}{more}")
+    elif not pv["rows"]:
+        L.append("需要は変わらない（週別の需要が今と同じ）")
+    lk = [c for c in pv["changes"] if c["linked"]]
+    if lk:
+        L.append("連動して変わる行：" + "、".join(f"{c['measure_id']} の {c['column']} {c['before'] or '（空）'} → "
+                                             f"{c['after']}" for c in lk))
+    L.append("版：" + "、".join(f"{m} {v} → {pv['version']}" for m, v in sorted(pv["from_versions"].items()))
+             + "（保存したときだけ上がる）")
+    return "\n".join(L)
+
+
+def save_measure_change(ws: str, cid: str, changes: dict, token: Optional[str]) -> Result:
+    """Save the change (cases.set_measure_values: the same checks; on a stop every file is put back and the
+    version does not change). Needs the token of a preview of the same change on the same files."""
+    g = _guard(ws, cid)
+    if g:
+        return g
+    if not changes:
+        return _fail("変える値がありません", "② 施策の値", "値を変える")
+    try:
+        if not token or token != _token(ws, cid, changes):
+            return Result(False, PREVIEW_STALE)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    r = _call(C.set_measure_values, ws, cid, changes, ok_message="")
+    if r.ok:
+        res = r.data["result"]
+        what = "、".join(f"{m} の {c} {a or '（空）'} → {b}" for m, d in res["changes"].items() for c, (a, b) in d.items())
+        r.message = f"{cid}：施策の値を変えた（{what}。版 {res['version']}）。需要を作り直した。実行し直す"
+    return r
+
+
 def can_compare(ws: str, base: Optional[str], alt: Optional[str]) -> Result:
     if not (base and alt):
         return _fail("基準 ◎ と相手 ○ が選ばれていない", "① 案の表", "案を選んで「基準にする」「比べる相手にする」を押す")

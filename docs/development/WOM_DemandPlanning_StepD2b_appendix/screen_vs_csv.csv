@@ -31,7 +31,7 @@ C02__C03,2027-W36 P0 の差・Lot_ID の数・行数,"2027-W36 -546,840 3 9","20
 C02__C03,2027-W37 P0 の差・Lot_ID の数・行数,"2027-W37 -546,840 3 9","2027-W37 -546,840 3 9",True
 C02__C03,2027-W38 P0 の差・Lot_ID の数・行数,"2027-W38 -546,840 3 9","2027-W38 -546,840 3 9",True
 C02__C03,2027-W39 P0 の差・Lot_ID の数・行数,"2027-W39 -546,840 3 9","2027-W39 -546,840 3 9",True
-C02__C03,P0 の差の合計,"P0 の差の合計 -16,229,148 円","P0 の差の合計 -16,229,148 円",True
+C02__C03,全計画期間の P0 差,"全計画期間の P0 差 -16,229,148 円","全計画期間の P0 差 -16,229,148 円",True
 C02__C03,2027-W09 の Lot_ID の行数,4,4,True
 C02__C03,2027-W09 COS_Cream:SG_Store:2027-W14:00001 expense:warehouse_cost,COS_Cream:SG_Store:2027-W14:00001 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Cream:SG_Store:2027-W14:00001 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
 C02__C03,2027-W09 COS_Cream:SG_Store:2027-W14:00002 expense:warehouse_cost,COS_Cream:SG_Store:2027-W14:00002 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,COS_Cream:SG_Store:2027-W14:00002 COS_Cream SG_Store 2027-W14 expense:warehouse_cost -720 +0 +720,True
@@ -47,7 +47,7 @@ C04__C05,2027-W30 P0 の差・Lot_ID の数・行数,"2027-W30 +149,688 4 12","2
 C04__C05,2027-W31 P0 の差・Lot_ID の数・行数,"2027-W31 +148,968 3 11","2027-W31 +148,968 3 11",True
 C04__C05,2027-W32 P0 の差・Lot_ID の数・行数,"2027-W32 +148,968 3 11","2027-W32 +148,968 3 11",True
 C04__C05,2027-W33 P0 の差・Lot_ID の数・行数,"2027-W33 +148,968 3 11","2027-W33 +148,968 3 11",True
-C04__C05,P0 の差の合計,"P0 の差の合計 +592,992 円","P0 の差の合計 +592,992 円",True
+C04__C05,全計画期間の P0 差,"全計画期間の P0 差 +592,992 円","全計画期間の P0 差 +592,992 円",True
 C04__C05,2027-W25 の Lot_ID の行数,2,2,True
 C04__C05,2027-W25 COS_Serum:SG_Store:2027-W30:00005 expense:warehouse_cost,COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,COS_Serum:SG_Store:2027-W30:00005 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,True
 C04__C05,2027-W25 COS_Serum:SG_Store:2027-W30:00006 expense:warehouse_cost,COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,COS_Serum:SG_Store:2027-W30:00006 COS_Serum SG_Store 2027-W30 expense:warehouse_cost +0 -720 -720,True

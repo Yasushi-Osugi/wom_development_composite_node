@@ -107,6 +107,13 @@ class CompareScreen(ttk.Frame):
             w = ttk.Button(bb, text=text, command=cmd)
             w.grid(row=1 + i // 3, column=i % 3, sticky="we", padx=1, pady=1)
             self._write_buttons.append(w)
+        self._measure_buttons = []                                           # 段 D3: only for a measure-log case
+        for j, (text, cmd) in enumerate((("開店週…", self._dlg_measure_launch), ("施策の値…", self._dlg_measure_values))):
+            w = ttk.Button(bb, text=text, command=cmd)
+            w.grid(row=3, column=j, sticky="we", padx=1, pady=1)
+            w.grid_remove()
+            self._write_buttons.append(w)
+            self._measure_buttons.append(w)
         for c in range(3):
             bb.columnconfigure(c, weight=1)
         self.inputs = tk.Text(f2, width=46, wrap="word", font=("Yu Gothic UI", 9))
@@ -383,7 +390,7 @@ class CompareScreen(ttk.Frame):
             self.trace_reason.configure(text=(f"エラー：{pt['error']}" if pt.get("error") else pt.get("reason", "")))
             return
         w = pt["weeks"]
-        self.trace_total.configure(text=f"P0 の差の合計 {pt['total']:+,.0f} 円（相手 − 基準）、計上週 {len(w)}、"
+        self.trace_total.configure(text=f"{V.TRACE_TOTAL_LABEL} {pt['total']:+,.0f} 円（相手 − 基準）、計上週 {len(w)}、"
                                         f"行 {len(pt['rows']):,}（全件は {V.TRACE_FILE}）")
         if w.empty:
             self.trace_lot_msg.configure(text=V.TRACE_NO_DIFF)
@@ -679,9 +686,11 @@ class CompareScreen(ttk.Frame):
         t.delete("1.0", "end")
         if not self.selected:
             t.configure(state="disabled")
+            self._sync_measure_buttons(None)
             return
         d = V.case_inputs(self.ws, self.selected)
         self._inputs = d
+        self._sync_measure_buttons(d.get("demand_source"))
         L = [f"{d['id']}　{d['name']}（親 {d['parent'] or '—'}）", f"状態：{d['state_display']}"]
         if d["state"] != C.ST_DONE and d["reason"]:
             L.append(f"理由：{d['reason']}")
@@ -1151,6 +1160,11 @@ class CompareScreen(ttk.Frame):
         before writing (nothing is written until 変える)."""
         if self._need_selected():
             return
+        try:
+            if C.demand_source(self.ws, self.selected) == C.SRC_MEASURE_LOG:   # 段 D3
+                return self._report(A.Result(False, A.MEASURE_ONLY), refresh=False)
+        except C.CaseError as e:
+            return self._report(A.Result(False, str(e)), refresh=False)
         m = V.entry_matrix(self.ws, self.selected)
         if not m["cells"]:
             return self._report(A.Result(False, "この案には投入の表（market_entry_plan.csv）が無い"), refresh=False)
@@ -1220,6 +1234,178 @@ class CompareScreen(ttk.Frame):
         b.grid(row=3 + len(self.HYP_FIELDS), column=0, columnspan=3, sticky="e", padx=6, pady=6)
         ttk.Button(b, text="需要の差を見る（書かない）", command=preview).pack(side="left", padx=4)
         ttk.Button(b, text="変える", command=ok).pack(side="left", padx=4)
+
+    # ── 施策の記録の案（需要計画 段 D3） ─────────────────────────────────────────
+    MEASURE_KIND_LABEL = {"channel_launch": "開店（販路の販売開始）", "launch_ramp": "立ち上がり",
+                          "steady_level": "定常需要の変更", "channel_shift": "販路の移動",
+                          "promo_uplift": "販促", "promo_rebound": "販促後の反動減"}
+    MEASURE_MODE_TEXT = {"fixed": "変えない（行の追加・削除と同じく、この画面では変えない）", "unused": "この施策では使わない"}
+    PREVIEW_AGAIN = "入力が変わりました。保存の前に、もう一度「需要の差を見る（書かない）」を押してください"
+
+    def _sync_measure_buttons(self, source: Optional[str]) -> None:
+        for w in self._measure_buttons:
+            if source == C.SRC_MEASURE_LOG:
+                w.grid()
+            else:
+                w.grid_remove()
+
+    def do_preview_measure(self, changes: dict, linked: Optional[List[str]] = None) -> A.Result:
+        """段 D3: the demand difference of a change of measure values, in a temporary copy (nothing of the case is
+        written). Shown in the dialog, not the message bar."""
+        n = self._need_selected()
+        return n or A.preview_measure_change(self.ws, self.selected, changes, linked)
+
+    def do_save_measure(self, changes: dict, token: Optional[str]) -> A.Result:
+        return self._need_selected() or self._report(A.save_measure_change(self.ws, self.selected, changes, token))
+
+    def _measure_dialog_tail(self, d, row: int, get_changes, handle: dict):
+        """The preview text, the two buttons, and the preview's validity (a new input makes it invalid)."""
+        pv = tk.StringVar(value="")
+        ttk.Label(d, textvariable=pv, wraplength=820, foreground="#1f4e79", justify="left").grid(
+            row=row, column=0, columnspan=4, sticky="w", padx=6, pady=4)
+        state = {"token": None}
+
+        def invalidate(*_a):
+            if state["token"]:
+                state["token"] = None
+                pv.set(self.PREVIEW_AGAIN)
+
+        def preview():
+            c = get_changes()
+            if not c.ok:
+                state["token"] = None
+                pv.set(c.message)
+                return c
+            r = self.do_preview_measure(c.data["changes"], c.data.get("linked"))
+            state["token"] = r.data.get("token") if r.ok else None
+            pv.set(r.message)
+            return r
+
+        def ok():
+            c = get_changes()
+            if not c.ok:
+                pv.set(c.message)
+                return self._report(c, refresh=False)
+            r = self.do_save_measure(c.data["changes"], state["token"])
+            if r.ok:
+                d.destroy()
+            else:
+                pv.set(r.message)
+            return r
+        b = ttk.Frame(d)
+        b.grid(row=row + 1, column=0, columnspan=4, sticky="e", padx=6, pady=6)
+        ttk.Button(b, text="需要の差を見る（書かない）", command=preview).pack(side="left", padx=4)
+        ttk.Button(b, text="変える", command=ok).pack(side="left", padx=4)
+        ttk.Button(b, text="取消", command=d.destroy).pack(side="left", padx=4)
+        handle.update({"dialog": d, "preview": pv, "state": state, "preview_fn": preview, "ok": ok,
+                       "invalidate": invalidate, "changes": get_changes})
+        return invalidate
+
+    def _dlg_measure_launch(self):
+        """段 D3 「開店週…」: choose one or more products x markets; the open week of each (channel_launch and the
+        launch_ramp of the same product x market) changes in one change with one version."""
+        if self._need_selected():
+            return
+        lt = A.launch_targets(self.ws, self.selected)
+        if not lt.ok:
+            return self._report(lt, refresh=False)
+        tg = lt.data["targets"]
+        d = self._dialog(f"{self.selected}：開店週を変える（施策の記録）")
+        ttk.Label(d, text="対象の製品 × 販路（複数選べる：Ctrl・Shift を押しながらクリック）").grid(
+            row=0, column=0, columnspan=4, sticky="w", padx=6, pady=(6, 2))
+        cols = ("sku", "region", "week", "version", "rows")
+        tv = ttk.Treeview(d, columns=cols, show="headings", height=min(10, max(3, len(tg))), selectmode="extended")
+        for c, t, w in zip(cols, ("製品", "販路", "今の開店週", "版", "変わる行"), (110, 130, 100, 50, 220)):
+            tv.heading(c, text=t)
+            tv.column(c, width=w, anchor="w")
+        for t in tg:
+            tv.insert("", "end", iid=f"{t['sku_id']}|{t['region']}",
+                      values=[t["sku_id"], t["region"], t["week"], t["version"], "・".join(t["rows"])])
+        tv.grid(row=1, column=0, columnspan=4, padx=6, pady=2, sticky="we")
+        ttk.Label(d, text="新しい開店週（週。例 2027-W27）").grid(row=2, column=0, sticky="w", padx=6, pady=4)
+        e = ttk.Entry(d, width=12)
+        e.grid(row=2, column=1, sticky="w", padx=6)
+        ttk.Label(d, text="開店（channel_launch）と立ち上がり（launch_ramp）の開始週が、同じ操作で変わります。"
+                          "版は、保存したときに一度だけ上がります", foreground="#555").grid(
+            row=3, column=0, columnspan=4, sticky="w", padx=6)
+
+        def get_changes():
+            return A.launch_week_changes(self.ws, self.selected, [tuple(i.split("|")) for i in tv.selection()], e.get())
+        h = {"tree": tv, "entry": e}
+        inv = self._measure_dialog_tail(d, 4, get_changes, h)
+        tv.bind("<<TreeviewSelect>>", inv)
+        e.bind("<KeyRelease>", inv)
+        self._mlaunch_dialog = h
+
+    def _measure_summary(self, r: dict) -> str:
+        return "・".join(f"{f['label']} {f['value']}" + (f" {f['unit']}" if f["unit"] and f["unit"] != "販路名"
+                                                         and f["col"] not in ("start_week", "end_week") else "")
+                        for f in r["fields"] if f["mode"] != "unused" and f["value"] != "")
+
+    def _dlg_measure_values(self):
+        """段 D3 「施策の値…」: choose a measure row; its editable fields (meaning and unit) change; the rows that
+        must change with it (launch_ramp, promo_rebound) change in the same operation."""
+        if self._need_selected():
+            return
+        mr = A.measure_rows(self.ws, self.selected)
+        if not mr.ok:
+            return self._report(mr, refresh=False)
+        rows = mr.data["rows"]
+        d = self._dialog(f"{self.selected}：施策の値を変える（施策の記録）")
+        cols = ("mid", "version", "kind", "sku", "region", "values")
+        tv = ttk.Treeview(d, columns=cols, show="headings", height=min(12, max(4, len(rows))), selectmode="browse")
+        for c, t, w in zip(cols, ("施策", "版", "種類", "製品", "販路", "値"), (100, 40, 170, 90, 120, 320)):
+            tv.heading(c, text=t)
+            tv.column(c, width=w, anchor="w")
+        for r in rows:
+            tv.insert("", "end", iid=r["measure_id"], values=[r["measure_id"], r["version"],
+                      self.MEASURE_KIND_LABEL.get(r["kind"], r["kind"]), r["sku_id"], r["region"], self._measure_summary(r)])
+        tv.grid(row=0, column=0, columnspan=4, padx=6, pady=6, sticky="we")
+        area = ttk.Frame(d)
+        area.grid(row=1, column=0, columnspan=4, sticky="we", padx=6)
+        h = {"tree": tv, "entries": {}, "fixed": {}, "row": None}
+
+        def build(_e=None):
+            sel = tv.selection()
+            if not sel or sel[0] == h["row"]:
+                return
+            for w in area.winfo_children():
+                w.destroy()
+            tv.see(sel[0])
+            r = next(x for x in rows if x["measure_id"] == sel[0])
+            h.update(row=r["measure_id"], entries={}, fixed={})
+            info = (("種類", self.MEASURE_KIND_LABEL.get(r["kind"], r["kind"])), ("製品", r["sku_id"]), ("販路", r["region"]))
+            for i, (lab, val) in enumerate(info):
+                ttk.Label(area, text=lab).grid(row=i, column=0, sticky="w", pady=1)
+                en = ttk.Entry(area, width=24)
+                en.insert(0, val)
+                en.state(["disabled"])
+                en.grid(row=i, column=1, sticky="w", padx=6)
+                h["fixed"][lab] = en
+            for j, f in enumerate(r["fields"]):
+                i = len(info) + j
+                ttk.Label(area, text=f["label"] + (f"（{f['unit']}）" if f["unit"] else "")).grid(row=i, column=0, sticky="w", pady=1)
+                en = ttk.Entry(area, width=14)
+                en.insert(0, f["value"])
+                en.grid(row=i, column=1, sticky="w", padx=6)
+                if f["mode"] == "edit":
+                    en.bind("<KeyRelease>", lambda _e: h["invalidate"]())
+                else:
+                    en.state(["disabled"])
+                    ttk.Label(area, text=("連動：" + f["note"]) if f["mode"] == "linked" else self.MEASURE_MODE_TEXT.get(
+                        f["mode"], ""), foreground="#777").grid(row=i, column=2, sticky="w")
+                h["entries"][f["col"]] = (en, f)
+            h["invalidate"]()
+
+        def get_changes():
+            if not h["row"]:
+                return A.Result(False, "施策の行を選ぶ")
+            vals = {c: en.get() for c, (en, f) in h["entries"].items() if f["mode"] == "edit"}
+            return A.value_changes(self.ws, self.selected, h["row"], vals)
+        self._measure_dialog_tail(d, 2, get_changes, h)
+        tv.bind("<<TreeviewSelect>>", build)
+        h["build"] = build
+        self._mvalues_dialog = h
 
     def _dlg_launch(self):
         if self._need_selected():

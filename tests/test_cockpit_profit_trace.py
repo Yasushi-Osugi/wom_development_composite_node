@@ -164,7 +164,7 @@ def test_trace_link_kinds():
     assert f["kind"] == "found" and "基準 2 → 相手 0（-2）" in f["message"] and "M1" in f["message"]
     s = V.trace_link(av, "S:SG_EC:2027-W20:00003", "S", "SG_EC", "2027-W20")      # no demand difference (made up)
     assert s["kind"] == "same" and s["message"] == V.TRACE_SAME
-    assert "需要が両案で同じです" in s["message"] and "追えません" in s["message"]
+    assert "需要は、両案で同じです" in s["message"] and "この追跡では説明できません" in s["message"]   # 段 D3 の文
     n = V.trace_link(av, "", "", "", "")
     assert n["kind"] == "no_lot" and n["message"] == V.TRACE_NO_LOT and "需要へ結べません" in n["message"]
     t = V.trace_link({"available": False, "reason": "片方だけ"}, "S:SG_Store:2027-W14:00001", "S", "SG_Store", "2027-W14")

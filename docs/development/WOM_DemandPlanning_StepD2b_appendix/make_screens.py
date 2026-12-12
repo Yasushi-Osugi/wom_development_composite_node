@@ -83,7 +83,8 @@ def compare_tables(scr, base, alt, weeks):
         check(pair, f"{w} P0 の差・Lot_ID の数・行数", f"{r['計上週']} {r['P0 の差（円）']} {r['Lot_ID の数']} {r['行数']}",
               f"{w} {x['p0_diff'].sum():+,.0f} {x['lot_id'].replace('', '(Lot_ID なし)').nunique()} {len(x)}")
     tot = dict(zip(t["trace_text"]["part"], t["trace_text"]["text"]))["total"]
-    check(pair, "P0 の差の合計", tot.split("（")[0], f"P0 の差の合計 {md['p0_diff'].sum():+,.0f} 円")
+    # 段 D3: the label of the total is V.TRACE_TOTAL_LABEL ("全計画期間の P0 差"; before D3 "P0 の差の合計")
+    check(pair, V.TRACE_TOTAL_LABEL, tot.split("（")[0], f"{V.TRACE_TOTAL_LABEL} {md['p0_diff'].sum():+,.0f} 円")
     for w in weeks:
         scr.select_trace_week(w)
         lots = scr.displayed_tables()["trace_lots"]

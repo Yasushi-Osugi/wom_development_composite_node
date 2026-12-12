@@ -1197,9 +1197,13 @@ TRACE_WEEK_NOTE = "計上週と要求週は違います（例：W09 の倉庫費
 TRACE_SCOPE = "対象外：在庫・生産・工場の週の差、固定費・確保費・保有費（Lot_ID を持たない）"
 TRACE_OLD = "この比較には、利益の差の Lot_ID の表がありません（もう一度比較すると作られます）"
 TRACE_NO_LOT = "Lot_ID がなく、需要へ結べません"
-TRACE_SAME = ("この Lot_ID の鍵 × 要求週は、需要が両案で同じです（供給の配分・能力の取り合いなど、需要以外の理由。"
-              "記録が足りず、ここでは追えません）")
+TRACE_SAME = ("この製品・販路・要求週の需要は、両案で同じです。他市場の需要変化や供給配分を経由した影響は、"
+              "この追跡では説明できません")
+TRACE_TOTAL_LABEL = "全計画期間の P0 差"     # 段 D3: the total covers the whole plan period (not only the report period)
 TRACE_NO_DIFF = "P0 に入る明細に、両案の差はありません"
+EVALUATION_NOTES = ("販促費・値引きは、この評価に入っていません",
+                    "『失った需要』は計算後の分類で、計画上は後で販売され、利益に残る場合があります。"
+                    "採用の判断に使う前に、扱いを確認してください")
 TRACE_TOL = 0.5                       # yen, as tool 2's TOL
 
 
@@ -1327,6 +1331,7 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
     for n in (cmp.get("assumption") or {}).get("notices", []):         # 段 D2: the notices of the measure log comparison
         out.append(f"施策の記録の比較の注意：販促後の落ち込みの一部（またはすべて）が計画の期間外です（期間内の純増が大きく見えます）：{n}"
                    f"（案 A ＝ 基準 {base}、案 B ＝ 相手 {alt}）")
+    out.extend(EVALUATION_NOTES)                                         # 段 D3: what the evaluation does not hold
     out.append(f"{EDGE_WEEKS_TEXT}：{', '.join(fv['boundary_weeks'])}。ここで工場が計画値より少なく作るのは計画の端の効果")
     sv = cmp["supply"]
     t = sv["totals"]
