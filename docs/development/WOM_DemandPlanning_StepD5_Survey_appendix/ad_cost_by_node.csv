@@ -1,0 +1,10 @@
+node,family,cost_item,C04_JPY,C04_plus_P01_JPY,diff_JPY
+DC_SG,freight,logistics_cost,19872,19872,0
+DC_SG,marketing_cost,distributor_mdf,245088,245088,0
+DC_SG,tariff,tariff_cost,0,0,0
+SG_EC,freight,delivery_packing_cost,33120,0,-33120
+SG_EC,marketing_cost,digital_ad,259992,0,-259992
+SG_EC,sga_cost,hq_sga_allocation,173328,0,-173328
+SG_EC,sga_cost,payment_platform_fee,86664,0,-86664
+SG_Store,sga_cost,hq_sga_allocation,728640,1092960,364320
+SG_Store,sga_cost,store_operating,2550240,3825360,1275120

@@ -1,0 +1,18 @@
+写し: C:\Users\ohsug\WOM_V0R2M1_new_cockpit\wom-v1r6m0_BS-SEAF\output\demand_stepD5_survey\ws
+C06 = C04 + P01: total_lots 3787
+  run C06: 済み 
+問い1: rules.fx_rate_for_weeks(SGD→JPY, W30〜W33) = 115; 200 SGD/週 → 23000 JPY/週
+問い1: 費用だけのキャンペーン → キャンペーン CMP_CREAM_SGEC_2028: promo_demand_delta と promo_external_cost の行が 1 つずつ要ります（今 0・1）。需要だけ・費用だけのキャンペーンは作れません
+問い1: convert の検査（C02・施策の記録の案）→ 止まらない。需要を書く True、費用の行 ['promo_campaign_add']
+問い1: convert の検査（C06）→ 止まる： 案 C06 の需要が、施策の対象の外で元のモデルと違います（147 行、例 ('COS_Serum', 'SG_Store', '2027-W30')：案 6、元 4）。基準がずれています。直し方：案を元のモデルから作り直す（別の案を変換した写しを使わない）
+問い1: convert（C07＝C02 の写し）→ 書いた。状態 未実行
+問い1: その案を実行 → 止まった：[{"stage": "demand", "seconds": null, "stopped": "止まった"}]
+条件 a（行なし）: 案 済み、設定直後の比較 未実行；P0 差 592,992；D2b 592,992；cost_alt ''；控除後の差 ''；画面の順位 保留
+条件 b（空欄（未設定））: 案 済み、設定直後の比較 費用の前提が変わった；P0 差 592,992；D2b 592,992；cost_alt ''；控除後の差 ''；画面の順位 保留
+条件 c（明示の 0 円）: 案 済み、設定直後の比較 費用の前提が変わった；P0 差 592,992；D2b 592,992；cost_alt '0.0'；控除後の差 '592992.0'；画面の順位 週額が設定済み：合計の行の控除後の差を見る
+条件 d（正の金額）: 案 済み、設定直後の比較 費用の前提が変わった；P0 差 592,992；D2b 592,992；cost_alt '92000.0'；控除後の差 '500992.0'；画面の順位 週額が設定済み：合計の行の控除後の差を見る
+問い3: {'op': '複製 copy_case', 'case': 'C08', 'fixed_cost_in_case_json': 'inputs/fixed_cost.csv', 'fixed_cost_same_as_parent': True, 'measure_version': '', 'cost_tag': '[{"campaign": "P01", "measure": "P01", "version": "v1"}]'}
+問い3: {'op': '版の更新 set_measure_values（P01 倍率 1.5→1.25）', 'case': 'C08', 'fixed_cost_in_case_json': 'inputs/fixed_cost.csv', 'fixed_cost_same_as_parent': True, 'measure_version': 'v2', 'cost_tag': '[{"campaign": "P01", "measure": "P01", "version": "v1"}]'}
+問い3: {'op': '除外 remove_measure_rows（P01）', 'case': 'C06', 'fixed_cost_in_case_json': 'inputs/fixed_cost.csv', 'fixed_cost_same_as_parent': True, 'measure_version': 'P01 in log: False', 'cost_tag': '[{"campaign": "P01", "measure": "P01", "version": "v1"}]'}
+  run C06: 済み 
+問い3: 除外の後に実行・並べる：P0 差 0、D2b 0、cost_alt 92000.0、控除後の差 -92000.0、需要の差の行 0

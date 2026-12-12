@@ -1,0 +1,5 @@
+op,case,fixed_cost_in_case_json,fixed_cost_same_as_parent,measure_version,cost_tag
+複製 copy_case,C08,inputs/fixed_cost.csv,True,,"[{""campaign"": ""P01"", ""measure"": ""P01"", ""version"": ""v1""}]"
+版の更新 set_measure_values（P01 倍率 1.5→1.25）,C08,inputs/fixed_cost.csv,True,v2,"[{""campaign"": ""P01"", ""measure"": ""P01"", ""version"": ""v1""}]"
+除外 remove_measure_rows（P01）,C06,inputs/fixed_cost.csv,True,P01 in log: False,"[{""campaign"": ""P01"", ""measure"": ""P01"", ""version"": ""v1""}]"
+除外の後に実行・並べる,C06,,,P0 差 0,cost_alt 92000.0; delta_P_after -92000.0; D2b 0
