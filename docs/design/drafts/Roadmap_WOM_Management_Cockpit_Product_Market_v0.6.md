@@ -5,6 +5,17 @@
 参照：`wom-v1r6m0_BS-SEAF` `c2d924f8b25c72bb031be5a0c9fe67713777974c`  
 [ロードマップ v0.3](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.3.md)を更新する案。[Claude君の依頼書](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/requests/RequestLetter_Roadmap_Milestone5_Review_to_GPT_v0.1.md)に基づく。採否は[到達点5の判断票](./WOM_Cockpit_Milestone5_Decision_v0.1.md)へ記録する。
 
+> **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D3 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
+>
+> | 段 | 実装済み | 主な報告 |
+> |---|---|---|
+> | A | 需要の行き先の台帳（失った需要・繰越・充足などの分類） | `docs/development/WOM_DemandPlanning_StageA_*` |
+> | B | 施策の記録（`plan_measure_log.csv`）→ 週次需要。開店・立ち上がり・定常量 | `WOM_DemandPlanning_StepB_*` |
+> | C・C2 | 販路間の移動（`channel_shift`）と 2 案の比較。販促（`promo_uplift`）と反動減（`promo_rebound`） | `WOM_DemandPlanning_StepC_*`・`StepC2_*` |
+> | D1〜D3 | コックピットの案が施策の記録を持つ。「需要の仮定」の表示。利益 P0 の差 → Lot_ID → 需要の差 → 施策の行。画面で開店週・施策の値を変え、書かない確認・保存・再実行・再比較・根拠の確認までを一往復（大杉さんの Windows 環境で確認済み） | `WOM_DemandPlanning_StepD1_Report.md`〜`StepD3_Report.md` |
+>
+> **残る課題**：(1) 販促の追加・除外（D4。設計 `requests/WOM_DemandPlanning_StepD4_AddRemovePromo_v0.1.md`）、(2) 販促 1 件に追加費用 1 費目を結ぶ（既存の `wom/strategy` の費用変換との接続の調査が先。`docs/design/drafts/WOM_DemandPlanning_CostLink_and_ValidationPrep_v0.1.md`）、(3) 既存の型を使った最初の案の作成画面、(4) 価格施策・別の需要生成方式、(5) 係数の実績検証（段 V の案。元の業務定義の段 E ＝ BS-SEAF としての実証・知識整理とは別の作業）。この段階で確認済みなのは、仮定の値（`assumption`）を変えたときの需要・利益の差とその理由の追跡で、**係数の妥当性は未検証**。追加した販促に固有の費用と、値引きは、評価に入っていない。
+>
 > **v0.6 で足したこと（2026-11-27、Claude君）**：打ち手の変換を Product（投入週）に広げた区切りを記録した。v0.5 までの記録はそのまま残す。
 >
 > **C. Product の打ち手（投入週）を、投入の表を正本にして変換・比較する仕組みを通した（投入週の 1・2 本目）**。変換の道具に Product の型（投入週・一時の立ち上げ費・販路の維持費）を足し、投入の表のある案はこの型に限って通す。道具が書くのは `launch_week` と費用の前提だけで、需要は既存の生成で作り直し、対象の外の需要が凍結した元のモデルと一致しなければ止まる（Start Here R26、`docs/development/WOM_Launch_Convert_Slice1_Report.md`・`_Slice2_LimitedRaise_Report.md`、業務定義 `WOM_4P_ProductLaunchWeek_Business_Definition_v0.1.md`）。

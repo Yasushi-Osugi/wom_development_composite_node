@@ -176,6 +176,7 @@ OutBound（売る側）:                         dad（DC・倉庫） → leaf_o
 | World Map | Natural Earth ＋ 実出荷 | `WOM_WorldMap_ActualFlows_Report.md` |
 | 生産配分と優先供給（三層） | 配分の利益評価・採用、需要CSVへのハンドオフ、Backward配置、Forward供給、計画案記録。用語の意味は[供給配分の意味体系](semantics/supply_allocation.md) | [三層設計MD](design/WOM_Production_Allocation_ThreeLayer_BSSEAF_Design_v0.2.md)、[配分仕様](design/ask_global_allocation_spec.md)、[計画案CLI](../tools/run_planning_loop.py)、[数量配分モード（金額なし）](../tools/run_quantity_allocation.py) |
 | 上位の能力の層 | ボトルネック、世代の切り替え | `WOM_SmartxBottleneck_Report.md`、`WOM_GenerationLine_UpperLayer_Report.md` |
+| 需要計画（4P の施策 → 週次の需要） | 施策の記録（`plan_measure_log.csv`）から週次需要を作る（開店・立ち上がり・定常量・販路間の移動・販促・反動減）。コックピットの案が記録を持ち、画面で値を変え、再実行・比較し、利益 P0 の差から施策の行まで戻れる（段 A〜D3）。**値は仮定。追加の販促費・値引きは評価外。次：販促の追加・除外（D4）、費用の接続** | `requests/WOM_DemandPlanning_4P_Definition_v0.1.md`、`docs/development/WOM_DemandPlanning_StepB_Report.md`〜`StepD3_Report.md`、[ロードマップ v0.6 の追記](design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.6.md) |
 | 授業の教材 | Lesson 000「お米が足りない」：台本と、rice から比較モデル（収穫・精米 +30%）を作る道具 `tools/lesson000_variants.py` | `docs/lessons/lesson000/`、`WOM_Lesson000_Public_Report.md` |
 
 ---
