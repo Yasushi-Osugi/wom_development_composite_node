@@ -12,6 +12,7 @@
 | 順 | 文書 | 何が分かるか |
 |---|---|---|
 | 1 | この文書 | 全体の地図、今有効な規則、新しいモデルの作り方 |
+| — | `docs/design/drafts/WOM_Founding_Principles.md`（設立理念・基本原則。v0.1 草案）、`docs/design/drafts/WOM_TOBE_Vision_v0.1.md`（将来構想） | **何を守り、何を問い直すか**（7 つの原則、人と AI の分担、引継ぎの最初の一歩）と、WOM の将来像（4 つの開発方向）。個別の規則ではなく、判断のよりどころ。開発に参加する人・AI は、この文書と並べて読む |
 | 2 | `docs/design/WOM_Forward_LotID_Decision_Record_2026-09-29.md` | **計画の正典**：Lot_ID の基本ルール、状態の呼び方、例外と決定 D1〜D7a |
 | 3 | `docs/design/wom_canonical_concepts.md`、`demand_anchored_lot.md` | WOM の考え方（設計の憲法）、Demand Anchored Lot |
 | 4 | `AGENTS.md` | 保護対象のコアと 3 層のテスト（コードを変えるとき必須） |
