@@ -736,8 +736,12 @@ class CompareScreen(ttk.Frame):
         if d["run_message"]:
             L.append(f"道具の言葉：{V.message_gist(d['run_message'])}")
             L.append(f"ログ：{d['log_dir']}")
+        method_lines = None
         if d.get("demand_method"):                                            # 段 U1
-            L += ["", "■ 需要の作り方（方式）"] + V.demand_method_lines(d["demand_method"])
+            L += ["", "■ 需要の作り方（方式）"]
+            ml = V.demand_method_lines(d["demand_method"])
+            method_lines = (len(L) + 1, len(L) + len(ml))                     # Text lines (1-based) of the record
+            L += ml
         L += ["", "■ 投入の表（需要の仮説）"]
         if d.get("demand_source") == C.SRC_MEASURE_LOG:
             L.append(f"  {d['demand_source_note']}")
@@ -763,6 +767,11 @@ class CompareScreen(ttk.Frame):
                      + ("（助走を含む）" if f["count_outside_report"] else "") + f"、週額 {f['weekly_amount']}")
         L += ["", f"※ {d['note']}"]
         t.insert("1.0", "\n".join(L))
+        if method_lines:
+            # Japanese sentences have no space to break at but the indent: word wrapping would break the line
+            # right after the indent (a blank-looking line). The business record wraps by character.
+            t.tag_configure("wrap_char", wrap="char")
+            t.tag_add("wrap_char", f"{method_lines[0]}.0", f"{method_lines[1]}.end")
         t.configure(state="disabled")
 
     # ── ③ ─────────────────────────────────────────────────────────────

@@ -339,6 +339,10 @@ def test_method_text_dialog(ws):
         scr.select(a)
         root.update()
         assert scr._method_button.winfo_ismapped()
+        # the business record wraps by character (no blank-looking line after the indent)
+        rng = [str(x) for x in scr.inputs.tag_ranges("wrap_char")]
+        assert len(rng) == 2 and scr.inputs.get(rng[0], f"{rng[0]} lineend").startswith("  方式：M01")
+        assert "対象事業の説明：" in scr.inputs.get(*rng) and "値の性質" in scr.inputs.get(*rng)
         scr._dlg_method_text()
         h = scr._method_dialog
         h["entries"]["business"].delete(0, "end")
