@@ -7,7 +7,7 @@ handoff:
   target_commit: "307953e（D5 調査の commit。push 済み）以降の HEAD。着手時の SHA を記録"
   acceptance:
     ref: "この依頼書 §3（設計書 §4 の 1〜14）"
-  status: "試行可能（設計書 §6 の判断は決定済み）"
+  status: "完了（2026-12-15。受入 1〜13 は Code君、14 は大杉さんの Windows 確認で合格。報告 docs/development/WOM_DemandPlanning_StepD5_Report.md）"
   stop_reasons: []
   next: implement
 ---

@@ -3,7 +3,7 @@ title: 需要計画の段 D5：販促 1 件に追加費用 1 費目を結び、�
 version: v0.1
 date: 2026-12-13
 author: Claude君（設計）
-status: 設計案（v0.1b：GPT君の実装前レビュー R1〜R3 を反映）。判断事項（§6）は 2026-12-13 に決定（大杉さん。GPT君の条件を反映）。コードはまだ作らない。着手の基準：D5 調査の commit 307953e 以降
+status: 実装済み（2026-12-15。受入 1〜13 は Code君が確認、14 は大杉さんの Windows 環境で合格。報告 `docs/development/WOM_DemandPlanning_StepD5_Report.md`）。設計は v0.1b（GPT君の実装前レビュー R1〜R3 を反映）。判断事項（§6）は 2026-12-13 に決定（大杉さん。GPT君の条件を反映）。着手の基準：D5 調査の commit 307953e 以降
 parent: requests/WOM_DemandPlanning_StepD4_AddRemovePromo_v0.1.md（§7）、docs/design/WOM_DemandPlanning_UpperGoal_v0.1.md
 related:
   - docs/development/WOM_DemandPlanning_StepD5_Survey_Report.md（調査。この設計の根拠。付録に実測）

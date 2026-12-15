@@ -5,7 +5,7 @@
 参照：`wom-v1r6m0_BS-SEAF` `c2d924f8b25c72bb031be5a0c9fe67713777974c`  
 [ロードマップ v0.3](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.3.md)を更新する案。[Claude君の依頼書](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/requests/RequestLetter_Roadmap_Milestone5_Review_to_GPT_v0.1.md)に基づく。採否は[到達点5の判断票](./WOM_Cockpit_Milestone5_Decision_v0.1.md)へ記録する。
 
-> **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D4 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
+> **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D5 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
 >
 > | 段 | 実装済み | 主な報告 |
 > |---|---|---|
@@ -13,8 +13,9 @@
 > | B | 施策の記録（`plan_measure_log.csv`）→ 週次需要。開店・立ち上がり・定常量 | `WOM_DemandPlanning_StepB_*` |
 > | C・C2 | 販路間の移動（`channel_shift`）と 2 案の比較。販促（`promo_uplift`）と反動減（`promo_rebound`） | `WOM_DemandPlanning_StepC_*`・`StepC2_*` |
 > | D1〜D4 | コックピットの案が施策の記録を持つ。「需要の仮定」の表示。利益 P0 の差 → Lot_ID → 需要の差 → 施策の行。画面で開店週・施策の値を変え（D3）、販促と反動減を加える・外す（D4）。書かない確認・保存・再実行・再比較・根拠の確認までを一往復（D3・D4 とも大杉さんの Windows 環境で確認済み） | `WOM_DemandPlanning_StepD1_Report.md`〜`StepD4_Report.md` |
+> | D5 | 販促 1 件に追加費用 1 費目を結ぶ（評価しない／0 円／週額と通貨）。費用は費用の前提に置き、比較で控除後の利益差（報告期間の P0 差 − 費用の差）を出す。書かない確認は需要の差と費用の行まで（利益は保存・実行・比較後）。案をまたぐ対応は費目コードで組にし、確かめられなければ「対応未確定」。大杉さんの Windows 環境で確認済み（2026-12-15） | `WOM_DemandPlanning_StepD5_Report.md` |
 >
-> **残る課題と上位の目標**：**最終目標は「事業の特徴から需要生成方式を選び、最初の案を画面で作る」**（共通の上位方針 `docs/design/WOM_DemandPlanning_UpperGoal_v0.1.md`）。D4 までは、その後ろ半分（編集・実行・比較・追跡）。残るのは、(1) 方式の選定と最初の案の作成（定常週販型 → 来店・試用・購入型）、(2) 販促 1 件に追加費用 1 費目を結ぶ（D5。既存の `wom/strategy` の費用変換との接続の調査が先。`requests/RequestLetter_DemandPlanning_StepD5_CostSurvey_to_CodeKun.md`、`docs/design/drafts/WOM_DemandPlanning_CostLink_and_ValidationPrep_v0.1.md`）、(3) 価格施策・別の需要生成方式、(4) 係数の実績検証（段 V の案。元の業務定義の段 E ＝ BS-SEAF としての実証・知識整理とは別の作業）。この段階で確認済みなのは、仮定の値（`assumption`）を変えたときの需要・利益の差とその理由の追跡で、**係数の妥当性は未検証**。追加した販促に固有の費用と、値引きは、評価に入っていない。
+> **残る課題と上位の目標**：**最終目標は「事業の特徴から需要生成方式を選び、最初の案を画面で作る」**（共通の上位方針 `docs/design/WOM_DemandPlanning_UpperGoal_v0.1.md`）。D4 までは、その後ろ半分（編集・実行・比較・追跡）。残るのは、(1) 方式の選定と最初の案の作成（定常週販型 → 来店・試用・購入型）、(2) 〔D5 は 2026-12-15 に完了〕販促 1 件に追加費用 1 費目を結ぶ（D5。既存の `wom/strategy` の費用変換との接続の調査が先。`requests/RequestLetter_DemandPlanning_StepD5_CostSurvey_to_CodeKun.md`、`docs/design/drafts/WOM_DemandPlanning_CostLink_and_ValidationPrep_v0.1.md`）、(3) 価格施策・別の需要生成方式、(4) 係数の実績検証（段 V の案。元の業務定義の段 E ＝ BS-SEAF としての実証・知識整理とは別の作業）。この段階で確認済みなのは、仮定の値（`assumption`）を変えたときの需要・利益の差とその理由の追跡で、**係数の妥当性は未検証**。追加した販促に固有の費用と、値引きは、評価に入っていない。
 >
 > **v0.6 で足したこと（2026-11-27、Claude君）**：打ち手の変換を Product（投入週）に広げた区切りを記録した。v0.5 までの記録はそのまま残す。
 >
