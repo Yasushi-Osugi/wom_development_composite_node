@@ -1,0 +1,6 @@
+C01（元（需要 CSV だけ）、親 None）：変わった []・増えた []・無くなった []・変更履歴 []
+C02（A 記録、親 C01）：変わった []・増えた ['demand_measure_trace.json', 'plan_measure_log.csv']・無くなった []・変更履歴 ['measure_log']
+C03（B 直営店 W27、親 C02）：変わった ['demand_forecast.csv']・増えた ['demand_measure_trace.json', 'plan_measure_log.csv']・無くなった []・変更履歴 ['measure_values']
+C04（S 移動、親 C02）：変わった ['demand_forecast.csv']・増えた ['demand_measure_trace.json', 'plan_measure_log.csv']・無くなった []・変更履歴 ['measure_log']
+C05（S 移動＋直営店の販促、親 C04）：変わった ['demand_forecast.csv']・増えた ['demand_measure_trace.json', 'plan_measure_log.csv']・無くなった []・変更履歴 ['measure_log']
+C06（X 販促＋費用、親 C04）：変わった ['demand_forecast.csv']・増えた ['demand_measure_trace.json', 'plan_measure_log.csv']・無くなった []・変更履歴 ['measure_add', 'fixed_cost', 'fixed_cost', 'fixed_cost', 'fixed_cost']
