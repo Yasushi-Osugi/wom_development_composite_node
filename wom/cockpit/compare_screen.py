@@ -87,7 +87,8 @@ class CompareScreen(ttk.Frame):
         ttk.Button(b, text="基準にする ◎", command=lambda: self._set_role("base")).pack(side="left", padx=2, pady=2)
         ttk.Button(b, text="比べる相手にする ○", command=lambda: self._set_role("alt")).pack(side="left", padx=2)
         ttk.Separator(b, orient="vertical").pack(side="left", fill="y", padx=8)
-        for text, cmd in (("複製…", self._dlg_copy), ("実行", self.do_run), ("並べる", self.do_compare)):
+        for text, cmd in (("複製…", self._dlg_copy), ("需要の最初の案を作る…", self._dlg_m01),   # 段 U1
+                          ("実行", self.do_run), ("並べる", self.do_compare)):
             w = ttk.Button(b, text=text, command=cmd)
             w.pack(side="left", padx=2)
             self._write_buttons.append(w)
@@ -117,6 +118,10 @@ class CompareScreen(ttk.Frame):
             w.grid_remove()
             self._write_buttons.append(w)
             self._measure_buttons.append(w)
+        self._method_button = ttk.Button(bb, text="需要の作り方の説明…", command=self._dlg_method_text)   # 段 U1
+        self._method_button.grid(row=5, column=0, columnspan=3, sticky="we", padx=1, pady=1)
+        self._method_button.grid_remove()
+        self._write_buttons.append(self._method_button)
         for c in range(3):
             bb.columnconfigure(c, weight=1)
         self.inputs = tk.Text(f2, width=46, wrap="word", font=("Yu Gothic UI", 9))
@@ -721,12 +726,18 @@ class CompareScreen(ttk.Frame):
         d = V.case_inputs(self.ws, self.selected)
         self._inputs = d
         self._sync_measure_buttons(d.get("demand_source"))
+        if d.get("demand_method"):
+            self._method_button.grid()
+        else:
+            self._method_button.grid_remove()
         L = [f"{d['id']}　{d['name']}（親 {d['parent'] or '—'}）", f"状態：{d['state_display']}"]
         if d["state"] != C.ST_DONE and d["reason"]:
             L.append(f"理由：{d['reason']}")
         if d["run_message"]:
             L.append(f"道具の言葉：{V.message_gist(d['run_message'])}")
             L.append(f"ログ：{d['log_dir']}")
+        if d.get("demand_method"):                                            # 段 U1
+            L += ["", "■ 需要の作り方（方式）"] + V.demand_method_lines(d["demand_method"])
         L += ["", "■ 投入の表（需要の仮説）"]
         if d.get("demand_source") == C.SRC_MEASURE_LOG:
             L.append(f"  {d['demand_source_note']}")
@@ -1439,6 +1450,160 @@ class CompareScreen(ttk.Frame):
         tv.bind("<<TreeviewSelect>>", build)
         h["build"] = build
         self._mvalues_dialog = h
+
+    M01_AGAIN = "入力が変わりました。保存の前に、もう一度「需要を確かめる（書かない）」を押してください"
+
+    # ── 段 U1：需要の最初の案を作る（M01 定常週販型） ─────────────────────────────────
+    def do_preview_m01(self, parent: str, name: str, rows: List[dict], method: dict) -> A.Result:
+        """段 U1: the new case made in a temporary workspace (nothing of the workspace is written)."""
+        return A.preview_m01(self.ws, parent, name, rows, method)
+
+    def do_save_m01(self, parent: str, name: str, rows: List[dict], method: dict, token: Optional[str]) -> A.Result:
+        r = A.save_m01(self.ws, parent, name, rows, method, token)
+        if r.ok:
+            self.selected = r.data["id"]
+        return self._report(r)
+
+    def _dlg_m01(self):
+        """段 U1 「需要の最初の案を作る…」: choose the parent (default the selected case) and the new name; see the
+        parent's conditions before making it; enter every product x market's open week, steady weekly sales and ramp
+        (M01) with the value's nature and the source kind; the business record; confirm without writing; save."""
+        ids = [r["id"] for r in self.table["rows"]] if self.ws else []
+        if not ids:
+            return self._report(A.Result(False, "作業を開いてから使う"), refresh=False)
+        d = self._dialog("需要の最初の案を作る（M01 定常週販型）")
+        top = ttk.Frame(d)
+        top.grid(row=0, column=0, sticky="we", padx=6, pady=(6, 2))
+        ttk.Label(top, text="複製元の案").pack(side="left")
+        pc = ttk.Combobox(top, state="readonly", width=10, values=ids)
+        pc.set(self.selected if self.selected in ids else ids[0])
+        pc.pack(side="left", padx=4)
+        ttk.Label(top, text="新しい案の名前").pack(side="left", padx=(12, 0))
+        ne = ttk.Entry(top, width=30)
+        ne.pack(side="left", padx=4)
+        cf = ttk.LabelFrame(d, text="複製元の条件（作る前に確かめる。需要だけを作り直し、ほかは引き継ぐ）")
+        cf.grid(row=1, column=0, sticky="we", padx=6, pady=2)
+        cond = tk.Text(cf, height=11, width=120, wrap="word", font=("Yu Gothic UI", 9))
+        cond.pack(fill="both", expand=True)
+        msg = ttk.Label(d, text="", foreground="#b22", wraplength=900, justify="left")
+        msg.grid(row=2, column=0, sticky="w", padx=6)
+        tf = ttk.LabelFrame(d, text="製品 × 販路（需要計画の対象の全組に入れる。表示は製品・販路の順）")
+        tf.grid(row=3, column=0, sticky="we", padx=6, pady=2)
+        ttk.Label(d, text=A.M01_STEADY_NOTE, foreground="#555", wraplength=900, justify="left").grid(
+            row=4, column=0, sticky="w", padx=6)
+        mf = ttk.LabelFrame(d, text=f"事業の記録（方式：{C.M01_LABEL}・{C.M01_METHOD['version']}。固定）")
+        mf.grid(row=5, column=0, sticky="we", padx=6, pady=2)
+        h = {"dialog": d, "parent": pc, "name": ne, "conditions": cond, "message": msg, "cells": {}, "method": {}}
+        for i, k in enumerate(C.METHOD_TEXT_COLS):
+            ttk.Label(mf, text=C.METHOD_TEXT_LABELS[k]).grid(row=i, column=0, sticky="w", padx=4, pady=1)
+            en = ttk.Entry(mf, width=110)
+            en.grid(row=i, column=1, sticky="w", padx=4)
+            en.bind("<KeyRelease>", lambda _e: h["invalidate"]())
+            h["method"][k] = en
+        evid = A.m01_evidence_choices()
+
+        def fill(_e=None):
+            par = pc.get()
+            f = A.m01_form(self.ws, par)
+            cond.configure(state="normal")
+            cond.delete("1.0", "end")
+            cond.insert("1.0", "\n".join(f.data.get("conditions", [])))
+            cond.configure(state="disabled")
+            msg.configure(text="" if f.ok else f"この案は複製元にできません：{f.message}")
+            for w in tf.winfo_children():
+                w.destroy()
+            h["cells"] = {}
+            for j, (col, lab, unit) in enumerate([("key", "製品 × 販路", "")] + A.M01_FIELDS):
+                ttk.Label(tf, text=lab + (f"\n（{unit}）" if unit else ""), justify="center").grid(row=0, column=j, padx=2)
+            for i, k in enumerate(f.data.get("targets", []), start=1):
+                ttk.Label(tf, text=f"{k[0]}:{k[1]}").grid(row=i, column=0, sticky="w", padx=2)
+                cells = {}
+                for j, (col, _lab, _unit) in enumerate(A.M01_FIELDS, start=1):
+                    if col in ("steady_nature", "ramp_nature", "evidence_class"):
+                        w = ttk.Combobox(tf, state="readonly", width=11,
+                                         values=list(C.VALUE_NATURES) if col != "evidence_class" else evid)
+                        w.bind("<<ComboboxSelected>>", lambda _e: h["invalidate"]())
+                    else:
+                        w = ttk.Entry(tf, width=26 if col == "note" else 9)
+                        w.bind("<KeyRelease>", lambda _e: h["invalidate"]())
+                    w.grid(row=i, column=j, padx=2, pady=1)
+                    cells[col] = w
+                h["cells"][k] = cells
+            h["form"] = f
+            h["invalidate"]()
+
+        def rows():
+            return [{"sku_id": k[0], "region": k[1], **{c: w.get() for c, w in cells.items()}}
+                    for k, cells in h["cells"].items()]
+
+        def method():
+            return {k: w.get() for k, w in h["method"].items()}
+        pv = tk.StringVar(value="")
+        ttk.Label(d, textvariable=pv, wraplength=900, foreground="#1f4e79", justify="left").grid(
+            row=6, column=0, sticky="w", padx=6, pady=4)
+        state = {"token": None}
+        b = ttk.Frame(d)
+        b.grid(row=7, column=0, sticky="e", padx=6, pady=6)
+
+        def invalidate(*_a):
+            if state["token"]:
+                pv.set(self.M01_AGAIN)
+            state["token"] = None
+            save_b.state(["disabled"])
+
+        def preview():
+            r = self.do_preview_m01(pc.get(), ne.get(), rows(), method())
+            state["token"] = r.data.get("token") if r.ok else None
+            save_b.state(["!disabled"] if r.ok else ["disabled"])
+            pv.set(r.message)
+            return r
+
+        def save():
+            r = self.do_save_m01(pc.get(), ne.get(), rows(), method(), state["token"])
+            if r.ok:
+                d.destroy()
+            else:
+                pv.set(r.message)
+                state["token"] = None
+                save_b.state(["disabled"])
+            return r
+        ttk.Button(b, text="需要を確かめる（書かない）", command=preview).pack(side="left", padx=4)
+        save_b = ttk.Button(b, text="保存する（案を作る）", command=save)
+        save_b.pack(side="left", padx=4)
+        ttk.Button(b, text="取消", command=d.destroy).pack(side="left", padx=4)
+        h.update({"invalidate": invalidate, "fill": fill, "preview_fn": preview, "save_fn": save, "rows": rows,
+                  "method_values": method, "preview": pv, "state": state, "save_button": save_b})
+        pc.bind("<<ComboboxSelected>>", fill)
+        ne.bind("<KeyRelease>", invalidate)
+        fill()
+        self._m01_dialog = h
+
+    def _dlg_method_text(self):
+        """段 U1 「需要の作り方の説明…」: change the business record's texts (not the method id or version). The run's
+        inputs do not change (no run again)."""
+        if self._need_selected():
+            return
+        dm = C.demand_method(self.ws, self.selected)
+        if not dm:
+            return self._report(A.Result(False, f"{self.selected} には需要の作り方の記録がありません"), refresh=False)
+        d = self._dialog(f"{self.selected}：需要の作り方の説明を直す")
+        ttk.Label(d, text=f"方式：{dm.get('label')}（{dm.get('method_id')}・{dm.get('version')}。変えられない）").grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 2))
+        ents = {}
+        for i, k in enumerate(C.METHOD_TEXT_COLS, start=1):
+            ttk.Label(d, text=C.METHOD_TEXT_LABELS[k]).grid(row=i, column=0, sticky="w", padx=6, pady=1)
+            en = ttk.Entry(d, width=100)
+            en.insert(0, dm.get(k, ""))
+            en.grid(row=i, column=1, sticky="w", padx=6)
+            ents[k] = en
+
+        def ok():
+            r = self._report(A.set_demand_method_text(self.ws, self.selected, {k: e.get() for k, e in ents.items()}))
+            if r.ok:
+                d.destroy()
+            return r
+        ttk.Button(d, text="直す（実行し直しは要らない）", command=ok).grid(row=4, column=1, sticky="e", padx=6, pady=6)
+        self._method_dialog = {"dialog": d, "entries": ents, "ok": ok}
 
     # ── 段 D4：販促を加える・この案では実施しない ─────────────────────────────────
     def do_preview_promo(self, op: dict) -> A.Result:

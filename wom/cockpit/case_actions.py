@@ -1093,6 +1093,168 @@ def can_compare(ws: str, base: Optional[str], alt: Optional[str]) -> Result:
     return Result(True, "")
 
 
+# ── 需要の最初の案（需要計画 段 U1：M01 定常週販型） ────────────────────────────────────────
+# 組立・検査・保存は cases（build_m01_case・create_m01_case）。値の検査は道具 B。ここは、画面の表の行を入力に直すこと、
+# 書かない確認の文と、保存を許す印（入力・複製元・引き継ぐ入力・期間が確認のときと同じ）だけ。
+M01_FIELDS = [("launch_week", "開店週", "週"), ("steady", "定常の週販", "lot／週"),
+              ("ramp_weeks", "立ち上がり週数", "週・任意"), ("ramp_ratio", "立ち上がり係数", "割合・任意"),
+              ("steady_nature", "値の性質（定常）", "観測／推計／仮定"),
+              ("ramp_nature", "値の性質（立ち上がり）", "観測／推計／仮定"),
+              ("evidence_class", "出典の種類", "既存の 5 区分"), ("note", "根拠の一言", "任意")]
+M01_STALE = ("確認の後に、入力・複製元・引き継ぐ入力（能力・方針・費用など）・期間のどれかが変わりました。もう一度"
+             "「需要を確かめる（書かない）」を押してください")
+M01_STEADY_NOTE = ("定常の週販：追加施策の前の、通常時の週販（卸出荷・店舗補充・初期陳列を含めない）。欠品で抑えられた"
+                   "実績は、補正の前後を根拠の一言に分けて書く。需要を 0 にする組は 0 と入れる（空欄は未入力）")
+M01_DEMAND_ONLY_NOTE = ("複製元は施策の記録を持ちません（需要 CSV だけ）。この 2 案を並べると、需要と計画は比べられますが、"
+                        "施策の比較は対象外になり、その理由が出ます（複製元は施策の記録の案に変えません）")
+
+
+def m01_evidence_choices() -> List[str]:
+    import sys
+    if C.REPO not in sys.path:
+        sys.path.insert(0, C.REPO)
+    from tools.gen_demand_from_measure_log import EVIDENCE
+    return list(EVIDENCE)
+
+
+def m01_form(ws: str, parent: str) -> Result:
+    """What the dialog shows for a parent: the targets (display order: product, market; save order: the demand's
+    order), the parent's conditions, and the parent check (ok False with the reason when it cannot be a parent)."""
+    from wom.cockpit import compare_view_model as V
+    try:
+        order = C.demand_key_order(ws, parent)
+        cond = V.source_conditions(ws, parent)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    data = {"targets": sorted(order), "save_order": order, "conditions": cond["lines"]}
+    try:
+        info = C.m01_parent_check(ws, parent)
+    except C.CaseError as e:
+        return Result(False, str(e), data)
+    data.update(info)
+    return Result(True, "", data)
+
+
+def m01_entries(rows: List[dict]) -> Result:
+    """The table's rows (each with sku_id, region and the M01 fields) as {(sku, region): fields}. Stops on a product x
+    market given twice."""
+    out, dup = {}, []
+    for r in rows or []:
+        k = ((r.get("sku_id") or "").strip(), (r.get("region") or "").strip())
+        if k in out:
+            dup.append(f"{k[0]}:{k[1]}")
+        out[k] = {c: ("" if r.get(c) is None else str(r.get(c)).strip()) for c in C.M01_ENTRY_COLS}
+    if dup:
+        return _fail(f"同じ製品 × 販路が 2 回あります {sorted(set(dup))}", "需要の最初の案", "1 組 1 行にする")
+    return Result(True, "", {"entries": out})
+
+
+def _m01_token(ws: str, parent: str, name: str, entries: dict, method: dict) -> str:
+    """The confirmation is valid for these inputs, this parent and the parent's files as they were (model/, inputs/,
+    the inputs of case.json) and the workspace's periods."""
+    import hashlib
+    import json
+    pdir = C.case_dir(ws, parent)
+    files = {}
+    for sub in ("model", "inputs"):
+        for root, _ds, fs in os.walk(os.path.join(pdir, sub)):
+            for f in fs:
+                p = os.path.join(root, f)
+                files[os.path.relpath(p, pdir).replace("\\", "/")] = _file_sha(p)
+    w = C.open_workspace(ws)
+    body = json.dumps({"parent": parent, "name": (name or "").strip(),
+                       "entries": {f"{k[0]}:{k[1]}": v for k, v in sorted(entries.items())},
+                       "method": {k: str((method or {}).get(k) or "").strip() for k in C.METHOD_TEXT_COLS},
+                       "files": files, "parent_inputs": C.read_case(ws, parent).get("inputs"),
+                       "periods": [w.get("demand_period"), w.get("report_period")]},
+                      ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _m01_text(ws: str, parent: str, b: dict) -> str:
+    import csv
+    import io
+    rd = lambda raw: {(r["sku_id"], r["region"], r["week"]): int(r["quantity"])
+                      for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))}
+    after, before = rd(b["demand_bytes"]), rd(b["parent_demand_bytes"])
+    dd = _demand_diff(before, after)
+    nrow = b["demand_bytes"].decode("utf-8-sig").count("\n") - 1
+    tot = {}
+    for (s, g, _w), q in after.items():
+        tot[(s, g)] = tot.get((s, g), 0) + q
+    kinds = [r["measure_kind"] for r in b["rows"]]
+    L = [f"新しい案の需要：全体 {dd['total_after']:,} lot（{nrow:,} 行・{len(tot)} 組）",
+         "製品 × 販路の合計：" + "、".join(f"{s}:{g} {q:,}" for (s, g), q in sorted(tot.items()))]
+    if b["demand_bytes"] == b["parent_demand_bytes"]:
+        L.append(f"複製元 {parent} との需要の差：なし（需要 CSV がバイト単位で同じ）")
+    else:
+        L.append(f"複製元 {parent} との需要の差：{dd['total_diff']:+,} lot（{dd['total_before']:,} → {dd['total_after']:,}）"
+                 + ("。" + "、".join(f"{k['sku_id']}:{k['region']} {k['diff']:+,}（{k['weeks']} 週）" for k in dd["keys"])
+                    if dd["keys"] else "。総量・週別とも同じ（行の並びだけが違う）"))
+    L.append(f"保存する施策の記録：{len(kinds)} 行（開店 {kinds.count('channel_launch')}・立ち上がり "
+             f"{kinds.count('launch_ramp')}）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順")
+    if b.get("dropped"):
+        L.append(f"複製元の施策の記録のうち、新しい案に引き継がない行：{'、'.join(b['dropped'])}")
+    if b.get("parent_source") == C.SRC_DEMAND_ONLY:
+        L.append(M01_DEMAND_ONLY_NOTE)
+    L.append("引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）")
+    from wom.cockpit import compare_view_model as V
+    L.append(V.M01_LATER)
+    return "\n".join(L)
+
+
+def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict) -> Result:
+    """段 U1: the new M01 case made in a temporary workspace (nothing of the workspace is written): the demand total,
+    the totals per product x market, the difference from the parent, and the token that allows saving."""
+    g = _guard(ws, parent)
+    if g:
+        return g
+    e = m01_entries(rows)
+    if not e.ok:
+        return e
+    try:
+        b = C.preview_m01_case(ws, parent, name, e.data["entries"], method)
+        tok = _m01_token(ws, parent, name, e.data["entries"], method)
+    except C.CaseError as ex:
+        return Result(False, f"{ex}（確かめただけ。保存していない）")
+    return Result(True, _m01_text(ws, parent, b), {"token": tok, "preview": {k: v for k, v in b.items()
+                                                                            if not k.endswith("_bytes")}})
+
+
+def save_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, token: Optional[str]) -> Result:
+    """Save the new case (cases.create_m01_case: the same build as the preview). Needs the token of a preview of the
+    same inputs on the same parent files."""
+    g = _guard(ws, parent)
+    if g:
+        return g
+    e = m01_entries(rows)
+    if not e.ok:
+        return e
+    try:
+        if not token or token != _m01_token(ws, parent, name, e.data["entries"], method):
+            return Result(False, M01_STALE)
+    except C.CaseError as ex:
+        return Result(False, str(ex))
+    r = _call(C.create_m01_case, ws, parent, name, e.data["entries"], method, ok_message="")
+    if r.ok:
+        b = r.data["result"]
+        r.data["id"] = b["id"]
+        r.message = (f"{parent} を元に {b['id']}（{name.strip()}）を作った（{C.M01_LABEL}。需要 {b['total_lots']:,} lot）。"
+                     "未実行。実行してから並べる")
+    return r
+
+
+def set_demand_method_text(ws: str, cid: str, texts: dict) -> Result:
+    g = _guard(ws, cid)
+    if g:
+        return g
+    r = _call(C.set_demand_method_text, ws, cid, texts, ok_message="")
+    if r.ok:
+        r.message = (f"{cid}：需要の作り方の説明を直した（{'、'.join(C.METHOD_TEXT_LABELS[k] for k in r.data['result']['changes'])}）。"
+                     "実行し直しは要らない")
+    return r
+
+
 # ── 裏の実行（1 本ずつ） ─────────────────────────────────────────────────
 class Worker:
     """One job at a time in a background thread. Events go to a queue; the screen reads them with poll().

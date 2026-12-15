@@ -355,7 +355,102 @@ def case_inputs(ws: str, cid: str) -> dict:
             x = out["fixed_cost"][-1]
             if x["linked_measure"]:                                      # 段 D5
                 x["label"] = f"{linked_cost_label(x['linked_measure'])}（{x['cost_item']}）"
+    out["demand_method"] = case["inputs"].get(C.DEMAND_METHOD)          # 段 U1（無い案は None）
     return out
+
+
+# ── 需要の最初の案（需要計画 段 U1）：複製元の条件 ─────────────────────────────────────
+# 価格・期首在庫は中身を出さず、元のモデルから「変わった／元のまま／未確認」だけを出す（作業が記録した元のモデルの
+# sha256 との比較。記録が無い・ファイルが無いときは「未確認」と出し、「元のまま」と断定しない）。
+SOURCE_GROUPS = (("価格", ("sku_master.csv", "ppc_market_price.csv", "vc_price_rule.csv")),
+                 ("期首在庫", ("inventory_master.csv",)))
+FROM_SOURCE = {"same": "元のモデルのまま", "changed": "変わった", "unknown": "未確認"}
+M01_LATER = "計画・利益：保存・実行・比較の後に算定（この確認では計算しない）"
+
+
+def model_vs_source(ws: str, cid: str) -> dict:
+    """The case's model/ against the source model's files recorded by the workspace (source_model_sha256):
+    {"changed": [...], "added": [...], "removed": [...], "recorded": bool}."""
+    src = C.open_workspace(ws).get("source_model_sha256")
+    mdir = os.path.join(C.case_dir(ws, cid), "model")
+    now = {f: C._sha256_file(os.path.join(mdir, f)) for f in sorted(os.listdir(mdir))
+           if os.path.isfile(os.path.join(mdir, f))}
+    if not src:
+        return {"changed": [], "added": [], "removed": [], "recorded": False, "now": now}
+    return {"changed": sorted(f for f in now if f in src and now[f] != src[f]),
+            "added": sorted(f for f in now if f not in src), "removed": sorted(f for f in src if f not in now),
+            "recorded": True, "now": now}
+
+
+def lineage(ws: str, cid: str) -> List[dict]:
+    """The case and its parents (oldest last): id, name and the kinds of its own changes (the history is not copied
+    by copy_case, so each case's changes are its own)."""
+    out, seen, c = [], set(), cid
+    while c and c not in seen:
+        seen.add(c)
+        try:
+            case = C.read_case(ws, c)
+        except C.CaseError:
+            out.append({"id": c, "name": "（無い）", "changes": []})
+            break
+        out.append({"id": c, "name": case.get("name", ""), "changes": [x.get("what", "") for x in case.get("changes") or []]})
+        c = case.get("parent")
+    return out
+
+
+def source_conditions(ws: str, cid: str) -> dict:
+    """What a new case made from `cid` inherits (段 U1 (b)), shown before it is made: the demand source, the planned
+    output, the supply policy, the cost premises, whether the price / opening inventory files are the source model's,
+    the files changed from the source model, and the lineage. Also "lines" (the text for the screen)."""
+    d = case_inputs(ws, cid)
+    mv = model_vs_source(ws, cid)
+    groups = []
+    for label, files in SOURCE_GROUPS:
+        st = []
+        for f in files:
+            if not mv["recorded"] or f not in mv["now"] or f in mv["added"]:
+                st.append("unknown")
+            else:
+                st.append("changed" if f in mv["changed"] else "same")
+        g = "changed" if "changed" in st else ("unknown" if "unknown" in st else "same")
+        groups.append({"label": label, "files": list(files), "state": g, "text": FROM_SOURCE[g],
+                       "unknown_files": [f for f, s in zip(files, st) if s == "unknown"]})
+    lin = lineage(ws, cid)
+    L = [f"複製元：{cid}　{d['name']}（状態 {d['state_display']}）",
+         f"需要の元：{d['demand_source_note']}",
+         "計画の生産量：" + ("；".join(f"{r['sku_id']} @ {r['node']} {r['text']}" for r in d["capacity"]) or "なし"),
+         "供給の方針：" + (d["policy"]["short"] if d["policy"] else "なし"),
+         "費用の前提：" + ("、".join(f"{f['label']}（週額 {f['weekly_amount']}）" for f in d["fixed_cost"]) or "なし")]
+    for g in groups:
+        L.append(f"{g['label']}：{g['text']}" + (f"（比べられないファイル {g['unknown_files']}）" if g["unknown_files"] else ""))
+    if not mv["recorded"]:
+        L.append("元のモデルから変わったファイル：未確認（作業に元のモデルの記録がありません）")
+    else:
+        L.append("元のモデルから変わったファイル：" + ("、".join(mv["changed"]) or "なし")
+                 + (f"。増えたファイル：{'、'.join(mv['added'])}" if mv["added"] else "")
+                 + (f"。無くなったファイル：{'、'.join(mv['removed'])}" if mv["removed"] else ""))
+    L.append("系統：" + " ← ".join(f"{x['id']} {x['name']}" + (f"（{'・'.join(x['changes'])}）" if x["changes"] else "")
+                                  for x in lin))
+    L.append("新しい案は、需要だけを M01 の入力から作り直し、ほかの入力（能力・方針・費用・価格・在庫・配分）は複製元のまま"
+             "引き継ぐ")
+    return {"case": d, "groups": groups, "model_vs_source": {k: v for k, v in mv.items() if k != "now"},
+            "lineage": lin, "lines": L}
+
+
+def demand_method_lines(dm: Optional[dict]) -> List[str]:
+    """The business record of the case's demand (段 U1) for ②."""
+    if not dm:
+        return []
+    L = [f"  方式：{dm.get('label') or dm.get('method_id')}（{dm.get('method_id')}・{dm.get('version')}。固定）"]
+    for k in C.METHOD_TEXT_COLS:
+        L.append(f"  {C.METHOD_TEXT_LABELS[k]}：{dm.get(k, '')}")
+    b = dm.get("basis") or []
+    if b:
+        L.append("  値の性質（定常／立ち上がり）・出典の種類：")
+        L += [f"    {x['sku_id']}:{x['region']}　{x['steady_nature']}／{x['ramp_nature'] or '—'}・{x['evidence_class']}"
+              for x in b]
+    L.append("  ※ 説明だけを直しても、実行し直しは要らない（実行の入力に入らない）")
+    return L
 
 
 # ── ③ 比較 ─────────────────────────────────────────────────────────────

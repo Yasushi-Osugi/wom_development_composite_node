@@ -1592,3 +1592,307 @@ def format_list(rows: List[dict]) -> str:
         cells.append(r["state"] + (f"（{r['reason']}）" if r["reason"] and r["state"] != ST_DONE else ""))
         lines.append("\t".join(str(c) for c in cells))
     return "\n".join(lines)
+
+
+# ── 需要の最初の案（需要計画 段 U1：M01 定常週販型） ─────────────────────────────────────────
+# 画面の入力（製品 × 販路ごとの開店週・定常の週販・立ち上がり）から施策の記録の行を組み立て、copy_case →
+# set_measure_log で案を作る。需要の計算は道具 B だけ（ここに別の計算の規則を作らない。値の検査も道具 B）。
+# 案は、一時の作業（作業の外）で組み立ててから、作業の中の仮の名前（C 番号でない＝case_ids が数えない）に写し、
+# 最後に一度の rename で C 番号にする。途中で止まっても、完成した案も、次の採番を妨げる残りも作らない。
+# 書かない確認（preview_m01_case）と保存（create_m01_case）は、同じ組立（build_m01_case）を通る。
+DEMAND_METHOD = "demand_method"                # case.json の inputs の下（複製で写る。実行の hash に入らない）
+M01_METHOD = {"method_id": "M01", "version": "v1"}
+M01_LABEL = "M01 定常週販型"
+METHOD_TEXT_COLS = ("business", "reason", "assumptions")   # 後から直せるのはこの 3 つだけ（方式 ID・版は固定）
+METHOD_TEXT_LABELS = {"business": "対象事業の説明", "reason": "選んだ理由", "assumptions": "根拠と仮定"}
+VALUE_NATURES = ("観測", "推計", "仮定")       # 値の性質（施策の記録の evidence_class＝出典の種類とは別の軸）
+M01_ENTRY_COLS = ("launch_week", "steady", "ramp_weeks", "ramp_ratio", "steady_nature", "ramp_nature",
+                  "evidence_class", "note")
+STRATEGY_CHANGE_LOG = "strategy_change_log.csv"   # wom.strategy.convert の変更記録（inputs/）
+STRATEGY_TAG = "strategy_convert"                 # その費用の行の note の印
+LOG_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "region", "start_week", "end_week",
+            "param_1", "param_2", "evidence_class", "basis_note"]
+M01_LOG_FILE_NOTE = "画面の M01 の入力から組み立てた記録（一時ファイル。案の model/plan_measure_log.csv に置いた）"
+_STAGE_PREFIX = "_new_"                        # 作業の中の仮の名前（C 番号でない）
+
+
+def demand_key_order(ws_dir: str, cid: str) -> List[tuple]:
+    """The products x markets of the case's demand CSV (the targets of the demand plan), in the order the new
+    measure log is saved: the order in which each one first appears from the first week whose demand is not 0
+    (tool B writes the weeks from there key by key in channel_launch row order, so the same order gives the same
+    file); keys that never appear there follow in the order of their first row. Same input -> same order."""
+    p = os.path.join(case_dir(ws_dir, cid), "model", DEMAND)
+    _f, rows, _t, _b = _read_rows(p)
+    if not rows:
+        raise CaseError(f"{p}: 行がありません（需要計画の対象の製品 × 販路が決まりません）")
+    nz = []
+    for i, r in enumerate(rows, start=2):
+        try:
+            q = Decimal((r.get("quantity") or "").strip())
+        except InvalidOperation:
+            raise CaseError(f"{p} の {i} 行目：quantity={r.get('quantity')!r} は数値ではありません")
+        if q != 0:
+            nz.append(r["week"].strip())
+    fw = min(nz) if nz else None
+    order: List[tuple] = []
+    for r in rows:
+        k = (r["sku_id"].strip(), r["region"].strip())
+        if (fw is None or r["week"].strip() >= fw) and k not in order:
+            order.append(k)
+    for r in rows:
+        k = (r["sku_id"].strip(), r["region"].strip())
+        if k not in order:
+            order.append(k)
+    return order
+
+
+def m01_measure_id(role: str, key: tuple) -> str:
+    """LAUNCH:<sku>:<region> / RAMP:<sku>:<region> -- unique and stable per product x market x role (not a version)."""
+    return f"{role}:{key[0]}:{key[1]}"
+
+
+def _basis_note(nature: str, note: str) -> str:
+    return f"値の性質：{nature}" + (f"。{note}" if note else "")
+
+
+def m01_log_rows(order: List[tuple], entries: Dict[tuple, dict]) -> List[dict]:
+    """The measure log rows of the M01 inputs, in `order`: per product x market a channel_launch (open week, steady
+    lots / week) and -- when the ramp weeks or ratio is given -- a launch_ramp from the open week. The values go in as
+    typed (tool B checks them). The value's nature goes into basis_note; the source kind is evidence_class."""
+    out = []
+    for k in order:
+        e = {c: str(entries[k].get(c) or "").strip() for c in M01_ENTRY_COLS}
+        out.append({"measure_id": m01_measure_id("LAUNCH", k), "version": "v1", "p_type": "place",
+                    "measure_kind": "channel_launch", "sku_id": k[0], "region": k[1], "start_week": e["launch_week"],
+                    "end_week": "", "param_1": e["steady"], "param_2": "", "evidence_class": e["evidence_class"],
+                    "basis_note": _basis_note(e["steady_nature"], e["note"])})
+        if e["ramp_weeks"] or e["ramp_ratio"]:
+            out.append({"measure_id": m01_measure_id("RAMP", k), "version": "v1", "p_type": "promotion",
+                        "measure_kind": "launch_ramp", "sku_id": k[0], "region": k[1], "start_week": e["launch_week"],
+                        "end_week": "", "param_1": e["ramp_weeks"], "param_2": e["ramp_ratio"],
+                        "evidence_class": e["evidence_class"], "basis_note": _basis_note(e["ramp_nature"], e["note"])})
+    return out
+
+
+def strategy_marks(ws_dir: str, cid: str) -> List[str]:
+    """Where the case shows the conversion (wom.strategy.convert: demand rewritten outside the entry plan and the
+    measure log): its change log in inputs/, cost rows with its tag, its change records."""
+    cdir = case_dir(ws_dir, cid)
+    out = []
+    if os.path.exists(os.path.join(cdir, "inputs", STRATEGY_CHANGE_LOG)):
+        out.append(f"inputs/{STRATEGY_CHANGE_LOG}")
+    tagged = [r["cost_item"] for r in read_fixed_cost(ws_dir, cid) if (r.get("note") or "").startswith(STRATEGY_TAG)]
+    if tagged:
+        out.append(f"費用の前提の行 {tagged}（印 {STRATEGY_TAG}）")
+    if any(c.get("what") == STRATEGY_TAG for c in read_case(ws_dir, cid).get("changes") or []):
+        out.append(f"変更履歴 {STRATEGY_TAG}")
+    return out
+
+
+def m01_parent_check(ws_dir: str, parent: str) -> dict:
+    """Stops (CaseError) when a M01 case cannot be made from `parent`: running; a demand source that stops (both an
+    entry plan and a measure log); the conversion's marks (its demand change would be lost with its cost rows left);
+    cost rows tied to a promotion (D5: the new log has no promotion, the rows would be left without one).
+    Returns {"demand_source", "dropped": the parent's measure rows that the new case does not carry}."""
+    _guard_not_running(ws_dir, parent)
+    src = demand_source(ws_dir, parent)
+    marks = strategy_marks(ws_dir, parent)
+    if marks:
+        raise CaseError(f"案 {parent} は、施策シートの変換（{STRATEGY_TAG}）で需要と費用を書き換えています（{'、'.join(marks)}）。"
+                        "M01 の新しい記録で需要を作り直すと、変換の需要だけが消え、変換の費用の行が残ります（この段では未対応）。"
+                        "直し方：変換していない案（元の基準の案など）を複製元に選ぶ")
+    promo = promo_cost_rows(ws_dir, parent)
+    if promo:
+        raise CaseError(f"案 {parent} の費用の前提に、販促に結ばれた費用の行があります（{[r['cost_item'] for r in promo]}）。"
+                        "M01 の新しい記録には販促が無いので、この行は結ぶ販促の無い費用になります（費用は黙って消しません）。"
+                        "直し方：販促を持たない案を複製元に選ぶ。またはその案を複製し、「この案では販促を実施しない…」で販促と"
+                        "費用の行を外してから、その案を複製元にする")
+    dropped = []
+    if src == SRC_MEASURE_LOG:
+        _f, rows, _p = read_measure_log(ws_dir, parent)
+        dropped = [f"{(r.get('measure_id') or '').strip()}（{(r.get('measure_kind') or '').strip()}）" for r in rows
+                   if (r.get("measure_kind") or "").strip() not in ("channel_launch", "launch_ramp")]
+    return {"demand_source": src, "dropped": dropped}
+
+
+def m01_check_inputs(order: List[tuple], entries: Dict[tuple, dict], method: dict) -> None:
+    """The checks of U1 that are not tool B's: every target has its base quantity (the steady lots / week; 0 is a value,
+    blank is not entered), no product x market outside the targets, the value's nature of each value given, the three
+    texts of the business record. The values themselves (integers, weeks, ramp pairs, source kinds) are tool B's."""
+    extra = [f"{k[0]}:{k[1]}" for k in entries if k not in order]
+    if extra:
+        raise CaseError(f"需要計画の対象に無い製品 × 販路 {extra}。対象は複製元の需要の組 "
+                        f"{[f'{a}:{b}' for a, b in order]}。直し方：対象の組だけに入れる")
+    missing = [f"{k[0]}:{k[1]}" for k in order if str((entries.get(k) or {}).get("steady") or "").strip() == ""]
+    if missing:
+        raise CaseError(f"定常の週販が未入力の組があります {missing}（未入力は 0 とも対象外ともみなしません。複製元の需要からも"
+                        "補いません）。直し方：各組に値を入れる（需要を 0 にする組は 0 と入れる）")
+    bad = []
+    for k in order:
+        e = {c: str(entries[k].get(c) or "").strip() for c in M01_ENTRY_COLS}
+        if e["steady_nature"] not in VALUE_NATURES:
+            bad.append(f"{k[0]}:{k[1]} の定常の週販の値の性質 {e['steady_nature']!r}")
+        if (e["ramp_weeks"] or e["ramp_ratio"]) and e["ramp_nature"] not in VALUE_NATURES:
+            bad.append(f"{k[0]}:{k[1]} の立ち上がりの値の性質 {e['ramp_nature']!r}")
+    if bad:
+        raise CaseError(f"値の性質が選ばれていません：{'、'.join(bad)}。直し方：{list(VALUE_NATURES)} のどれかを選ぶ"
+                        "（立ち上がりの係数は、定常の週販と別に選ぶ。通常の週販を観測しても、係数まで観測とはしない）")
+    empty = [METHOD_TEXT_LABELS[c] for c in METHOD_TEXT_COLS if not str((method or {}).get(c) or "").strip()]
+    if empty:
+        raise CaseError(f"事業の記録が空です：{empty}。直し方：書く（教育用の仮定なら、そう書く）")
+
+
+def _write_log_file(path: str, rows: List[dict]) -> None:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=LOG_COLS, lineterminator="\n")
+        wr.writeheader()
+        for r in rows:
+            wr.writerow({c: r.get(c, "") for c in LOG_COLS})
+
+
+def build_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+    """Make the M01 case in ws_dir: copy_case -> the measure log from the inputs -> set_measure_log (tool B) -> the
+    business record (inputs.demand_method) and its change record. Used on a temporary copy of the workspace (by
+    preview_m01_case and create_m01_case). Returns {"id", "total_lots", "rows", "order", "parent"}."""
+    if not (name or "").strip():
+        raise CaseError("新しい案の名前が空です。直し方：名前を入れる")
+    info = m01_parent_check(ws_dir, parent)
+    order = demand_key_order(ws_dir, parent)
+    m01_check_inputs(order, entries, method)
+    rows = m01_log_rows(order, entries)
+    cid = copy_case(ws_dir, parent, name.strip())
+    import tempfile
+    fd, lp = tempfile.mkstemp(prefix="wom_m01_log_", suffix=".csv")
+    os.close(fd)
+    try:
+        _write_log_file(lp, rows)
+        res = set_measure_log(ws_dir, cid, lp)
+    finally:
+        os.remove(lp)
+    cdir = case_dir(ws_dir, cid)
+    _f, log_rows, _p = read_measure_log(ws_dir, cid)
+    check_promo_cost_rows(os.path.join(cdir, "model"), read_fixed_cost(ws_dir, cid), log_rows)
+    case = read_case(ws_dir, cid)
+    for c in case.get("changes") or []:
+        if c.get("what") == "measure_log":
+            c["file"] = M01_LOG_FILE_NOTE
+    texts = {c: str(method[c]).strip() for c in METHOD_TEXT_COLS}
+    basis = [{"sku_id": k[0], "region": k[1], "steady_nature": str(entries[k].get("steady_nature") or "").strip(),
+              "ramp_nature": str(entries[k].get("ramp_nature") or "").strip(),
+              "evidence_class": str(entries[k].get("evidence_class") or "").strip(),
+              "note": str(entries[k].get("note") or "").strip()} for k in order]
+    case["inputs"][DEMAND_METHOD] = {**M01_METHOD, "label": M01_LABEL, **texts, "basis": basis}
+    case["changes"].append({"at": _now(), "what": DEMAND_METHOD, **M01_METHOD, "from_case": parent, **texts,
+                            "measure_log_sha256": _sha256_file(os.path.join(cdir, "model", MEASURE_LOG)),
+                            "total_lots": res["total_lots"]})
+    write_case(ws_dir, cid, case)
+    return {"id": cid, "total_lots": res["total_lots"], "rows": rows, "order": order, "parent": parent,
+            "dropped": info["dropped"], "parent_source": info["demand_source"]}
+
+
+def _temp_workspace(ws_dir: str, parent: str) -> str:
+    """A temporary workspace (outside ws_dir) holding workspace.json and the parent case (case.json, model/, inputs/)."""
+    import tempfile
+    src = case_dir(ws_dir, parent)
+    tmp = tempfile.mkdtemp(prefix="wom_m01_")
+    shutil.copy2(os.path.join(ws_dir, WORKSPACE_FILE), os.path.join(tmp, WORKSPACE_FILE))
+    os.makedirs(os.path.join(tmp, parent))
+    shutil.copy2(os.path.join(src, CASE_FILE), os.path.join(tmp, parent, CASE_FILE))
+    shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, parent, "model"))
+    shutil.copytree(os.path.join(src, "inputs"), os.path.join(tmp, parent, "inputs"))
+    return tmp
+
+
+def _in_temp(tmp: str, ws_dir: str, fn, *a):
+    try:
+        return fn(tmp, *a)
+    except CaseError as e:
+        raise CaseError(str(e).replace(tmp, os.path.abspath(ws_dir)).replace(tmp.replace("\\", "/"), ws_dir))
+
+
+def preview_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+    """The M01 case made in a temporary workspace (nothing of ws_dir is written): build_m01_case's result plus the
+    new demand CSV's bytes and the parent's."""
+    tmp = _temp_workspace(ws_dir, parent)
+    try:
+        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method)
+        b["demand_bytes"] = open(os.path.join(tmp, b["id"], "model", DEMAND), "rb").read()
+        b["parent_demand_bytes"] = open(os.path.join(case_dir(ws_dir, parent), "model", DEMAND), "rb").read()
+        b["id"] = None
+        return b
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def create_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+    """Save the M01 case: build it in a temporary workspace, copy it into ws_dir under a stage name (not a case id),
+    set its id and the absolute paths of the trace's two informational fields, then rename it to the next case id in
+    one step. On any stop nothing is left as a case (a stage folder that could not be removed is not counted by
+    case_ids and does not take a number)."""
+    import uuid
+    ws_dir = os.path.abspath(ws_dir)
+    tmp = _temp_workspace(ws_dir, parent)
+    try:
+        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method)
+        _guard_not_running(ws_dir, parent)
+        ids = case_ids(ws_dir)
+        new = f"C{max(int(_ID_RE.match(i).group(1)) for i in ids) + 1:02d}"
+        final = os.path.join(ws_dir, new)
+        if os.path.exists(final):
+            raise CaseError(f"{final} が、案でないフォルダとしてあります（次の案の番号 {new} に使えません）。"
+                            "直し方：中を確かめて片付ける")
+        stage = os.path.join(ws_dir, f"{_STAGE_PREFIX}{new}_{uuid.uuid4().hex[:8]}")
+        try:
+            shutil.copytree(os.path.join(tmp, b["id"]), stage)
+            cp = os.path.join(stage, CASE_FILE)
+            case = _read_json(cp)
+            case["id"] = new
+            _write_json(cp, case)
+            tp = os.path.join(stage, "model", MEASURE_TRACE)
+            with open(tp, encoding="utf-8") as f:
+                t = json.load(f)
+            t["measure_log_path"] = os.path.join(final, "model", MEASURE_LOG)
+            t["out"] = os.path.join(final, "model", DEMAND)
+            with open(tp, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(t, f, ensure_ascii=False, indent=1)
+                f.write("\n")
+            os.rename(stage, final)
+        except Exception:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        b["id"] = new
+        return b
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def demand_method(ws_dir: str, cid: str) -> Optional[dict]:
+    return (read_case(ws_dir, cid).get("inputs") or {}).get(DEMAND_METHOD)
+
+
+def set_demand_method_text(ws_dir: str, cid: str, texts: Dict[str, str]) -> dict:
+    """Change the texts of the business record (business, reason, assumptions). The method id and version do not
+    change here. Not part of the run's inputs: the state and the comparisons do not ask to run again. Recorded in the
+    change history (what = demand_method_text) with the texts before and after."""
+    _guard_not_running(ws_dir, cid)
+    case = read_case(ws_dir, cid)
+    dm = (case.get("inputs") or {}).get(DEMAND_METHOD)
+    if not dm:
+        raise CaseError(f"案 {cid} には需要の作り方の記録（{DEMAND_METHOD}）がありません")
+    diff = {}
+    for k, v in (texts or {}).items():
+        if k not in METHOD_TEXT_COLS:
+            raise CaseError(f"{k!r} は変えられません（変えられるのは {[METHOD_TEXT_LABELS[c] for c in METHOD_TEXT_COLS]}。"
+                            "方式 ID・版は固定）")
+        v = str(v or "").strip()
+        if not v:
+            raise CaseError(f"{METHOD_TEXT_LABELS[k]}が空です。直し方：書く")
+        if v != dm.get(k, ""):
+            diff[k] = [dm.get(k, ""), v]
+    if not diff:
+        raise CaseError("説明は今と同じです（変える文がありません）")
+    for k, (_a, b) in diff.items():
+        dm[k] = b
+    case.setdefault("changes", []).append({"at": _now(), "what": "demand_method_text", "changes": diff})
+    write_case(ws_dir, cid, case)
+    return {"changes": diff}
