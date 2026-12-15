@@ -1,0 +1,88 @@
+{
+ "workspace": "output\\demand_stepU1\\ws",
+ "base": "C01",
+ "new": "C02",
+ "same_bytes": true,
+ "sha256_base": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "sha256_new": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "rows": 1384,
+ "lots": 4056,
+ "keys": 8,
+ "preview": "新しい案の需要：全体 4,056 lot（1,384 行・8 組）\n製品 × 販路の合計：COS_Cream:SG_Distributor 754、COS_Cream:SG_EC 299、COS_Cream:SG_Store 416、COS_Cream:TH_Distributor 299、COS_Serum:SG_Distributor 897、COS_Serum:SG_EC 455、COS_Serum:SG_Store 546、COS_Serum:TH_Distributor 390\n複製元 C01 との需要の差：なし（需要 CSV がバイト単位で同じ）\n保存する施策の記録：16 行（開店 8・立ち上がり 8）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順\n複製元は施策の記録を持ちません（需要 CSV だけ）。この 2 案を並べると、需要と計画は比べられますが、施策の比較は対象外になり、その理由が出ます（複製元は施策の記録の案に変えません）\n引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）\n計画・利益：保存・実行・比較の後に算定（この確認では計算しない）",
+ "save": "C01 を元に C02（A M01 初期案）を作った（M01 定常週販型。需要 4,056 lot）。未実行。実行してから並べる",
+ "measure_log_rows": 16,
+ "demand_method": {
+  "method_id": "M01",
+  "version": "v1",
+  "label": "M01 定常週販型",
+  "business": "化粧品（美容液・クリーム）を SG・TH の直営店・EC・卸で売る（教育用）",
+  "reason": "通常時の週販が販路ごとにほぼ一定と置ける（M01）",
+  "assumptions": "定常の週販・立ち上がりとも教育用の仮定（サンプル README の A7・A8）",
+  "basis": [
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Store",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_EC",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Distributor",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Store",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_EC",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Distributor",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "TH_Distributor",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "TH_Distributor",
+    "steady_nature": "仮定",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（サンプル README の A7・A8）"
+   }
+  ]
+ }
+}
