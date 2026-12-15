@@ -370,6 +370,14 @@ class CompareScreen(ttk.Frame):
         self.trace_lots.bind("<<TreeviewSelect>>", lambda _e: self._on_trace_lot())
         self.trace_link_msg = ttk.Label(area, text="", foreground="#245", wraplength=740)
         self.trace_link_msg.pack(fill="x", anchor="w")
+        # 段 D5：追加した販促の費用（販促ごとの評価）と控除後の差。Lot_ID には戻れない
+        ttk.Label(area, text=V.PROMO_COST_TITLE, font=("Yu Gothic UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
+        self.promo_cost_tbl = self._table(area, ["案", "施策", "製品:販路", "販促の期間", "費用の評価", "費目コード",
+                                                 "週額（円）", "有償の週（全体）"], height=4)
+        self._widths(self.promo_cost_tbl, {"案": 50, "施策": 50, "製品:販路": 140, "販促の期間": 140, "費用の評価": 190,
+                                           "費目コード": 250, "週額（円）": 80, "有償の週（全体）": 100})
+        self.promo_cost_msg = ttk.Label(area, text="", foreground="#245", wraplength=740, justify="left")
+        self.promo_cost_msg.pack(fill="x", anchor="w")
         self._trace_rows: Dict[str, tuple] = {}
         self._trace_week: Optional[str] = None
         self._trace_lot: Optional[str] = None
@@ -385,13 +393,32 @@ class CompareScreen(ttk.Frame):
         self.trace_lot_msg.configure(text="計上週を選ぶと、その週の Lot_ID が出る")
         self._trace_rows = {}
         self._trace_week = self._trace_lot = None
+        self.promo_cost_tbl.delete(*self.promo_cost_tbl.get_children())
+        self.promo_cost_msg.configure(text="")
+
+    def _draw_promo_cost(self):
+        """段 D5: the promotions of both cases with the state of their additional cost, and the after-cost lines."""
+        pc = (self.cmp or {}).get("promo_cost") or {}
+        for s in pc.get("states", []):
+            self.promo_cost_tbl.insert("", "end", values=[
+                s["case"], s["measure_id"], f"{s['sku_id']}:{s['region']}", f"{s['start_week']}〜{s['end_week']}",
+                s["state_text"], s["cost_item"] or "—", V.fmt_yen(s["weekly_amount"]) if s["weekly_amount"] else "—",
+                s["paid_weeks"] or "—"])
+        lines = list(pc.get("lines", []))
+        if not pc.get("available") and pc.get("reason"):
+            lines.insert(0, pc["reason"])
+        if not pc.get("states") and not lines:
+            lines = ["この 2 案の施策の記録に、販促（promo_uplift）はない"]
+        self.promo_cost_msg.configure(text="\n".join(lines))
 
     def _draw_trace(self):
         self._clear_trace()
         pt = self._trace()
         if not pt.get("available"):
             self.trace_reason.configure(text=(f"エラー：{pt['error']}" if pt.get("error") else pt.get("reason", "")))
+            self._draw_promo_cost()
             return
+        self._draw_promo_cost()                      # 段 D5: also without the Lot_ID table
         w = pt["weeks"]
         self.trace_total.configure(text=f"{V.TRACE_TOTAL_LABEL} {pt['total']:+,.0f} 円（相手 − 基準）、計上週 {len(w)}、"
                                         f"行 {len(pt['rows']):,}（全件は {V.TRACE_FILE}）")
@@ -1458,6 +1485,20 @@ class CompareScreen(ttk.Frame):
                f"根拠の文が空なら「{A.PROMO_NOTE_DEFAULT}」") if nx.ok else nx.message
         ttk.Label(d, text=num, foreground="#555").grid(row=2 + len(A.PROMO_FIELDS), column=0, columnspan=3,
                                                          sticky="w", padx=6, pady=2)
+        # 段 D5：追加費用（任意。既定は評価しない＝D4 と同じ）
+        cf = ttk.LabelFrame(d, text="追加費用（任意）")
+        cf.grid(row=3 + len(A.PROMO_FIELDS), column=0, columnspan=3, sticky="we", padx=6, pady=4)
+        mode = tk.StringVar(value="none")
+        for i, (m, lab) in enumerate(A.PROMO_COST_CHOICES):
+            ttk.Radiobutton(cf, text=lab, value=m, variable=mode).grid(row=0, column=i, sticky="w", padx=4)
+        ttk.Label(cf, text="週額（円以外は円に換算）").grid(row=1, column=0, sticky="w", padx=4, pady=2)
+        amt = ttk.Entry(cf, width=12)
+        amt.grid(row=1, column=1, sticky="w", padx=4)
+        ttk.Label(cf, text="通貨（例 JPY・SGD）").grid(row=1, column=2, sticky="w", padx=4)
+        cur = ttk.Entry(cf, width=8)
+        cur.grid(row=1, column=3, sticky="w", padx=4)
+        ttk.Label(cf, text=A.PROMO_COST_DEFINITION, foreground="#555", wraplength=760, justify="left").grid(
+            row=2, column=0, columnspan=4, sticky="w", padx=4, pady=2)
 
         def sync(*_a):
             on = rb.get()
@@ -1478,14 +1519,30 @@ class CompareScreen(ttk.Frame):
             sku, region = k.split(":", 1)
             vals = {c: ents[c].get() for c in ("start_week", "end_week", "ratio", "rebound_weeks", "rebound_rate", "note")}
             r = A.promo_add_rows(self.ws, self.selected, sku, region, vals, rb.get())
-            return A.Result(True, "", {"changes": {"add": r.data["rows"]}}) if r.ok else r
-        h.update({"combo": cb, "entries": ents, "rebound": rb, "sync": sync})
+            if not r.ok:
+                return r
+            cs = A.promo_cost_spec(mode.get(), amt.get(), cur.get())
+            if not cs.ok:
+                return cs
+            return A.Result(True, "", {"changes": {"add": r.data["rows"], "cost": cs.data["cost"]}})
+
+        def cost_sync(*_a):
+            on = mode.get() == "amount"
+            for w in (amt, cur):
+                w.state(["!disabled"] if on else ["disabled"])
+            h["invalidate"]()
+        h.update({"combo": cb, "entries": ents, "rebound": rb, "sync": sync, "cost_mode": mode, "cost_amount": amt,
+                  "cost_currency": cur})
         h["invalidate"] = lambda: None
-        inv = self._measure_dialog_tail(d, 3 + len(A.PROMO_FIELDS), get_changes, h,
+        inv = self._measure_dialog_tail(d, 4 + len(A.PROMO_FIELDS), get_changes, h,
                                         preview_call=lambda op, _l: self.do_preview_promo(op),
                                         save_call=lambda op, tok: self.do_save_promo(op, tok))
         h["invalidate"] = inv
         sync()
+        cost_sync()
+        mode.trace_add("write", cost_sync)
+        for w in (amt, cur):
+            w.bind("<KeyRelease>", inv)
         cb.bind("<<ComboboxSelected>>", inv)
         rb.trace_add("write", sync)
         for c, en in ents.items():
@@ -1698,23 +1755,43 @@ class CompareScreen(ttk.Frame):
                 w = ttk.Entry(form, width=18 if c != "note" else 40)
             w.grid(row=i // 3, column=(i % 3) * 2 + 1, sticky="w", padx=3)
             ents[c] = w
+        lk_msg = ttk.Label(d, text="", foreground="#9a4b00", wraplength=820, justify="left")
+        lk_msg.grid(row=3, column=0, columnspan=4, sticky="w", padx=6)
+        state = {"linked": ""}
+
+        def linked(r) -> str:                       # 段 D5: the promotion the row is tied to ('' = not tied)
+            return (C.promo_cost_tag(r.get("note", "")) or {}).get("measure", "") if C.is_promo_cost_row(r) else ""
+
+        def shown(r):
+            m = linked(r)
+            return [V.linked_cost_label(m) if (c == "display_name" and m) else r[c] for c in cols]
 
         def refresh():
             tv.delete(*tv.get_children())
             for r in rows:
-                tv.insert("", "end", values=[r[c] for c in cols])
+                tv.insert("", "end", values=shown(r))
+
+        def lock(m: str):
+            state["linked"] = m
+            for c, w in ents.items():
+                w.state(["disabled"] if (m and c != "weekly_amount") else ["!disabled"])
+            lk_msg.configure(text=(f"{V.linked_cost_label(m)}：変えられるのは週額（変更・空欄＝未設定・0 円）と、行を除くこと"
+                                   f"だけ。コード・有償の週は販促と連動（「施策の値…」）、通貨は報告通貨、助走は含まない"
+                                   if m else ""))
 
         def pick(_e=None):
             s = tv.selection()
             if not s:
                 return
             r = rows[tv.index(s[0])]
+            lock("")
             for c in cols:
                 if c == "count_outside_report":
                     ents[c].var.set(r[c] == "1")
                 else:
                     ents[c].delete(0, "end")
                     ents[c].insert(0, r[c])
+            lock(linked(r))
         tv.bind("<<TreeviewSelect>>", pick)
 
         def form_row():
@@ -1722,19 +1799,27 @@ class CompareScreen(ttk.Frame):
                     for c in cols}
 
         def add():
+            if state["linked"]:
+                lk_msg.configure(text="販促に結ばれた費用の行は、ここでは足せない（「販促を加える…」で結ぶ）")
+                return
             rows.append(form_row())
             refresh()
 
         def update():
             s = tv.selection()
             if s:
-                rows[tv.index(s[0])] = form_row()
+                i = tv.index(s[0])
+                if linked(rows[i]):
+                    rows[i] = dict(rows[i], weekly_amount=ents["weekly_amount"].get().strip())
+                else:
+                    rows[i] = form_row()
                 refresh()
 
         def remove():
             s = tv.selection()
             if s:
                 rows.pop(tv.index(s[0]))
+                lock("")
                 refresh()
 
         def save():
@@ -1745,6 +1830,8 @@ class CompareScreen(ttk.Frame):
         for text, cmd in (("行を足す", add), ("選んだ行を直す", update), ("選んだ行を消す", remove), ("保存する", save)):
             ttk.Button(bf, text=text, command=cmd).pack(side="left", padx=4)
         refresh()
+        self._cost_dialog = {"dialog": d, "tree": tv, "entries": ents, "rows": rows, "pick": pick, "add": add,
+                             "update": update, "remove": remove, "save": save, "linked_msg": lk_msg, "state": state}
 
     def _dlg_raise(self):
         if self._need_selected():
@@ -1805,6 +1892,8 @@ class CompareScreen(ttk.Frame):
                 "assume_log": tv(self.assume_log), "assume_demand": tv(self.assume_demand),
                 "assume_cause": tv(self.assume_cause),
                 "trace_weeks": tv(self.trace_weeks), "trace_lots": tv(self.trace_lots),
+                "promo_cost": tv(self.promo_cost_tbl),
+                "promo_cost_text": pd.DataFrame({"line": self.promo_cost_msg.cget("text").splitlines()}),
                 "trace_text": pd.DataFrame({"part": ["note", "reason", "total", "lots", "link"],
                                             "text": [w.cget("text") for w in (
                                                 self.trace_note, self.trace_reason, self.trace_total,

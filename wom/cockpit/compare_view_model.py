@@ -351,7 +351,10 @@ def case_inputs(ws: str, cid: str) -> dict:
                 "weekly_amount": r["weekly_amount"] if r["weekly_amount"].strip() else UNSET,
                 "weekly_amount_raw": r["weekly_amount"].strip(), "currency": r["currency"],
                 "count_outside_report": (r.get(C.COUNT_OUTSIDE_COL, "") or "").strip() == "1",
-                "note": r.get("note", "")})
+                "note": r.get("note", ""), "linked_measure": (C.promo_cost_tag(r.get("note", "")) or {}).get("measure", "")})
+            x = out["fixed_cost"][-1]
+            if x["linked_measure"]:                                      # 段 D5
+                x["label"] = f"{linked_cost_label(x['linked_measure'])}（{x['cost_item']}）"
     return out
 
 
@@ -409,6 +412,9 @@ def comparison(ws: str, base: str, alt: str) -> dict:
     out["summary"] = summary(ws, base, alt, out)
     out["assumption"] = demand_assumption_view(ws, base, alt, out["record"], out["supply"])     # 段 D2
     out["profit_trace"] = profit_trace_view(ws, base, alt)                                       # 段 D2b
+    out["promo_cost"] = promo_cost_view(ws, d, base, alt, out["record"], hide=out["cost_stale"])  # 段 D5
+    if out["promo_cost"]["pending"]:
+        out["money"]["ranking"] = PENDING
     return out
 
 
@@ -1186,6 +1192,191 @@ def first_supply_week(sv: dict, base: str, alt: str, sku: str, region: str) -> s
     return ""
 
 
+# ── 段 D5：販促の追加費用（販促ごとの評価・控除後の差・案をまたぐ対応） ────────────────────────────
+PROMO_STATE_TEXT = {"before": "追加費用評価前（費用の行なし）", "unset": "未設定（週額が空欄）", "zero": "0 円（確定）",
+                    "positive": "正の金額"}
+PROMO_COST_TITLE = "追加した販促の費用（Lot_ID に戻れない：費用の前提の行。報告期間で数える）"
+PROMO_PENDING = "追加費用が未評価の販促があります。採算判断は保留です"
+PROMO_SAME_CODE = "同じ費目コード（製品・販路・開始週が同じ）"
+PROMO_MOVED = "開始週の変更による対応"
+PROMO_UNKNOWN = "対応未確定"
+PROMO_FULL_NOTE = "上の「全計画期間の P0 差」からは引かない。期間が違う"
+PROMO_ADDED = "相手だけ（相手で追加）"
+PROMO_REMOVED = "基準だけ（相手では除外）"
+
+
+def linked_cost_label(measure_id: str) -> str:
+    return f"{measure_id} に結ばれた費用"
+
+
+def promo_states(ws: str, cid: str) -> List[dict]:
+    """The promotions (promo_uplift) of the case's measure log, each with the state of its additional cost: no cost
+    row (before) / blank weekly amount (unset) / 0 yen (zero) / a positive amount (positive). Judged per promotion,
+    also when the case has other cost rows (e.g. the raise cost)."""
+    try:
+        if C.demand_source(ws, cid) != C.SRC_MEASURE_LOG:
+            return []
+        _f, rows, _p = C.read_measure_log(ws, cid)
+    except C.CaseError:
+        return []
+    cost = {}
+    for r in C.promo_cost_rows(ws, cid):
+        t = C.promo_cost_tag(r["note"])
+        if t:
+            cost[t["measure"]] = r
+    out = []
+    for r in rows:
+        if (r.get("measure_kind") or "").strip() != "promo_uplift":
+            continue
+        mid = (r.get("measure_id") or "").strip()
+        c = cost.get(mid)
+        wa = (c or {}).get("weekly_amount", "")
+        st = "before" if c is None else "unset" if wa == "" else "zero" if float(wa) == 0 else "positive"
+        out.append({"case": cid, "measure_id": mid, "version": (r.get("version") or "").strip(),
+                    "sku_id": r["sku_id"].strip(), "region": r["region"].strip(),
+                    "start_week": r["start_week"].strip(), "end_week": r["end_week"].strip(),
+                    "cost_item": (c or {}).get("cost_item", ""), "weekly_amount": wa, "state": st,
+                    "state_text": PROMO_STATE_TEXT[st],
+                    "paid_weeks": len(C._week_list(c["paid_start_week"], c["paid_end_week"])) if c else 0})
+    return out
+
+
+def _lineage(ws: str, cid: str) -> List[str]:
+    out, seen = [], set()
+    while cid and cid not in seen:
+        seen.add(cid)
+        out.append(cid)
+        try:
+            cid = C.read_case(ws, cid).get("parent")
+        except C.CaseError:
+            break
+    return out
+
+
+def start_week_move(ws: str, older: str, newer: str, item: str) -> Optional[str]:
+    """Where the cost code `item` of `older` went in `newer`, following only what the files prove: `newer` descends
+    from `older` (case.json parents) and the measure_values records of the cases between them moved the code. None
+    when it cannot be proved (no lineage, or no record that moves this code)."""
+    chain = _lineage(ws, newer)
+    if older not in chain or older == newer:
+        return None
+    path = list(reversed(chain[:chain.index(older)]))
+    x = item
+    for cid in path:
+        for ch in C.read_case(ws, cid).get("changes") or []:
+            if ch.get("what") != "measure_values":
+                continue
+            for c in ch.get("cost") or []:
+                if c["before"]["cost_item"] == x:
+                    x = c["after"]["cost_item"]
+    return x if x != item else None
+
+
+def promo_cost_view(ws: str, d: str, base: str, alt: str, record: dict, hide: bool = False) -> dict:
+    """段 D5 (§3.5・§3.6): per promotion the state of its additional cost (both cases); the promo cost rows of the
+    comparison's fixed cost table (report period, tool 2's W and cost); the pairs of the two cases by cost code (never
+    by the promotion's number); and the after-cost difference = the report period's P0 difference − the difference of
+    the promo costs. The D2b total (whole plan period) is not used."""
+    out = {"available": False, "reason": "", "states": promo_states(ws, base) + promo_states(ws, alt), "rows": [],
+           "pairs": [], "lines": [], "pending": False, "title": PROMO_COST_TITLE}
+    out["pending"] = any(s["state"] in ("before", "unset") for s in out["states"])
+    if hide:
+        out["reason"] = f"費用の前提が変わった：{RECOMPARE}"
+        return out
+    fc = _csv(os.path.join(d, "fixed_cost_breakeven.csv"), dtype=str, keep_default_na=False)
+    rows = [r for _, r in fc.iterrows() if C.parse_promo_cost_item(r.get("cost_item", ""))]
+    tot = {"base": 0.0, "alt": 0.0}
+    unset = False
+    total_weeks = {}
+    for side, cid in (("base", base), ("alt", alt)):
+        for r in C.promo_cost_rows(ws, cid):
+            total_weeks[(side, r["cost_item"])] = len(C._week_list(r["paid_start_week"], r["paid_end_week"]))
+    for r in rows:
+        x = {"cost_item": r["cost_item"]}
+        for side in ("base", "alt"):
+            has = not _blank(r.get(f"paid_start_{side}"))
+            w = int(float(r[f"W_{side}"])) if has and not _blank(r.get(f"W_{side}")) else 0
+            if not has:
+                cost = 0.0
+            elif _blank(r.get(f"weekly_amount_{side}")):
+                cost = None
+                unset = True
+            else:
+                cost = float(r[f"cost_{side}"])
+            x.update({f"has_{side}": has, f"W_{side}": w, f"cost_{side}": cost,
+                      f"outside_{side}": max(total_weeks.get((side, r["cost_item"]), w) - w, 0) if has else 0})
+            if cost is not None:
+                tot[side] += cost
+        out["rows"].append(x)
+    # pairs (R3): by cost code; codes of one side only are linked only when the lineage proves a start-week move
+    only_b = [x["cost_item"] for x in out["rows"] if x["has_base"] and not x["has_alt"]]
+    only_a = [x["cost_item"] for x in out["rows"] if x["has_alt"] and not x["has_base"]]
+    used = set()
+    for x in out["rows"]:
+        if x["has_base"] and x["has_alt"]:
+            out["pairs"].append({"base": x["cost_item"], "alt": x["cost_item"], "relation": PROMO_SAME_CODE})
+    for b in only_b:
+        m = start_week_move(ws, base, alt, b)
+        a = m if m in only_a and m not in used else None
+        if a is None:
+            for y in only_a:
+                if y not in used and start_week_move(ws, alt, base, y) == b:
+                    a = y
+                    break
+        if a is not None:
+            used.add(a)
+            out["pairs"].append({"base": b, "alt": a, "relation": PROMO_MOVED})
+    left_b = [b for b in only_b if b not in {p["base"] for p in out["pairs"]}]
+    left_a = [a for a in only_a if a not in used]
+    both = bool(left_b and left_a)            # codes on both sides that may or may not be the same promotion
+    for b in left_b:
+        out["pairs"].append({"base": b, "alt": "", "relation": (f"{PROMO_UNKNOWN}：" if both else "") + PROMO_REMOVED})
+    for a in left_a:
+        out["pairs"].append({"base": "", "alt": a, "relation": (f"{PROMO_UNKNOWN}：" if both else "") + PROMO_ADDED})
+    dp0 = float(record.get("delta_P0", 0.0))
+    out.update(available=True, cost_base=None if unset else tot["base"], cost_alt=None if unset else tot["alt"],
+               delta_P0=dp0)
+    L = []
+    if unset:
+        L.append(f"追加した販促の費用（支出、報告期間）：{NOT_COMPUTED}（週額が未設定の行がある）")
+        out["delta_cost"] = out["after_diff"] = None
+    else:
+        dc = tot["alt"] - tot["base"]
+        out["delta_cost"], out["after_diff"] = dc, dp0 - dc
+        L.append(f"追加した販促の費用（支出、正の値、報告期間）：基準 {base} {fmt_yen(tot['base'])} 円、相手 {alt} "
+                 f"{fmt_yen(tot['alt'])} 円。差（相手 − 基準）{dc:+,.0f} 円 → 利益への寄与 "
+                 f"{'−' if dc > 0 else '+'}{fmt_yen(abs(dc))} 円")
+        head = "控除後の差の参考値（費用の行がある販促だけ。未評価の販促を含まない）" if out["pending"] else "控除後の差"
+        L.append(f"{head}（相手 − 基準、報告期間）：P0 差 {dp0:+,.0f} −（追加した販促の費用の差 {dc:+,.0f}）＝ "
+                 f"{dp0 - dc:+,.0f} 円（{PROMO_FULL_NOTE}）")
+    if out["pending"]:
+        names = "、".join(f"{s['case']} の {s['measure_id']}（{s['sku_id']}:{s['region']} {s['start_week']}〜"
+                         f"{s['end_week']}：{s['state_text']}）" for s in out["states"] if s["state"] in ("before", "unset"))
+        L.append(f"{PROMO_PENDING}：{names}")
+    for x in out["rows"]:
+        for side, cid in (("base", base), ("alt", alt)):
+            if x[f"outside_{side}"]:
+                L.append(f"{cid} の {x['cost_item']}：有償の週のうち {x[f'outside_{side}']} 週は報告期間の外"
+                         f"（引いたのは報告期間の中の {x[f'W_{side}']} 週だけ）")
+    cost_of = {x["cost_item"]: x for x in out["rows"]}
+
+    def amt(item, side):
+        c = cost_of[item][f"cost_{side}"]
+        return NOT_COMPUTED if c is None else f"{fmt_yen(c)} 円"
+    for p in out["pairs"]:
+        if p["relation"] == PROMO_SAME_CODE:
+            L.append(f"{p['base']}：基準と相手で{PROMO_SAME_CODE}。基準 {amt(p['base'], 'base')}、相手 {amt(p['alt'], 'alt')}")
+        elif p["relation"] == PROMO_MOVED:
+            L.append(f"{p['base']}（基準 {amt(p['base'], 'base')}）→ {p['alt']}（相手 {amt(p['alt'], 'alt')}）："
+                     f"{PROMO_MOVED}（複製の系統と変更履歴で確かめた）")
+        elif p["base"]:
+            L.append(f"{p['base']}：{p['relation']}。基準 {amt(p['base'], 'base')}")
+        else:
+            L.append(f"{p['alt']}：{p['relation']}。相手 {amt(p['alt'], 'alt')}")
+    out["lines"] = L
+    return out
+
+
 # ── 段 D2b：結果の差から戻る（利益 P0 の差 → Lot_ID → 需要の差 → 施策の行）────────────────────────
 TRACE_FILE = "money_diff_by_lot.csv"
 TRACE_COLS = ["week", "lot_id", "sku_id", "region", "request_week", "item", "p0_a", "p0_b", "p0_diff"]
@@ -1201,8 +1392,8 @@ TRACE_SAME = ("この製品・販路・要求週の需要は、両案で同じ�
               "この追跡では説明できません")
 TRACE_TOTAL_LABEL = "全計画期間の P0 差"     # 段 D3: the total covers the whole plan period (not only the report period)
 TRACE_NO_DIFF = "P0 に入る明細に、両案の差はありません"
-EVALUATION_NOTES = ("追加した販促に固有の費用（広告費など）は、この評価に入っていません。元のモデルにある通常の広告・"   # 段 D4
-                    "販促費は、費用として入っている場合があります。値引きは扱っていません。",
+EVALUATION_NOTES = ("追加した販促の費用は、費用の行を結んだ販促だけが評価に入っています（既存の P0 の費用に含まれない"   # 段 D5
+                    "追加の支出を入れる前提です）。費用が未評価の販促は、採算の判断を保留してください。値引きは扱っていません。",
                     "『失った需要』は計算後の分類で、計画上は後で販売され、利益に残る場合があります。"
                     "採用の判断に使う前に、扱いを確認してください")
 TRACE_TOL = 0.5                       # yen, as tool 2's TOL
@@ -1313,6 +1504,9 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
                    f"採算の順位は{PENDING}（出すのは差と境目だけ）")
     elif mv["ranking"] == PENDING and not mv["hidden"]:
         out.append(f"費用の前提が無い → 採算の順位は{PENDING}")
+    pc = cmp.get("promo_cost") or {}
+    if pc.get("pending"):                                                # 段 D5: per promotion
+        out.append(f"{PROMO_PENDING}（採算の順位は{PENDING}。合計の行の控除後は、未評価の販促の費用を含まない）")
     for r in mv["fixed_cost"]:
         if r.get("boundary_assumption"):
             out.append(f"{r['label']} の境目：{r['boundary_assumption']}")

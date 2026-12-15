@@ -604,13 +604,15 @@ def _file_sha(p: str) -> str:
 
 
 def _token(ws: str, cid: str, changes: dict) -> str:
-    """The preview is valid for this case, these changes, and the files as they were (log and demand)."""
+    """The preview is valid for this case, these changes, and the files as they were (log, demand and -- 段 D5 --
+    the cost premises)."""
     import hashlib
     import json
     mdir = os.path.join(C.case_dir(ws, cid), "model")
     body = json.dumps({"case": cid, "changes": {k: dict(sorted(v.items())) for k, v in sorted(changes.items())},
                        "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
-                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv"))},
+                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv")),
+                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid))},
                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
@@ -645,6 +647,18 @@ def _demand_diff(before: dict, after: dict) -> dict:
             "moved_only": bool(rows) and ta == tb}
 
 
+def _copy_case_to(ws: str, cid: str, tmp: str) -> None:
+    """The case (case.json, model/ and -- 段 D5 -- inputs/, where the cost premises are) into a temporary workspace."""
+    import shutil
+    src = C.case_dir(ws, cid)
+    shutil.copy2(os.path.join(ws, C.WORKSPACE_FILE), os.path.join(tmp, C.WORKSPACE_FILE))
+    os.makedirs(os.path.join(tmp, cid))
+    shutil.copy2(os.path.join(src, C.CASE_FILE), os.path.join(tmp, cid, C.CASE_FILE))
+    shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, cid, "model"))
+    if os.path.isdir(os.path.join(src, "inputs")):
+        shutil.copytree(os.path.join(src, "inputs"), os.path.join(tmp, cid, "inputs"))
+
+
 def preview_measure_change(ws: str, cid: str, changes: dict, linked: Optional[List[str]] = None) -> Result:
     """The demand difference of a change of measure values, without writing anything to the case: the same change
     goes through cases.set_measure_values (the same checks, the same tool B, the same version rule) on a copy of
@@ -662,10 +676,7 @@ def preview_measure_change(ws: str, cid: str, changes: dict, linked: Optional[Li
         return Result(False, str(e))
     tmp = tempfile.mkdtemp(prefix="wom_preview_")
     try:
-        shutil.copy2(os.path.join(ws, C.WORKSPACE_FILE), os.path.join(tmp, C.WORKSPACE_FILE))
-        os.makedirs(os.path.join(tmp, cid))
-        shutil.copy2(os.path.join(src, C.CASE_FILE), os.path.join(tmp, cid, C.CASE_FILE))
-        shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, cid, "model"))
+        _copy_case_to(ws, cid, tmp)
         try:
             res = C.set_measure_values(tmp, cid, changes)
         except C.CaseError as e:
@@ -679,8 +690,12 @@ def preview_measure_change(ws: str, cid: str, changes: dict, linked: Optional[Li
     dd = _demand_diff(before, after)
     rows = [{"measure_id": mid, "column": col, "before": a, "after": b, "linked": mid in (linked or [])}
             for mid, d in res["changes"].items() for col, (a, b) in d.items()]
-    pv = {**dd, "changes": rows, "version": res["version"], "from_versions": res["from_versions"]}
-    return Result(True, _preview_text(pv), {"preview": pv, "token": _token(ws, cid, changes)})
+    pv = {**dd, "changes": rows, "version": res["version"], "from_versions": res["from_versions"],
+          "cost": res.get("cost") or []}
+    text = _preview_text(pv)
+    if pv["cost"]:
+        text += "\n" + "\n".join(cost_change_lines(ws, cid, pv["cost"]))
+    return Result(True, text, {"preview": pv, "token": _token(ws, cid, changes)})
 
 
 def _preview_text(pv: dict) -> str:
@@ -725,6 +740,9 @@ def save_measure_change(ws: str, cid: str, changes: dict, token: Optional[str]) 
         res = r.data["result"]
         what = "、".join(f"{m} の {c} {a or '（空）'} → {b}" for m, d in res["changes"].items() for c, (a, b) in d.items())
         r.message = f"{cid}：施策の値を変えた（{what}。版 {res['version']}）。需要を作り直した。実行し直す"
+        if res.get("cost"):
+            r.message += "。結ばれた費用の行も変えた（" + "、".join(
+                f"{c['before']['cost_item']} → {c['after']['cost_item']}" for c in res["cost"]) + "）"
     return r
 
 
@@ -873,14 +891,15 @@ def _token_op(ws: str, cid: str, op: dict) -> str:
     import json
     mdir = os.path.join(C.case_dir(ws, cid), "model")
     body = json.dumps({"case": cid, "op": op, "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
-                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv"))},
+                       "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv")),
+                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid))},
                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _op_call(ws: str, cid: str, op: dict):
     if "add" in op:
-        return C.add_measure_rows(ws, cid, op["add"])
+        return C.add_measure_rows(ws, cid, op["add"], cost=op.get("cost"))
     return C.remove_measure_rows(ws, cid, op["remove"])
 
 
@@ -902,10 +921,7 @@ def preview_measure_rows(ws: str, cid: str, op: dict) -> Result:
         return Result(False, str(e))
     tmp = tempfile.mkdtemp(prefix="wom_preview_")
     try:
-        shutil.copy2(os.path.join(ws, C.WORKSPACE_FILE), os.path.join(tmp, C.WORKSPACE_FILE))
-        os.makedirs(os.path.join(tmp, cid))
-        shutil.copy2(os.path.join(src, C.CASE_FILE), os.path.join(tmp, cid, C.CASE_FILE))
-        shutil.copytree(os.path.join(src, "model"), os.path.join(tmp, cid, "model"))
+        _copy_case_to(ws, cid, tmp)
         try:
             res = _op_call(tmp, cid, op)
         except C.CaseError as e:
@@ -919,8 +935,14 @@ def preview_measure_rows(ws: str, cid: str, op: dict) -> Result:
     dd = _demand_diff(before, after)
     kind = "add" if "add" in op else "remove"
     lines = [_row_line(fields, r) for r in res["added" if kind == "add" else "removed"]]
-    pv = {**dd, "kind": kind, "fields": fields, "lines": lines}
-    return Result(True, _preview_rows_text(pv), {"preview": pv, "token": _token_op(ws, cid, op)})
+    pv = {**dd, "kind": kind, "fields": fields, "lines": lines, "cost_rows": res.get("cost_rows") or [],
+          "cost_mode": (op.get("cost") or {}).get("mode", "none") if kind == "add" else None}
+    text = _preview_rows_text(pv)
+    if kind == "add" and "cost" in op:
+        text += "\n" + "\n".join(cost_add_lines(ws, cid, pv["cost_rows"]))
+    elif kind == "remove" and pv["cost_rows"]:
+        text += "\n" + "\n".join(cost_remove_lines(ws, cid, pv["cost_rows"]))
+    return Result(True, text, {"preview": pv, "token": _token_op(ws, cid, op)})
 
 
 def _preview_rows_text(pv: dict) -> str:
@@ -944,6 +966,90 @@ def _preview_rows_text(pv: dict) -> str:
     return "\n".join(L)
 
 
+# ── 販促の追加費用（需要計画 段 D5） ────────────────────────────────────────────────────
+# 費用の行の作り方・検査は cases（promo_cost_row・check_promo_cost_rows）。ここは、入力の 3 つの選び方と、書かない確認の
+# 文（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない。控除後の利益は出さない）だけ。
+PROMO_COST_CHOICES = [("none", "評価しない（費用の行を作らない）"), ("zero", "0 円と確定"), ("amount", "週額と通貨を入れる")]
+PROMO_COST_DEFINITION = ("追加費用：既存の P0 の費用に含まれず、この販促で追加に発生する費用（実施しなければ発生しない予定"
+                         "の支出）。有償の週は販促の期間と同じ。円以外は、販促の週の為替で一度だけ円に換算する")
+COST_NONE_TEXT = "追加費用：評価しない（費用の行を作らない。比較ではこの販促が「追加費用評価前」と出て、採算の判断は保留）"
+AFTER_COST_LATER = "控除後の利益差：保存・実行・比較後に算定"
+COST_SCOPE = "（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない）"
+COST_FIELDS = ["cost_item", "entity", "paid_start_week", "paid_end_week", "weekly_amount", "currency", "note",
+               "count_outside_report"]
+
+
+def _yen(v) -> str:
+    d = Decimal(str(v))
+    return f"{int(d):,}" if d == d.to_integral_value() else f"{d:,}"
+
+
+def _paid(ws: str, row: Optional[dict]) -> dict:
+    """Paid weeks, the weeks inside the report period, and the amount (None when the weekly amount is blank)."""
+    if not row:
+        return {"weeks": 0, "inside": 0, "text": "なし", "amount": Decimal(0), "weekly": None}
+    wk = C._week_list(row["paid_start_week"], row["paid_end_week"])
+    rp = (C.open_workspace(ws).get("report_period") or {})
+    inside = [w for w in wk if rp.get("start", w) <= w <= rp.get("end", w)]
+    wa = (row.get("weekly_amount") or "").strip()
+    amt = Decimal(wa) * len(wk) if wa != "" else None
+    return {"weeks": len(wk), "inside": len(inside), "text": f"{row['paid_start_week']}〜{row['paid_end_week']}",
+            "amount": amt, "weekly": wa or None}
+
+
+def _amount_text(p: dict) -> str:
+    if p["weeks"] and p["amount"] is None:
+        return "未設定（週額が空欄）"
+    return f"{_yen(p['amount'])} 円" + (f"（{_yen(p['weekly'])} 円／週 × {p['weeks']} 週）" if p["weeks"] else "")
+
+
+def _paid_line(ws: str, before: Optional[dict], after: Optional[dict]) -> str:
+    a, b = _paid(ws, before), _paid(ws, after)
+    out = (f"有償の週：{a['weeks']} 週" + (f"（{a['text']}）" if a["weeks"] else "") + f" → {b['weeks']} 週"
+           + (f"（{b['text']}）" if b["weeks"] else "") + f"。費用額（支出、正の値）：{_amount_text(a)} → {_amount_text(b)}")
+    if a["amount"] is not None and b["amount"] is not None and b["amount"] != a["amount"]:
+        out += f"。利益への寄与 {'−' if b['amount'] > a['amount'] else '+'}{_yen(abs(b['amount'] - a['amount']))} 円"
+    for p, when in ((b, "変更後"), (a, "変更前")):
+        if p["weeks"] and p["inside"] < p["weeks"]:
+            out += f"。{when}の有償の週のうち {p['weeks'] - p['inside']} 週は報告期間の外（比較では引かない）"
+            break
+    return out
+
+
+def cost_add_lines(ws: str, cid: str, cost_rows: List[dict]) -> List[str]:
+    if not cost_rows:
+        return [COST_NONE_TEXT]
+    c = cost_rows[0]
+    return [f"追加費用{COST_SCOPE}：", f"加わる費用の行（1 行）：", "  列：" + ",".join(COST_FIELDS),
+            "  " + _row_line(COST_FIELDS, c), _paid_line(ws, None, c), AFTER_COST_LATER]
+
+
+def cost_remove_lines(ws: str, cid: str, cost_rows: List[dict]) -> List[str]:
+    out = [f"結ばれた追加費用{COST_SCOPE}：", f"外れる費用の行（{len(cost_rows)} 行。販促に結ばれた行だけ。手で書いた行・"
+           "変換の行は外さない）：", "  列：" + ",".join(COST_FIELDS)]
+    out += ["  " + _row_line(COST_FIELDS, c) for c in cost_rows]
+    out += [_paid_line(ws, c, None) for c in cost_rows] + [AFTER_COST_LATER]
+    return out
+
+
+def cost_change_lines(ws: str, cid: str, changes: List[dict]) -> List[str]:
+    out = [f"結ばれた追加費用の行{COST_SCOPE}：", "  列：" + ",".join(COST_FIELDS)]
+    for c in changes:
+        out += ["  前：" + _row_line(COST_FIELDS, c["before"]), "  後：" + _row_line(COST_FIELDS, c["after"]),
+                _paid_line(ws, c["before"], c["after"]) + "（週額は円のまま。換算し直さない）"]
+    return out + [AFTER_COST_LATER]
+
+
+def promo_cost_spec(mode: str, weekly_amount: str = "", currency: str = "") -> Result:
+    """The cost input of 「販促を加える…」 as the cases function takes it."""
+    if mode not in dict(PROMO_COST_CHOICES):
+        return _fail(f"追加費用の選び方 {mode!r} が無い", "② 販促を加える", "評価しない・0 円と確定・週額と通貨 から選ぶ")
+    if mode == "amount":
+        return Result(True, "", {"cost": {"mode": "amount", "weekly_amount": (weekly_amount or "").strip(),
+                                          "currency": (currency or "").strip().upper()}})
+    return Result(True, "", {"cost": {"mode": mode}})
+
+
 def save_measure_rows(ws: str, cid: str, op: dict, token: Optional[str]) -> Result:
     """Save the addition or the removal (cases.add_measure_rows／remove_measure_rows: the same checks; on a stop every
     file is put back). Needs the token of a preview of the same operation on the same files."""
@@ -963,10 +1069,17 @@ def save_measure_rows(ws: str, cid: str, op: dict, token: Optional[str]) -> Resu
         if "add" in op:
             ids = "・".join(x["measure_id"] for x in res["added"])
             r.message = f"{cid}：販促を加えた（{ids}、版 v1）。需要を作り直した（総 {res['total_lots']:,} lot）。実行し直す"
+            if res.get("cost_rows"):
+                c = res["cost_rows"][0]
+                r.message += f"。追加費用の行 {c['cost_item']}（{_yen(c['weekly_amount'])} 円／週）を結んだ"
+            elif "cost" in op:
+                r.message += f"。{COST_NONE_TEXT}"
         else:
             ids = "・".join(x["measure_id"] for x in res["removed"])
             r.message = (f"{cid}：この案では販促を実施しない（{ids} を記録から外した。全文は変更履歴に残る）。"
                          f"需要を作り直した（総 {res['total_lots']:,} lot）。実行し直す")
+            if res.get("cost_rows"):
+                r.message += "。結ばれた費用の行も外した（" + "、".join(c["cost_item"] for c in res["cost_rows"]) + "）"
     return r
 
 

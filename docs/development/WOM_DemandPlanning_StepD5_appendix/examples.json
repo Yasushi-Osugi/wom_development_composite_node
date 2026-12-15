@@ -1,0 +1,81 @@
+{
+ "D_preview": "需要の差 +4 lot（全体 3,783 → 3,787）\n製品 × 販路：COS_Serum:SG_EC -4（4 週）、COS_Serum:SG_Store +8（4 週）\n差が出る週：4 週（2027-W30〜2027-W33）。週ごとの差（全体）：2027-W30 +1、2027-W31 +1、2027-W32 +1、2027-W33 +1\n加わる行（1 行）：\n  列：measure_id,version,p_type,measure_kind,sku_id,region,start_week,end_week,param_1,param_2,evidence_class,basis_note\n  P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定\n追加費用（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない）：\n加わる費用の行（1 行）：\n  列：cost_item,entity,paid_start_week,paid_end_week,weekly_amount,currency,note,count_outside_report\n  promo_add:COS_Serum:SG_Store:2027-W30,E_SG,2027-W30,2027-W33,23000,JPY,measure_log_promo; measure=P01; version=v1; 換算時の記録 200 SGD/週 × 115 JPY/SGD = 23000 JPY/週（ppc_fx_rate.csv、2027-W30〜2027-W33）,0\n有償の週：0 週 → 4 週（2027-W30〜2027-W33）。費用額（支出、正の値）：0 円 → 92,000 円（23,000 円／週 × 4 週）。利益への寄与 −92,000 円\n控除後の利益差：保存・実行・比較後に算定",
+ "D_compare": [
+  "追加した販促の費用（支出、正の値、報告期間）：基準 C04 0 円、相手 C06 92,000 円。差（相手 − 基準）+92,000 円 → 利益への寄与 −92,000 円",
+  "控除後の差（相手 − 基準、報告期間）：P0 差 +592,992 −（追加した販促の費用の差 +92,000）＝ +500,992 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+  "promo_add:COS_Serum:SG_Store:2027-W30：相手だけ（相手で追加）。相手 92,000 円"
+ ],
+ "states": {
+  "未設定": {
+   "state": "未設定（週額が空欄）",
+   "ranking": "保留",
+   "lines": [
+    "追加した販促の費用（支出、報告期間）：未算出（週額が未設定の行がある）",
+    "追加費用が未評価の販促があります。採算判断は保留です：C06 の P01（COS_Serum:SG_Store 2027-W30〜2027-W33：未設定（週額が空欄））",
+    "promo_add:COS_Serum:SG_Store:2027-W30：相手だけ（相手で追加）。相手 未算出"
+   ]
+  },
+  "0 円": {
+   "state": "0 円（確定）",
+   "ranking": "週額が設定済み：合計の行の控除後の差を見る",
+   "lines": [
+    "追加した販促の費用（支出、正の値、報告期間）：基準 C04 0 円、相手 C06 0 円。差（相手 − 基準）+0 円 → 利益への寄与 +0 円",
+    "控除後の差（相手 − 基準、報告期間）：P0 差 +592,992 −（追加した販促の費用の差 +0）＝ +592,992 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+    "promo_add:COS_Serum:SG_Store:2027-W30：相手だけ（相手で追加）。相手 0 円"
+   ]
+  },
+  "評価前（別の費用の行あり）": {
+   "state": "追加費用評価前（費用の行なし）",
+   "ranking": "保留",
+   "lines": [
+    "追加した販促の費用（支出、正の値、報告期間）：基準 C04 0 円、相手 C06 0 円。差（相手 − 基準）+0 円 → 利益への寄与 +0 円",
+    "控除後の差の参考値（費用の行がある販促だけ。未評価の販促を含まない）（相手 − 基準、報告期間）：P0 差 +592,992 −（追加した販促の費用の差 +0）＝ +592,992 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+    "追加費用が未評価の販促があります。採算判断は保留です：C06 の P01（COS_Serum:SG_Store 2027-W30〜2027-W33：追加費用評価前（費用の行なし））"
+   ]
+  },
+  "正の金額": {
+   "state": "正の金額"
+  }
+ },
+ "E_preview": "需要の差 -4 lot（全体 3,787 → 3,783）\n製品 × 販路：COS_Serum:SG_EC +4（4 週）、COS_Serum:SG_Store -8（4 週）\n差が出る週：4 週（2027-W30〜2027-W33）。週ごとの差（全体）：2027-W30 -1、2027-W31 -1、2027-W32 -1、2027-W33 -1\n外れる行（1 行）：\n  列：measure_id,version,p_type,measure_kind,sku_id,region,start_week,end_week,param_1,param_2,evidence_class,basis_note\n  P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定\n結ばれた追加費用（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない）：\n外れる費用の行（1 行。販促に結ばれた行だけ。手で書いた行・変換の行は外さない）：\n  列：cost_item,entity,paid_start_week,paid_end_week,weekly_amount,currency,note,count_outside_report\n  promo_add:COS_Serum:SG_Store:2027-W30,E_SG,2027-W30,2027-W33,23000,JPY,measure_log_promo; measure=P01; version=v1; 換算時の記録 200 SGD/週 × 115 JPY/SGD = 23000 JPY/週（ppc_fx_rate.csv、2027-W30〜2027-W33）,0\n有償の週：4 週（2027-W30〜2027-W33） → 0 週。費用額（支出、正の値）：92,000 円（23,000 円／週 × 4 週） → 0 円。利益への寄与 +92,000 円\n控除後の利益差：保存・実行・比較後に算定",
+ "E_compare": [
+  "追加した販促の費用（支出、正の値、報告期間）：基準 C04 0 円、相手 C07 0 円。差（相手 − 基準）+0 円 → 利益への寄与 +0 円",
+  "控除後の差（相手 − 基準、報告期間）：P0 差 +0 −（追加した販促の費用の差 +0）＝ +0 円（上の「全計画期間の P0 差」からは引かない。期間が違う）"
+ ],
+ "F_preview": "需要の差 -1 lot（全体 3,787 → 3,786）\n製品 × 販路：COS_Serum:SG_EC +1（1 週）、COS_Serum:SG_Store -2（1 週）\n差が出る週：1 週（2027-W30〜2027-W30）。週ごとの差（全体）：2027-W30 -1\n版：P01 v1 → v2（保存したときだけ上がる）\n結ばれた追加費用の行（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない）：\n  列：cost_item,entity,paid_start_week,paid_end_week,weekly_amount,currency,note,count_outside_report\n  前：promo_add:COS_Serum:SG_Store:2027-W30,E_SG,2027-W30,2027-W33,23000,JPY,measure_log_promo; measure=P01; version=v1; 換算時の記録 200 SGD/週 × 115 JPY/SGD = 23000 JPY/週（ppc_fx_rate.csv、2027-W30〜2027-W33）,0\n  後：promo_add:COS_Serum:SG_Store:2027-W31,E_SG,2027-W31,2027-W33,23000,JPY,measure_log_promo; measure=P01; version=v2; 換算時の記録 200 SGD/週 × 115 JPY/SGD = 23000 JPY/週（ppc_fx_rate.csv、2027-W30〜2027-W33）,0\n有償の週：4 週（2027-W30〜2027-W33） → 3 週（2027-W31〜2027-W33）。費用額（支出、正の値）：92,000 円（23,000 円／週 × 4 週） → 69,000 円（23,000 円／週 × 3 週）。利益への寄与 +23,000 円（週額は円のまま。換算し直さない）\n控除後の利益差：保存・実行・比較後に算定",
+ "F_compare": [
+  "追加した販促の費用（支出、正の値、報告期間）：基準 C06 92,000 円、相手 C08 69,000 円。差（相手 − 基準）-23,000 円 → 利益への寄与 +23,000 円",
+  "控除後の差（相手 − 基準、報告期間）：P0 差 -148,248 −（追加した販促の費用の差 -23,000）＝ -125,248 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+  "promo_add:COS_Serum:SG_Store:2027-W30（基準 92,000 円）→ promo_add:COS_Serum:SG_Store:2027-W31（相手 69,000 円）：開始週の変更による対応（複製の系統と変更履歴で確かめた）"
+ ],
+ "F_conflict": "販促 P01 の費用の行の費目コードが promo_add:COS_Serum:SG_Store:2027-W31 に変わりますが、同じ費目コードの行が既にあります。上書きしません。直し方：別の開始週にするか、その行を「費用の前提…」で除く（確かめただけ。保存していない）",
+ "R3_2027-W31": [
+  "追加した販促の費用（支出、正の値、報告期間）：基準 C06 92,000 円、相手 C10 69,000 円。差（相手 − 基準）-23,000 円 → 利益への寄与 +23,000 円",
+  "控除後の差（相手 − 基準、報告期間）：P0 差 -148,248 −（追加した販促の費用の差 -23,000）＝ -125,248 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+  "promo_add:COS_Serum:SG_Store:2027-W30：対応未確定：基準だけ（相手では除外）。基準 92,000 円",
+  "promo_add:COS_Serum:SG_Store:2027-W31：対応未確定：相手だけ（相手で追加）。相手 69,000 円"
+ ],
+ "R3_2027-W30": [
+  "追加した販促の費用（支出、正の値、報告期間）：基準 C06 92,000 円、相手 C11 92,000 円。差（相手 − 基準）+0 円 → 利益への寄与 +0 円",
+  "控除後の差（相手 − 基準、報告期間）：P0 差 +0 −（追加した販促の費用の差 +0）＝ +0 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+  "promo_add:COS_Serum:SG_Store:2027-W30：基準と相手で同じ費目コード（製品・販路・開始週が同じ）。基準 92,000 円、相手 92,000 円"
+ ],
+ "cases": {
+  "X": "C06",
+  "XE": "C07",
+  "XF": "C08",
+  "XG": "C09",
+  "XV": "C12"
+ },
+ "boundary": {
+  "ws": "output\\demand_stepD5\\ws_boundary",
+  "lines": [
+   "追加した販促の費用（支出、正の値、報告期間）：基準 C02 0 円、相手 C03 46,000 円。差（相手 − 基準）+46,000 円 → 利益への寄与 −46,000 円",
+   "控除後の差（相手 − 基準、報告期間）：P0 差 +297,936 −（追加した販促の費用の差 +46,000）＝ +251,936 円（上の「全計画期間の P0 差」からは引かない。期間が違う）",
+   "C03 の promo_add:COS_Serum:SG_Store:2027-W30：有償の週のうち 2 週は報告期間の外（引いたのは報告期間の中の 2 週だけ）",
+   "promo_add:COS_Serum:SG_Store:2027-W30：相手だけ（相手で追加）。相手 46,000 円"
+  ],
+  "delta_P0": 297936.0,
+  "preview": "需要の差 +4 lot（全体 3,783 → 3,787）\n製品 × 販路：COS_Serum:SG_EC -4（4 週）、COS_Serum:SG_Store +8（4 週）\n差が出る週：4 週（2027-W30〜2027-W33）。週ごとの差（全体）：2027-W30 +1、2027-W31 +1、2027-W32 +1、2027-W33 +1\n加わる行（1 行）：\n  列：measure_id,version,p_type,measure_kind,sku_id,region,start_week,end_week,param_1,param_2,evidence_class,basis_note\n  P01,v1,promotion,promo_uplift,COS_Serum,SG_Store,2027-W30,2027-W33,1.5,,assumption,画面から加えた仮定\n追加費用（この案の費用の前提の変更前 → 変更後。2 案の比較の差ではない）：\n加わる費用の行（1 行）：\n  列：cost_item,entity,paid_start_week,paid_end_week,weekly_amount,currency,note,count_outside_report\n  promo_add:COS_Serum:SG_Store:2027-W30,E_SG,2027-W30,2027-W33,23000,JPY,measure_log_promo; measure=P01; version=v1; 換算時の記録 200 SGD/週 × 115 JPY/SGD = 23000 JPY/週（ppc_fx_rate.csv、2027-W30〜2027-W33）,0\n有償の週：0 週 → 4 週（2027-W30〜2027-W33）。費用額（支出、正の値）：0 円 → 92,000 円（23,000 円／週 × 4 週）。利益への寄与 −92,000 円。変更後の有償の週のうち 2 週は報告期間の外（比較では引かない）\n控除後の利益差：保存・実行・比較後に算定"
+ }
+}

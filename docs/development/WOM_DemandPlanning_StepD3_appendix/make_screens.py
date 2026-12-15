@@ -81,18 +81,27 @@ def ensure_ws():
 
 
 def shot(root, name, win=None):
-    from PIL import ImageGrab
+    """The window's own picture (PrintWindow): another window or a taskbar preview on the desktop cannot get into it.
+    The mouse is not moved and the keyboard focus is not taken."""
+    from PIL import Image
     win = win or root
-    ctypes.windll.user32.SetCursorPos(5, 5)    # the mouse away from the taskbar (no preview pop-up in the photo)
-    win.attributes("-topmost", True)          # nothing else on the desktop may cover the window in the photo
-    win.lift()
-    win.focus_force()
     root.update()
     time.sleep(0.6)
     root.update()
-    x, y = win.winfo_rootx(), win.winfo_rooty()
-    ImageGrab.grab(bbox=(x, y, x + win.winfo_width(), y + win.winfo_height())).save(os.path.join(SHOTS, name))
-    win.attributes("-topmost", False)
+    u, g = ctypes.windll.user32, ctypes.windll.gdi32
+    hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
+    w, h = win.winfo_width(), win.winfo_height()
+    dc = u.GetDC(hwnd)
+    mdc = g.CreateCompatibleDC(dc)
+    bmp = g.CreateCompatibleBitmap(dc, w, h)
+    g.SelectObject(mdc, bmp)
+    u.PrintWindow(win.winfo_id(), mdc, 2)                    # PW_RENDERFULLCONTENT; the client area of the window
+    buf = ctypes.create_string_buffer(w * h * 4)
+    g.GetBitmapBits(bmp, len(buf), buf)
+    Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).save(os.path.join(SHOTS, name))
+    g.DeleteObject(bmp)
+    g.DeleteDC(mdc)
+    u.ReleaseDC(hwnd, dc)
 
 
 def scroll_to(scr, widget, up=0):

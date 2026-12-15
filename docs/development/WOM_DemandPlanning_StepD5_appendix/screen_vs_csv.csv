@@ -1,0 +1,42 @@
+﻿what,screen,csv,match
+例 D 書かない確認：控除後の利益を出さない,"(False, True)","(False, True)",True
+例 D 書かない確認：費用額,True,True,True
+例 D 需要 CSV が C05 とバイトで同じ,a3ad640ebd253fbe199f0dcaa9d44122990b958a062401d067f73a902ab969dd,a3ad640ebd253fbe199f0dcaa9d44122990b958a062401d067f73a902ab969dd,True
+例 D 費用の行,"[('promo_add:COS_Serum:SG_Store:2027-W30', '23000', '2027-W30', '2027-W33')]","[('promo_add:COS_Serum:SG_Store:2027-W30', '23000', '2027-W30', '2027-W33')]",True
+例 D 比較の表 delta_P0（報告期間）,592992.0,592992.0,True
+例 D 比較の表 cost_alt,92000.0,92000.0,True
+例 D 比較の表 delta_P_after,500992.0,500992.0,True
+例 D 画面の控除後の行,True,True,True
+例 D 画面の販促の表（費用の評価）,['正の金額'],['正の金額'],True
+例 D 画面の販促の表（週額）,"['23,000']","['23,000']",True
+状態 未設定：表示,未設定（週額が空欄）,未設定（週額が空欄）,True
+状態 未設定：採算の順位,保留,保留,True
+状態 0 円：控除後の差,True,True,True
+状態 評価前：別の費用の行があっても評価前,追加費用評価前（費用の行なし）,追加費用評価前（費用の行なし）,True
+状態 評価前：採算の順位,保留,保留,True
+例 E 書かない確認：外れる費用の行,"(True, True)","(True, True)",True
+例 E 書かない確認：控除後の利益を出さない,False,False,True
+例 E 費用の前提のファイルが無くなる,False,False,True
+例 E 需要 CSV が C04 とバイトで同じ,a1f2d9ebb514f20c6868639be89fdfaa32ccc10cac9d48c5c1f624ef8b259452,a1f2d9ebb514f20c6868639be89fdfaa32ccc10cac9d48c5c1f624ef8b259452,True
+例 E 画面の控除後の差 0,True,True,True
+"例 E 孤立した費用（−92,000）が出ない",False,False,True
+例 E 元の案 X は変わらない（全ファイルの hash）,2554a2357bc40b5ed5cff7f3141af4aa75ed3b26ee65076745c77adbd49b4b5b,2554a2357bc40b5ed5cff7f3141af4aa75ed3b26ee65076745c77adbd49b4b5b,True
+例 F 書かない確認：費用の行の前 → 後,"(True, True)","(True, True)",True
+例 F 費用の行が W31 へ（旧費目が残らない）,['promo_add:COS_Serum:SG_Store:2027-W31'],['promo_add:COS_Serum:SG_Store:2027-W31'],True
+例 F 案をまたぐ対応,['開始週の変更による対応'],['開始週の変更による対応'],True
+例 F 衝突：止まる（上書きしない）,"(False, True, True)","(False, True, True)",True
+R3 別々の案の P01（W30 と W31）：対応未確定,True,True,True
+R3 2027-W31：「同じ販促」と書かない,False,False,True
+R3 別々の案の P01（同じ W30）：同じ費目コード,['同じ費目コード（製品・販路・開始週が同じ）'],['同じ費目コード（製品・販路・開始週が同じ）'],True
+R3 2027-W30：「同じ販促」と書かない,False,False,True
+版：印の版,v2,v2,True
+需要を変えた直後：比較は出さない,False,False,True
+需要を変えた直後：画面に控除後の行がない,False,False,True
+C04 は変わらない（全ファイルの hash）,c4a2f7b614080e98b50a2c7ee11affb2d262edbeed44aa5ec3e66843557f85a3,c4a2f7b614080e98b50a2c7ee11affb2d262edbeed44aa5ec3e66843557f85a3,True
+境界：報告期間 2027-W32〜（workspace）,2027-W32,2027-W32,True
+境界：書かない確認の注記（報告期間の外 2 週）,True,True,True
+境界：比較の表の W_alt（報告期間の中の有償の週）,2,2,True
+境界：比較の表の cost_alt,46000.0,46000.0,True
+"境界：画面の控除後の差 ＝ 報告期間の P0 差 − 46,000",251936.0,251936.0,True
+境界：比較の表の delta_P_after,251936.0,251936.0,True
+境界：注記（報告期間の外 2 週）,True,True,True

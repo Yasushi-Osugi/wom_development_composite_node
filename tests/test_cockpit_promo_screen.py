@@ -254,8 +254,8 @@ def test_fields_and_notes():
     assert lab["start_week"] == ("開始週", "週") and lab["ratio"] == ("販促倍率", "倍")
     assert lab["rebound_weeks"] == ("反動減の週数", "週") and lab["rebound_rate"] == ("反動減率", "割合")
     assert "自動" in lab["rebound_start"][1]
-    assert V.EVALUATION_NOTES[0] == ("追加した販促に固有の費用（広告費など）は、この評価に入っていません。元のモデルにある"
-                                     "通常の広告・販促費は、費用として入っている場合があります。値引きは扱っていません。")
+    assert V.EVALUATION_NOTES[0] == ("追加した販促の費用は、費用の行を結んだ販促だけが評価に入っています（既存の P0 の費用に含まれない"
+                                     "追加の支出を入れる前提です）。費用が未評価の販促は、採算の判断を保留してください。値引きは扱っていません。")  # 段 D5
     assert V.EVALUATION_NOTES[1].startswith("『失った需要』は計算後の分類で")
 
 

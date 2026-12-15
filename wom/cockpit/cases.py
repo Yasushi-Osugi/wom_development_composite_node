@@ -483,7 +483,12 @@ def set_measure_values(ws_dir: str, cid: str, changes: Dict[str, Dict[str, str]]
     if not version or same:
         raise CaseError(f"新しい版 {version!r} が今の版と同じ施策があります：{same}。直し方：別の版にする")
     mdir = os.path.dirname(p)
-    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+    cost = promo_cost_changes(ws_dir, cid, rows, diff, version)
+    cdir = case_dir(ws_dir, cid)
+    paths = [p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)]
+    if cost:
+        paths += [_fixed_cost_path(ws_dir, cid), os.path.join(cdir, CASE_FILE)]
+    snap = _snapshot(paths)
     for mid, d in diff.items():
         row = by_id[mid][0]
         for col, (_a, b) in d.items():
@@ -492,23 +497,64 @@ def set_measure_values(ws_dir: str, cid: str, changes: Dict[str, Dict[str, str]]
     _write_rows(p, fields, rows, term, bom)
     try:
         log = _gen_measure(ws_dir, cid)
+        if cost:
+            after = {c["before"]["cost_item"]: c["after"] for c in cost}
+            out = _fixed_cost_checked([after.get(r["cost_item"], r) for r in read_fixed_cost(ws_dir, cid)])
+            check_promo_cost_rows(mdir, out, rows)
+            case = read_case(ws_dir, cid)
+            _write_fixed_cost(cdir, case, out)
+            case.setdefault("changes", []).append({"at": _now(), "what": "measure_values", "version": version,
+                                                   "from_versions": olds, "changes": diff, "sha256": _sha256_file(p),
+                                                   "total_lots": log["total_lots"], "cost": cost})
+            write_case(ws_dir, cid, case)
     except Exception:
         _restore(snap)
         raise
-    _record_change(ws_dir, cid, "measure_values", {"version": version, "from_versions": olds, "changes": diff,
-                                                    "sha256": _sha256_file(p), "total_lots": log["total_lots"]})
-    return {"version": version, "from_versions": olds, "changes": diff, "total_lots": log["total_lots"]}
+    if not cost:
+        _record_change(ws_dir, cid, "measure_values", {"version": version, "from_versions": olds, "changes": diff,
+                                                        "sha256": _sha256_file(p), "total_lots": log["total_lots"]})
+    return {"version": version, "from_versions": olds, "changes": diff, "total_lots": log["total_lots"], "cost": cost}
+
+
+def promo_cost_changes(ws_dir: str, cid: str, log_rows: List[dict], diff: Dict[str, dict], version: str) -> List[dict]:
+    """段 D5: how the cost rows tied to the changed promotions change with them -- the cost code and the paid weeks
+    follow the promotion's start and end weeks; the tag's version becomes the new version; the weekly amount stays
+    (in yen; no new conversion). [{"before", "after"}]. Stops when the new cost code is already another row's."""
+    fc = read_fixed_cost(ws_dir, cid)
+    by_mid = {(r.get("measure_id") or "").strip(): r for r in log_rows}
+    out = []
+    for r in fc:
+        tag = promo_cost_tag(r.get("note", ""))
+        if not tag or tag["measure"] not in diff:
+            continue
+        pr = dict(by_mid.get(tag["measure"], {}))
+        for col, (_a, b) in diff[tag["measure"]].items():
+            pr[col] = b
+        if (pr.get("measure_kind") or "").strip() != "promo_uplift":
+            continue
+        start, end = pr["start_week"].strip(), pr["end_week"].strip()
+        new = dict(r, cost_item=promo_cost_item(pr["sku_id"].strip(), pr["region"].strip(), start),
+                   paid_start_week=start, paid_end_week=end, note=_retag(r["note"], version))
+        if new["cost_item"] != r["cost_item"] and new["cost_item"] in {x["cost_item"] for x in fc}:
+            raise CaseError(f"販促 {tag['measure']} の費用の行の費目コードが {new['cost_item']} に変わりますが、同じ費目コードの"
+                            "行が既にあります。上書きしません。直し方：別の開始週にするか、その行を「費用の前提…」で除く")
+        out.append({"before": r, "after": new})
+    return out
 
 
 def _row_text(fields, row: dict) -> dict:
     return {c: ("" if row.get(c) is None else str(row.get(c)).strip()) for c in fields}
 
 
-def add_measure_rows(ws_dir: str, cid: str, new_rows: List[dict]) -> dict:
+def add_measure_rows(ws_dir: str, cid: str, new_rows: List[dict], cost: Optional[dict] = None) -> dict:
     """Add rows at the end of the case's measure log and regenerate the demand with tool B (段 D4). Each row is
     {column: value} with the log's columns (a missing column is empty). The measure_id must be new. The rows of the
     log that are there stay as they are (their versions do not change). On a stop every file is put back. The change
-    history gets `measure_add` with the full text of the added rows. Returns {"added", "total_lots"}."""
+    history gets `measure_add` with the full text of the added rows. Returns {"added", "total_lots"}.
+    段 D5: `cost` (promo_cost_row: none / zero / amount) ties one additional cost row to the added promotion; the rows
+    and the cost row are written in one operation (a stop puts back the log, the cost premises -- also whether the file
+    exists --, the demand, the trace and case.json). The same cost code already in the case stops it (no overwrite).
+    Returns also "cost_rows" (the added cost row, or [])."""
     _guard_not_running(ws_dir, cid)
     if not new_rows:
         raise CaseError("加える行がありません")
@@ -529,23 +575,56 @@ def add_measure_rows(ws_dir: str, cid: str, new_rows: List[dict]) -> dict:
         seen.add(mid)
         added.append(row)
     mdir = os.path.dirname(p)
-    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
-    _write_rows(p, fields, rows + added, term, bom)
+    cost_row = None
+    if (cost or {}).get("mode", "none") != "none":
+        promos = [r for r in added if r.get("measure_kind") == "promo_uplift"]
+        if len(promos) != 1:
+            raise CaseError(f"追加費用を結ぶには、加える行に販促（promo_uplift）が 1 行要ります（{len(promos)} 行）")
+        cost_row = promo_cost_row(mdir, promos[0], cost)
+        have_items = {r["cost_item"] for r in read_fixed_cost(ws_dir, cid)}
+        if cost_row["cost_item"] in have_items:
+            raise CaseError(f"費用の前提に同じ費目コード {cost_row['cost_item']} があります（同じ製品・販路・開始週）。"
+                            "上書きしません。直し方：開始週を変えるか、今ある行を「費用の前提…」で除いてから加える")
+    if cost_row is None:
+        snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+        _write_rows(p, fields, rows + added, term, bom)
+        try:
+            log = _gen_measure(ws_dir, cid)
+        except Exception:
+            _restore(snap)
+            raise
+        _record_change(ws_dir, cid, "measure_add", {"rows": added, "sha256": _sha256_file(p),
+                                                    "total_lots": log["total_lots"]})
+        return {"added": added, "total_lots": log["total_lots"], "cost_rows": []}
+    cdir = case_dir(ws_dir, cid)
+    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND),
+                      _fixed_cost_path(ws_dir, cid), os.path.join(cdir, CASE_FILE)])
     try:
+        _write_rows(p, fields, rows + added, term, bom)
         log = _gen_measure(ws_dir, cid)
+        out = _fixed_cost_checked(read_fixed_cost(ws_dir, cid) + [cost_row])
+        check_promo_cost_rows(mdir, out, rows + added)
+        case = read_case(ws_dir, cid)
+        _write_fixed_cost(cdir, case, out)
+        case.setdefault("changes", []).append({"at": _now(), "what": "measure_add", "rows": added,
+                                               "sha256": _sha256_file(p), "total_lots": log["total_lots"],
+                                               "cost_rows": [cost_row]})
+        write_case(ws_dir, cid, case)
     except Exception:
         _restore(snap)
         raise
-    _record_change(ws_dir, cid, "measure_add", {"rows": added, "sha256": _sha256_file(p),
-                                                "total_lots": log["total_lots"]})
-    return {"added": added, "total_lots": log["total_lots"]}
+    return {"added": added, "total_lots": log["total_lots"], "cost_rows": [cost_row]}
 
 
 def remove_measure_rows(ws_dir: str, cid: str, measure_ids: List[str]) -> dict:
     """Take rows out of the case's measure log and regenerate the demand with tool B (段 D4). The other rows stay as
     they are. On a stop (e.g. a row that another row depends on) every file is put back. The change history gets
     `measure_remove` with the full text of the removed rows (they can be put back from it). Returns
-    {"removed", "total_lots"}."""
+    {"removed", "total_lots"}.
+    段 D5: the cost rows tied to a removed promotion (the measure_log_promo tag; never a row written by hand or one
+    of the conversion) go out in the same operation, so no cost is left alone; their full text is kept in the history
+    ("cost_rows"). When no cost row is left, the cost premises file goes too (the case had none before the addition).
+    Returns also "cost_rows" (the removed cost rows, or [])."""
     _guard_not_running(ws_dir, cid)
     ids = [str(m).strip() for m in (measure_ids or []) if str(m).strip()]
     if not ids:
@@ -562,16 +641,271 @@ def remove_measure_rows(ws_dir: str, cid: str, measure_ids: List[str]) -> dict:
     removed = [_row_text(fields, by_id[mid][0]) for mid in ids]
     keep = [r for r in rows if (r.get("measure_id") or "").strip() not in set(ids)]
     mdir = os.path.dirname(p)
-    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
-    _write_rows(p, fields, keep, term, bom)
+    fc_rows = read_fixed_cost(ws_dir, cid)
+    linked = [r for r in fc_rows if (promo_cost_tag(r.get("note", "")) or {}).get("measure") in set(ids)]
+    if not linked:
+        snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND)])
+        _write_rows(p, fields, keep, term, bom)
+        try:
+            log = _gen_measure(ws_dir, cid)
+        except Exception:
+            _restore(snap)
+            raise
+        _record_change(ws_dir, cid, "measure_remove", {"rows": removed, "sha256": _sha256_file(p),
+                                                       "total_lots": log["total_lots"]})
+        return {"removed": removed, "total_lots": log["total_lots"], "cost_rows": []}
+    cdir = case_dir(ws_dir, cid)
+    snap = _snapshot([p, os.path.join(mdir, MEASURE_TRACE), os.path.join(mdir, DEMAND),
+                      _fixed_cost_path(ws_dir, cid), os.path.join(cdir, CASE_FILE)])
     try:
+        _write_rows(p, fields, keep, term, bom)
         log = _gen_measure(ws_dir, cid)
+        out = _fixed_cost_checked([r for r in fc_rows if r not in linked]) if len(linked) < len(fc_rows) else []
+        check_promo_cost_rows(mdir, out, keep)
+        case = read_case(ws_dir, cid)
+        _write_fixed_cost(cdir, case, out)
+        case.setdefault("changes", []).append({"at": _now(), "what": "measure_remove", "rows": removed,
+                                               "sha256": _sha256_file(p), "total_lots": log["total_lots"],
+                                               "cost_rows": linked})
+        write_case(ws_dir, cid, case)
     except Exception:
         _restore(snap)
         raise
-    _record_change(ws_dir, cid, "measure_remove", {"rows": removed, "sha256": _sha256_file(p),
-                                                   "total_lots": log["total_lots"]})
-    return {"removed": removed, "total_lots": log["total_lots"]}
+    return {"removed": removed, "total_lots": log["total_lots"], "cost_rows": linked}
+
+
+# ── 販促の追加費用（需要計画 段 D5） ────────────────────────────────────────────
+# 販促 1 件（promo_uplift）に、追加費用 1 費目（inputs/fixed_cost.csv の 1 行）を結ぶ。費目コードと印の作り方・読み方は、
+# この節の関数だけ（施策の行 ↔ 費用の行の対応づけを、ほかへ散らさない）。費目コードは D5 限定の照合キーで、販促の永続 ID
+# ではない（開始週は変えられる属性）。
+PROMO_COST_PREFIX = "promo_add"
+PROMO_COST_TAG = "measure_log_promo"          # the note's head (the conversion's tag is 'strategy_convert')
+PROMO_COST_RECORD = "換算時の記録"            # the conversion text is a record of that time, not the current amount
+PROMO_COST_EDITED = "週額は後で変更（変更履歴の fixed_cost）"
+PROMO_COST_MODES = ("none", "zero", "amount")   # 評価しない（費用の行を作らない）・0 円と確定・週額と通貨
+
+
+def promo_cost_item(sku: str, region: str, start_week: str) -> str:
+    """The cost code of the promotion that starts on start_week at sku x region (段 D5 only)."""
+    return f"{PROMO_COST_PREFIX}:{sku}:{region}:{start_week}"
+
+
+def parse_promo_cost_item(item: str) -> Optional[tuple]:
+    """(sku, region, start_week) of a promo cost code, else None."""
+    p = str(item or "").strip().split(":")
+    if len(p) == 4 and p[0] == PROMO_COST_PREFIX and all(p[1:]) and _WEEK_RE.match(p[3]):
+        return p[1], p[2], p[3]
+    return None
+
+
+def promo_cost_note(measure_id: str, version: str, text: str) -> str:
+    return f"{PROMO_COST_TAG}; measure={measure_id}; version={version}; {text}"
+
+
+def promo_cost_tag(note: str) -> Optional[dict]:
+    """{"measure", "version", "text"} of a note that starts with the D5 tag, else None."""
+    parts = [x.strip() for x in str(note or "").split(";")]
+    if not parts or parts[0] != PROMO_COST_TAG:
+        return None
+    kv, rest = {}, []
+    for x in parts[1:]:
+        k, sep, v = x.partition("=")
+        if sep and k.strip() in ("measure", "version") and k.strip() not in kv:
+            kv[k.strip()] = v.strip()
+        else:
+            rest.append(x)
+    return {"measure": kv.get("measure", ""), "version": kv.get("version", ""), "text": "; ".join(rest)}
+
+
+def is_promo_cost_row(r: dict) -> bool:
+    """A row of the cost premises tied to a promotion (D5): the cost code or the note's tag."""
+    return parse_promo_cost_item(r.get("cost_item", "")) is not None or promo_cost_tag(r.get("note", "")) is not None
+
+
+def _retag(note: str, version: str) -> str:
+    t = promo_cost_tag(note)
+    return promo_cost_note(t["measure"], version, t["text"])
+
+
+def _kv(path: str) -> Dict[str, str]:
+    if not os.path.exists(path):
+        return {}
+    _f, rows, _t, _b = _read_rows(path)
+    return {(r.get("key") or "").strip(): (r.get("value") or "").strip() for r in rows}
+
+
+def _week_list(a: str, b: str) -> List[str]:
+    da = datetime.date.fromisocalendar(*map(int, a.split("-W")), 1)
+    db = datetime.date.fromisocalendar(*map(int, b.split("-W")), 1)
+    out = []
+    while da <= db:
+        y, w, _d = da.isocalendar()
+        out.append(f"{y}-W{w:02d}")
+        da += datetime.timedelta(weeks=1)
+    return out
+
+
+def promo_cost_currency(mdir: str) -> str:
+    hq = _kv(os.path.join(mdir, "vc_config.csv")).get("hq_currency", "")
+    if not hq:
+        raise CaseError(f"{mdir}/vc_config.csv に hq_currency がありません（費用の通貨＝報告通貨が決まらない）。"
+                        "直し方：vc_config.csv に hq_currency を書く")
+    return hq
+
+
+def promo_cost_entity(mdir: str, sku: str, region: str) -> str:
+    """The entity that bears the promotion's cost, by the rule of the conversion (wom.strategy.convert §2.3): the market's
+    entity when it is consolidated (vc_entity consolidated = 1); the entity of the parent node that sells to it when the
+    market's entity is external (0); otherwise stop. Never assumed without the files."""
+    _f, tree, _t, _b = _read_rows(os.path.join(mdir, "sc_tree_master.csv"))
+    nodes = [r for r in tree if (r.get("product_name") or "").strip() == sku
+             and (r.get("node_type") or "").strip() == "leaf_out" and (r.get("region") or "").strip() == region]
+    if len(nodes) != 1:
+        raise CaseError(f"追加費用の法人が決まりません：{sku} × {region} が計画の木（sc_tree_master.csv）の leaf_out で "
+                        f"1 つに解決できません（{len(nodes)} 件）")
+    node = nodes[0]["node_name"].strip()
+    pa, pe = os.path.join(mdir, "vc_node_assignment.csv"), os.path.join(mdir, "vc_entity.csv")
+    if not (os.path.exists(pa) and os.path.exists(pe)):
+        raise CaseError(f"追加費用の法人が決まりません：{mdir} に vc_node_assignment.csv と vc_entity.csv が要ります"
+                        "（販路の法人と、連結の内か外かで決める）。直し方：費用を「評価しない」にするか、ファイルを置く")
+    _f, asg, _t, _b = _read_rows(pa)
+    _f, ent, _t, _b = _read_rows(pe)
+    cons = {(r.get("entity_id") or "").strip(): (r.get("consolidated") or "").strip() for r in ent}
+
+    def entity_of(n):
+        e = [(r.get("entity_id") or "").strip() for r in asg
+             if (r.get("node_id") or "").strip() == n and (r.get("product_id") or "").strip() == sku]
+        return e[0] if len(e) == 1 else None
+    e = entity_of(node)
+    flag = cons.get(e or "")
+    if flag == "1":
+        return e
+    if flag == "0":
+        par = [(r.get("parent_node") or "").strip() for r in tree if (r.get("node_name") or "").strip() == node
+               and (r.get("product_name") or "").strip() == sku]
+        parent = par[0] if len(par) == 1 else ""
+        pent = entity_of(parent) if parent else None
+        if pent and cons.get(pent) == "1":
+            return pent
+        raise CaseError(f"追加費用の法人が決まりません：販路 {node} の法人 {e} は外部ですが、その販路へ売る親のノード "
+                        f"{parent or '（不明）'} の連結の法人が vc_node_assignment.csv・vc_entity.csv で決まりません")
+    raise CaseError(f"追加費用の法人が決まりません：販路 {node}（{sku}）の法人 {e!r} が vc_node_assignment.csv・vc_entity.csv "
+                    "で連結の内か外か決まりません。直し方：費用を「評価しない」にするか、ファイルを直す")
+
+
+def promo_cost_row(mdir: str, promo: dict, cost: Optional[dict]) -> Optional[dict]:
+    """The cost row of one promotion row (promo_uplift) from the cost input: None for {"mode": "none"} (or no input);
+    {"mode": "zero"} = 0 yen fixed; {"mode": "amount", "weekly_amount", "currency"} = the weekly amount, converted to
+    the report currency once (wom.strategy.rules.fx_rate_for_weeks over the paid weeks; the text kept in the note).
+    The paid weeks are the promotion's weeks; count_outside_report = 0."""
+    mode = (cost or {}).get("mode", "none")
+    if mode not in PROMO_COST_MODES:
+        raise CaseError(f"追加費用の入力 {mode!r} は {list(PROMO_COST_MODES)} のどれでもありません")
+    if mode == "none":
+        return None
+    sku, region = (promo.get("sku_id") or "").strip(), (promo.get("region") or "").strip()
+    start, end = (promo.get("start_week") or "").strip(), (promo.get("end_week") or "").strip()
+    if (promo.get("measure_kind") or "").strip() != "promo_uplift":
+        raise CaseError("追加費用を結べるのは販促（promo_uplift）の行だけです")
+    _check_week(start, "販促の開始週")
+    _check_week(end, "販促の終了週")
+    weeks = _week_list(start, end)
+    if not weeks:
+        raise CaseError(f"販促の終了週 {end} が開始週 {start} より前です")
+    hq = promo_cost_currency(mdir)
+    if mode == "zero":
+        amount, text = "0", f"{PROMO_COST_RECORD} 0 {hq}/週（0 円と確定）"
+    else:
+        cur = str(cost.get("currency") or "").strip().upper()
+        raw = str(cost.get("weekly_amount") or "").strip()
+        if not cur:
+            raise CaseError("追加費用の通貨が空です。直し方：JPY・SGD などを入れる")
+        if not raw:
+            raise CaseError("追加費用の週額が空です。直し方：週額を入れる（0 円なら「0 円と確定」を選ぶ）")
+        v = Decimal(_num_text(raw, "追加費用の週額"))
+        if cur == hq:
+            yen = v
+            text = f"{PROMO_COST_RECORD} {_num_text(v, '週額')} {hq}/週（換算なし）"
+        else:
+            from wom.strategy import StrategyError
+            from wom.strategy import rules as RU
+            fp = os.path.join(mdir, "ppc_fx_rate.csv")
+            if not os.path.exists(fp):
+                raise CaseError(f"{fp} がありません（{cur} を {hq} に換算できない）")
+            _f, fx, _t, _b = _read_rows(fp)
+            try:
+                rate = RU.fx_rate_for_weeks(fx, cur, hq, weeks)
+            except StrategyError as e:
+                raise CaseError(f"追加費用の換算：{e}")
+            yen = v * rate
+            text = (f"{PROMO_COST_RECORD} {_num_text(v, '週額')} {cur}/週 × {_num_text(rate, 'レート')} {hq}/{cur} = "
+                    f"{_num_text(yen, '週額')} {hq}/週（ppc_fx_rate.csv、{start}〜{end}）")
+        amount = _num_text(yen, "追加費用の週額（換算後）")
+    return {"cost_item": promo_cost_item(sku, region, start), "entity": promo_cost_entity(mdir, sku, region),
+            "paid_start_week": start, "paid_end_week": end, "weekly_amount": amount, "currency": hq,
+            "note": promo_cost_note((promo.get("measure_id") or "").strip(), (promo.get("version") or "").strip(), text),
+            COUNT_OUTSIDE_COL: "0", DISPLAY_COL: ""}
+
+
+def _fixed_cost_path(ws_dir: str, cid: str) -> str:
+    """The cost premises file of the case (the one case.json names, else inputs/fixed_cost.csv)."""
+    cdir = case_dir(ws_dir, cid)
+    fc = (read_case(ws_dir, cid).get("inputs") or {}).get("fixed_cost")
+    return os.path.join(cdir, fc) if fc else os.path.join(cdir, "inputs", FIXED_COST_FILE)
+
+
+def read_fixed_cost(ws_dir: str, cid: str) -> List[dict]:
+    """The rows of the case's cost premises (values as text; optional columns present, blank when absent)."""
+    p = _fixed_cost_path(ws_dir, cid)
+    fc = (read_case(ws_dir, cid).get("inputs") or {}).get("fixed_cost")
+    if not fc or not os.path.exists(p):
+        return []
+    _f, rows, _t, _b = _read_rows(p)
+    return [{c: (r.get(c) or "").strip() for c in FIXED_COST_COLS + OPTIONAL_COST_COLS} for r in rows]
+
+
+def promo_cost_rows(ws_dir: str, cid: str) -> List[dict]:
+    """The case's cost rows tied to a promotion (D5)."""
+    return [r for r in read_fixed_cost(ws_dir, cid) if is_promo_cost_row(r)]
+
+
+def check_promo_cost_rows(mdir: str, cost_rows: List[dict], log_rows: List[dict]) -> None:
+    """Every D5 row of the cost premises must match its promotion (the save side's check, §3.4): the tag names a
+    promo_uplift of the log at its version, the cost code is made from it, the paid weeks are its weeks, the currency
+    is the report currency, count_outside_report is 0, the entity is the rule's. Also one cost row per promotion."""
+    promos = {(r.get("measure_id") or "").strip(): r for r in log_rows
+              if (r.get("measure_kind") or "").strip() == "promo_uplift"}
+    seen = {}
+    for r in cost_rows:
+        if not is_promo_cost_row(r):
+            continue
+        item = r.get("cost_item", "")
+        tag = promo_cost_tag(r.get("note", ""))
+        where = f"費用の前提の行 {item}"
+        if tag is None or parse_promo_cost_item(item) is None:
+            raise CaseError(f"{where}：販促に結ばれた費用は、費目コード（{PROMO_COST_PREFIX}:製品:販路:開始週）と note の印"
+                            f"（{PROMO_COST_TAG}; measure=…; version=…）の両方が要ります。直し方：「販促を加える…」で結ぶ")
+        p = promos.get(tag["measure"])
+        if p is None:
+            raise CaseError(f"{where}：結ばれた販促 {tag['measure']!r} が施策の記録の販促（promo_uplift）にありません。"
+                            "直し方：その行を除く（「この案では販促を実施しない…」は費用の行も一緒に外す）")
+        if tag["measure"] in seen:
+            raise CaseError(f"{where}：販促 {tag['measure']} に費用の行が 2 行あります（{seen[tag['measure']]}）。"
+                            "販促 1 件に追加費用は 1 費目")
+        seen[tag["measure"]] = item
+        want = {"cost_item": promo_cost_item(p["sku_id"].strip(), p["region"].strip(), p["start_week"].strip()),
+                "paid_start_week": p["start_week"].strip(), "paid_end_week": p["end_week"].strip(),
+                "currency": promo_cost_currency(mdir), COUNT_OUTSIDE_COL: "0",
+                "entity": promo_cost_entity(mdir, p["sku_id"].strip(), p["region"].strip())}
+        have = {k: (r.get(k) or "").strip() for k in want}
+        if have[COUNT_OUTSIDE_COL] == "":
+            have[COUNT_OUTSIDE_COL] = "0"
+        bad = [f"{k} {have[k]!r}（販促 {tag['measure']} からは {v!r}）" for k, v in want.items() if have[k] != v]
+        if tag["version"] != (p.get("version") or "").strip():
+            bad.append(f"印の版 {tag['version']!r}（販促 {tag['measure']} は {p.get('version')!r}）")
+        if bad:
+            raise CaseError(f"{where}：販促と合いません：{'、'.join(bad)}。販促に結ばれた費用で変えられるのは、週額"
+                            "（変更・空欄＝未設定・0）と、行を除くことだけです")
 
 
 def measure_launch_weeks(ws_dir: str, cid: str) -> Dict[str, str]:
@@ -1008,32 +1342,8 @@ def set_policy(ws_dir: str, cid: str, *, none: bool = False, allocation_file: st
     return case["inputs"]["policy"]
 
 
-def set_fixed_cost(ws_dir: str, cid: str, *, file: str = None, side: str = None, rows: List[dict] = None,
-                   clear: bool = False) -> Optional[str]:
-    """(e) cost premises (channel weekly fixed cost). Either rows (FIXED_COST_COLS), or a comparison
-    table of tool 2 (column case base/alt) and the side to take. weekly_amount blank = 未設定."""
-    _guard_not_running(ws_dir, cid)
-    cdir = case_dir(ws_dir, cid)
-    dst = os.path.join(cdir, "inputs", FIXED_COST_FILE)
-    case = read_case(ws_dir, cid)
-    if clear:
-        if os.path.exists(dst):
-            os.remove(dst)
-        case["inputs"]["fixed_cost"] = None
-        case.setdefault("changes", []).append({"at": _now(), "what": "fixed_cost", "cleared": True})
-        write_case(ws_dir, cid, case)
-        return None
-    if file:
-        fields, src_rows, _t, _b = _read_rows(file)
-        if "case" in fields:
-            if side not in ("base", "alt"):
-                raise CaseError(f"{file} は 2 案の表（case 列あり）です。直し方：side に base か alt を指定する")
-            src_rows = [r for r in src_rows if r["case"].strip() == side]
-            if not src_rows:
-                raise CaseError(f"{file}: case={side} の行がありません")
-        rows = src_rows
-    if not rows:
-        raise CaseError("費用の前提の行がありません")
+def _fixed_cost_checked(rows: List[dict]) -> List[dict]:
+    """The rows of the cost premises, checked and normalized (FIXED_COST_COLS + the optional columns)."""
     out = []
     seen = set()
     for i, r in enumerate(rows, start=1):
@@ -1057,10 +1367,82 @@ def set_fixed_cost(ws_dir: str, cid: str, *, file: str = None, side: str = None,
             raise CaseError(f"費用の前提：cost_item {x['cost_item']} が重複しています")
         seen.add(x["cost_item"])
         out.append(x)
-    cols = FIXED_COST_COLS + [c for c in OPTIONAL_COST_COLS if any(x[c] for x in out)]
+    return out
+
+
+def _write_fixed_cost(cdir: str, case: dict, out: List[dict]) -> Optional[str]:
+    """Write the cost premises of the case (case["inputs"]["fixed_cost"] is set; the caller writes case.json).
+    No rows: the file is removed and the case has no cost premises (段 D5: the last promo cost row taken out)."""
+    dst = os.path.join(cdir, "inputs", FIXED_COST_FILE)
+    fc = (case.get("inputs") or {}).get("fixed_cost")
+    if fc:
+        dst = os.path.join(cdir, fc)
+    if not out:
+        if os.path.exists(dst):
+            os.remove(dst)
+        case["inputs"]["fixed_cost"] = None
+        return None
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    cols = FIXED_COST_COLS + [c for c in OPTIONAL_COST_COLS if any(x.get(c) for x in out)]
     _write_rows(dst, cols, out, "\n", False)
     case["inputs"]["fixed_cost"] = os.path.relpath(dst, cdir).replace("\\", "/")
-    case.setdefault("changes", []).append({"at": _now(), "what": "fixed_cost", "rows": out})
+    return dst
+
+
+def set_fixed_cost(ws_dir: str, cid: str, *, file: str = None, side: str = None, rows: List[dict] = None,
+                   clear: bool = False) -> Optional[str]:
+    """(e) cost premises (channel weekly fixed cost). Either rows (FIXED_COST_COLS), or a comparison
+    table of tool 2 (column case base/alt) and the side to take. weekly_amount blank = 未設定.
+    段 D5: a row tied to a promotion (promo_add: code / measure_log_promo tag) must match its promotion
+    (check_promo_cost_rows); only its weekly amount can change, or the row be taken out. A changed amount is kept in
+    the history (before and after) and the note says the conversion text is of that time."""
+    _guard_not_running(ws_dir, cid)
+    cdir = case_dir(ws_dir, cid)
+    dst = os.path.join(cdir, "inputs", FIXED_COST_FILE)
+    case = read_case(ws_dir, cid)
+    if clear:
+        gone = [r for r in read_fixed_cost(ws_dir, cid) if is_promo_cost_row(r)]
+        if os.path.exists(dst):
+            os.remove(dst)
+        case["inputs"]["fixed_cost"] = None
+        rec = {"at": _now(), "what": "fixed_cost", "cleared": True}
+        if gone:
+            rec["promo_cost_removed"] = gone                       # 段 D5: the full text stays in the history
+        case.setdefault("changes", []).append(rec)
+        write_case(ws_dir, cid, case)
+        return None
+    if file:
+        fields, src_rows, _t, _b = _read_rows(file)
+        if "case" in fields:
+            if side not in ("base", "alt"):
+                raise CaseError(f"{file} は 2 案の表（case 列あり）です。直し方：side に base か alt を指定する")
+            src_rows = [r for r in src_rows if r["case"].strip() == side]
+            if not src_rows:
+                raise CaseError(f"{file}: case={side} の行がありません")
+        rows = src_rows
+    if not rows:
+        raise CaseError("費用の前提の行がありません")
+    out = _fixed_cost_checked(rows)
+    promo_changes = []
+    if any(is_promo_cost_row(x) for x in out):
+        mdir = os.path.join(cdir, "model")
+        log_rows = _read_rows(os.path.join(mdir, MEASURE_LOG))[1] if os.path.exists(os.path.join(mdir, MEASURE_LOG)) else []
+        check_promo_cost_rows(mdir, out, log_rows)
+    before = {r["cost_item"]: r for r in read_fixed_cost(ws_dir, cid) if is_promo_cost_row(r)}
+    for x in out:
+        b = before.get(x["cost_item"])
+        if b is not None and b["weekly_amount"] != x["weekly_amount"]:
+            if PROMO_COST_EDITED not in x["note"]:
+                x["note"] = f"{x['note']}; {PROMO_COST_EDITED}"
+            promo_changes.append({"cost_item": x["cost_item"], "weekly_amount": [b["weekly_amount"], x["weekly_amount"]]})
+    gone = [b for k, b in before.items() if k not in {x["cost_item"] for x in out}]
+    dst = _write_fixed_cost(cdir, case, out)
+    rec = {"at": _now(), "what": "fixed_cost", "rows": out}
+    if promo_changes:
+        rec["promo_cost_amounts"] = promo_changes
+    if gone:
+        rec["promo_cost_removed"] = gone
+    case.setdefault("changes", []).append(rec)
     write_case(ws_dir, cid, case)
     return dst
 
