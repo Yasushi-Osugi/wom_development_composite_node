@@ -521,6 +521,9 @@ def demand_method_lines(dm: Optional[dict], mb: Optional[dict] = None) -> List[s
         L.append(f"  {C.M02_HEADING}（M02 の組の入力値と丸め前後）：")
         for k, x in sorted(mb.items()):                  # the table's order (product x channel)
             L += ["    " + s for s in m02_pair_lines(k, x)]
+    if dm.get("selection"):                              # 段 U3：方式の案内の要約と版（採用の方式は最終の入力から）
+        from wom.cockpit import method_guide as G
+        L += G.selection_lines(dm)
     L.append("  ※ 説明だけを直しても、実行し直しは要らない（実行の入力に入らない）")
     return L
 

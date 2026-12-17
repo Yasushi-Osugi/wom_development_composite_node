@@ -1,0 +1,579 @@
+{
+ "workspace": "output\\demand_stepU3\\ws",
+ "parent": "C02",
+ "guided_case": "C03",
+ "unguided_case": "C04",
+ "guide_writes_nothing": true,
+ "guide_answers": {
+  "COS_Cream:SG_Distributor": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Cream:SG_EC": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Cream:SG_Store": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Cream:TH_Distributor": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Serum:SG_Distributor": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Serum:SG_EC": {
+   "data": {
+    "steady": "none",
+    "visits": "observed",
+    "trial": "assumed",
+    "purchase": "assumed",
+    "units": "estimated"
+   },
+   "route": "trial_route_only",
+   "structure": ""
+  },
+  "COS_Serum:SG_Store": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  },
+  "COS_Serum:TH_Distributor": {
+   "data": {
+    "steady": "assumed",
+    "visits": "none",
+    "trial": "none",
+    "purchase": "none",
+    "units": "none"
+   },
+   "route": "unknown",
+   "structure": ""
+  }
+ },
+ "guide_result_text": [
+  "■ COS_Cream:SG_Distributor　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Cream:SG_EC　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Cream:SG_Store　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Cream:TH_Distributor　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Serum:SG_Distributor　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Serum:SG_EC　候補：M02",
+  "  M01：不足",
+  "    足りないデータ：通常時の週販：資料も仮定値も未準備 → 用意するもの：通常時（追加施策の前）の製品×販路×週の販売個数。卸への出荷・店舗補充・初期陳列を含めない。欠品で抑えられた実績は補正した推計と分ける。資料が無ければ、仮定値を明示して置く（教育用・探索用）",
+  "  M02：候補",
+  "    適用の理由：来店件数：実績・観測資料がある／試用実施率：仮定値を置いて試す／試用後購入率：仮定値を置いて試す／購入来店 1 件当たり個数：推計資料がある／試用経由の対象経路：試用経由の部分評価／1 lot＝24 個（cpu_size。案のモデルから）",
+  "  注意：M02（部分評価）：試用経由の部分だけを表し、店舗全体の需要・採算を表さない。例：試用経由 60 個・試用なし 40 個のとき、M02 の 60 個は店舗全体の 100 個の評価ではない。全体を評価するには「対象の購入がすべて試用経由」という条件が要る。",
+  "  注意：M02 にブランド倍率を重ねない。",
+  "  注意：M01 と M02 を比べるときは、含める購入経路をそろえる。",
+  "  注意：仮定値で置く項目：試用実施率・試用後購入率（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Serum:SG_Store　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）",
+  "■ COS_Serum:TH_Distributor　候補：M01",
+  "  M01：候補",
+  "    適用の理由：通常時の週販：仮定値を置いて試す",
+  "  M02：適用条件未確認",
+  "    適用の理由：1 lot＝24 個（cpu_size。案のモデルから）",
+  "    足りないデータ：来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+  "    足りないデータ：試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+  "    足りないデータ：試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+  "    足りないデータ：購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数",
+  "    対象外・未確認の理由：試用経路の有無・範囲が分からない（データがそろっていても候補にしない）",
+  "  注意：仮定値で置く項目：通常時の週販（値の性質の初期値は仮定。仮定であることを記録に残す）"
+ ],
+ "initial_values": {
+  "COS_Cream:SG_Distributor": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Cream:SG_EC": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Cream:SG_Store": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Cream:TH_Distributor": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Serum:SG_Distributor": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Serum:SG_EC": {
+   "method": "M02",
+   "scope": "試用経由の販売だけを評価する（部分評価）",
+   "visits_nature": "",
+   "trial_nature": "仮定",
+   "purchase_nature": "仮定",
+   "units_nature": "推計",
+   "steady_nature": "仮定"
+  },
+  "COS_Serum:SG_Store": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  },
+  "COS_Serum:TH_Distributor": {
+   "method": "M01",
+   "scope": "",
+   "visits_nature": "",
+   "trial_nature": "",
+   "purchase_nature": "",
+   "units_nature": "",
+   "steady_nature": "仮定"
+  }
+ },
+ "preview_guided": "新しい案の需要：全体 4,056 lot（1,384 行・8 組）\n製品 × 販路の合計：COS_Cream:SG_Distributor 754、COS_Cream:SG_EC 299、COS_Cream:SG_Store 416、COS_Cream:TH_Distributor 299、COS_Serum:SG_Distributor 897、COS_Serum:SG_EC 455、COS_Serum:SG_Store 546、COS_Serum:TH_Distributor 390\n複製元 C02 との需要の差：なし（需要 CSV がバイト単位で同じ）\n保存する施策の記録：16 行（開店 8・立ち上がり 8）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順\n保存する方式の入力（demand_method_inputs.csv）：1 行（M02 の組）。入力 ID は M02:製品:販路、版 v1\n■ 試用経由モデル（M02 の組。基本数量は来店件数・率・個数から。丸め前＝立ち上がり・販促を掛けた後、丸めの直前）\n  COS_Serum:SG_EC　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Serum:SG_EC@v1、出典の種類 assumption）\n    来店件数／週 600（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（観測）\n    基本数量：72 個／週 ÷ cpu_size 24 ＝ 丸め前 3 lot／週（定常週の丸め後 3 lot）\n    丸め差（丸め後−丸め前）：累計 +6.5 lot、定常週 143 週の最大の相対差 0.0%\n引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）\n計画・利益：保存・実行・比較の後に算定（この確認では計算しない）",
+ "save_guided": "C02 を元に C03（G 案内から）を作った（M01 定常週販型＋M02 来店・試用・購入型（組ごと）。需要 4,056 lot）。方式の案内（guide-v1）の記録を残した。未実行。実行してから並べる",
+ "selection": {
+  "guide_version": "guide-v1",
+  "target": {
+   "parent": "C02",
+   "pairs": [
+    "COS_Serum:SG_Store",
+    "COS_Serum:SG_EC",
+    "COS_Serum:SG_Distributor",
+    "COS_Cream:SG_Store",
+    "COS_Cream:SG_EC",
+    "COS_Cream:SG_Distributor",
+    "COS_Serum:TH_Distributor",
+    "COS_Cream:TH_Distributor"
+   ],
+   "cpu_size": 24
+  },
+  "pairs": [
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Store",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_EC",
+    "answers": {
+     "data": {
+      "steady": "none",
+      "visits": "observed",
+      "trial": "assumed",
+      "purchase": "assumed",
+      "units": "estimated"
+     },
+     "route": "trial_route_only",
+     "structure": ""
+    },
+    "candidates": [
+     "M02"
+    ],
+    "status": {
+     "M01": "short",
+     "M02": "candidate"
+    },
+    "missing": {
+     "M01": [
+      "通常時の週販：資料も仮定値も未準備 → 用意するもの：通常時（追加施策の前）の製品×販路×週の販売個数。卸への出荷・店舗補充・初期陳列を含めない。欠品で抑えられた実績は補正した推計と分ける。資料が無ければ、仮定値を明示して置く（教育用・探索用）"
+     ]
+    },
+    "guide_method": "M02",
+    "guide_scope": "trial_route_only",
+    "final_method": "M02",
+    "final_scope": "trial_route_only",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Distributor",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Store",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_EC",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Distributor",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "TH_Distributor",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "TH_Distributor",
+    "answers": {
+     "data": {
+      "steady": "assumed",
+      "visits": "none",
+      "trial": "none",
+      "purchase": "none",
+      "units": "none"
+     },
+     "route": "unknown",
+     "structure": ""
+    },
+    "candidates": [
+     "M01"
+    ],
+    "status": {
+     "M01": "candidate",
+     "M02": "unconfirmed"
+    },
+    "missing": {
+     "M02": [
+      "来店件数：資料も仮定値も未準備 → 用意するもの：対象の店舗・期間の延べ来店件数（週当たり）。複数店舗は件数を合計してから率を出す",
+      "試用実施率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用した来店件数と来店件数（率だけでなく分子・分母）",
+      "試用後購入率：資料も仮定値も未準備 → 用意するもの：対象 SKU を試用し、その来店で購入した来店件数と、試用した来店件数",
+      "購入来店 1 件当たり個数：資料も仮定値も未準備 → 用意するもの：上記の購入で売れた対象 SKU の個数と、その購入来店件数"
+     ]
+    },
+    "guide_method": "M01",
+    "guide_scope": "",
+    "final_method": "M01",
+    "final_scope": "",
+    "reason": ""
+   }
+  ],
+  "deviations": [
+   {
+    "id": "nature:COS_Serum:SG_EC:units_nature",
+    "kind": "nature",
+    "pair": "COS_Serum:SG_EC",
+    "guide": "推計",
+    "final": "観測",
+    "item": "units",
+    "source": "店舗の購入記録（POS）",
+    "calc": "購入した個数 ÷ 購入した来店",
+    "period": "2026-W10〜W21",
+    "reason": "購入記録で数えられた"
+   }
+  ],
+  "parent_notices": []
+ },
+ "same_demand_bytes": true,
+ "sha256_demand": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "same_input_hashes": true,
+ "unapplied_reasons": [
+  "案内の複製元 C02 と、今の複製元 C01 が違う"
+ ],
+ "notes_height_px": 101
+}

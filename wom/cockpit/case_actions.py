@@ -1173,7 +1173,7 @@ def m01_entries(rows: List[dict]) -> Result:
     return Result(True, "", {"entries": out})
 
 
-def _m01_token(ws: str, parent: str, name: str, entries: dict, method: dict) -> str:
+def _m01_token(ws: str, parent: str, name: str, entries: dict, method: dict, guide: Optional[dict] = None) -> str:
     """The confirmation is valid for these inputs, this parent and the parent's files as they were (model/, inputs/,
     the inputs of case.json) and the workspace's periods."""
     import hashlib
@@ -1190,7 +1190,8 @@ def _m01_token(ws: str, parent: str, name: str, entries: dict, method: dict) -> 
                        "entries": {f"{k[0]}:{k[1]}": v for k, v in sorted(entries.items())},
                        "method": {k: str((method or {}).get(k) or "").strip() for k in C.METHOD_TEXT_COLS},
                        "files": files, "parent_inputs": C.read_case(ws, parent).get("inputs"),
-                       "periods": [w.get("demand_period"), w.get("report_period")]},
+                       "periods": [w.get("demand_period"), w.get("report_period")],
+                       **({"guide": guide} if guide is not None else {})},          # 段 U3：案内の答え・記録も
                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
@@ -1247,7 +1248,7 @@ def m02_preview_lines(mb: dict) -> List[str]:
     return L
 
 
-def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict) -> Result:
+def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, guide: Optional[dict] = None) -> Result:
     """段 U1: the new M01 case made in a temporary workspace (nothing of the workspace is written): the demand total,
     the totals per product x market, the difference from the parent, and the token that allows saving."""
     g = _guard(ws, parent)
@@ -1257,15 +1258,16 @@ def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict)
     if not e.ok:
         return e
     try:
-        b = C.preview_m01_case(ws, parent, name, e.data["entries"], method)
-        tok = _m01_token(ws, parent, name, e.data["entries"], method)
+        b = C.preview_m01_case(ws, parent, name, e.data["entries"], method, guide)
+        tok = _m01_token(ws, parent, name, e.data["entries"], method, guide)
     except C.CaseError as ex:
         return Result(False, f"{ex}（確かめただけ。保存していない）")
     return Result(True, _m01_text(ws, parent, b), {"token": tok, "preview": {k: v for k, v in b.items()
                                                                             if not k.endswith("_bytes")}})
 
 
-def save_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, token: Optional[str]) -> Result:
+def save_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, token: Optional[str],
+             guide: Optional[dict] = None) -> Result:
     """Save the new case (cases.create_m01_case: the same build as the preview). Needs the token of a preview of the
     same inputs on the same parent files."""
     g = _guard(ws, parent)
@@ -1275,17 +1277,40 @@ def save_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, to
     if not e.ok:
         return e
     try:
-        if not token or token != _m01_token(ws, parent, name, e.data["entries"], method):
+        if not token or token != _m01_token(ws, parent, name, e.data["entries"], method, guide):
             return Result(False, M01_STALE)
     except C.CaseError as ex:
         return Result(False, str(ex))
-    r = _call(C.create_m01_case, ws, parent, name, e.data["entries"], method, ok_message="")
+    r = _call(C.create_m01_case, ws, parent, name, e.data["entries"], method, guide, ok_message="")
     if r.ok:
         b = r.data["result"]
         r.data["id"] = b["id"]
         label = (C.demand_method(ws, b["id"]) or {}).get("label") or C.M01_LABEL     # 段 U2：M02 を含む案はその方式名
         r.message = (f"{parent} を元に {b['id']}（{name.strip()}）を作った（{label}。需要 {b['total_lots']:,} lot）。"
-                     "未実行。実行してから並べる")
+                     + (f"方式の案内（{guide.get('version')}）の記録を残した。" if guide is not None else "")
+                     + "未実行。実行してから並べる")
+    return r
+
+
+# ── 段 U3：方式の案内（何も書かない） ─────────────────────────────────────────────────────
+def guide_start(ws: str, parent: str, keep: Optional[dict] = None) -> Result:
+    """The guide for `parent`: its products x channels and cpu_size (read only). The answers of `keep` stay for the
+    pairs that are still there. Nothing of the workspace is written."""
+    from wom.cockpit import method_guide as G
+    try:
+        g = G.new_guide(ws, parent, keep)
+    except C.CaseError as e:
+        return Result(False, str(e))
+    return Result(True, "", {"guide": g})
+
+
+def set_selection_texts(ws: str, cid: str, texts: dict) -> Result:
+    g = _guard(ws, cid)
+    if g:
+        return g
+    r = _call(C.set_selection_texts, ws, cid, texts, ok_message="")
+    if r.ok:
+        r.message = f"{cid}：方式の案内の記録の文を直した（{len(r.data['result']['changes'])} 件）。実行し直しは要らない"
     return r
 
 

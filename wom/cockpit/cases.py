@@ -1908,14 +1908,24 @@ def _write_log_file(path: str, rows: List[dict]) -> None:
             wr.writerow({c: r.get(c, "") for c in LOG_COLS})
 
 
-def build_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+def build_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict,
+                   guide: Optional[dict] = None) -> dict:
     """Make the M01 case in ws_dir: copy_case -> the measure log from the inputs -> set_measure_log (tool B) -> the
     business record (inputs.demand_method) and its change record. Used on a temporary copy of the workspace (by
-    preview_m01_case and create_m01_case). Returns {"id", "total_lots", "rows", "order", "parent"}."""
+    preview_m01_case and create_m01_case). Returns {"id", "total_lots", "rows", "order", "parent"}.
+    段 U3: `guide` = the method guide's state when the case is made from the guide; its record (selection) is checked
+    first (method_guide.check_selection: unapplied, unselected pairs, differences without a record) and kept in
+    inputs.demand_method.selection (not part of the run's inputs)."""
     if not (name or "").strip():
         raise CaseError("新しい案の名前が空です。直し方：名前を入れる")
     info = m01_parent_check(ws_dir, parent)
     order = demand_key_order(ws_dir, parent)
+    sel = None
+    if guide is not None:
+        from wom.cockpit import method_guide as G
+        cpu, _why = G.case_cpu_size(ws_dir, parent)
+        sel = G.check_selection(guide, parent, order, entries, cpu, initial_entries(ws_dir, parent),
+                                str((method or {}).get("reason") or ""))
     m01_check_inputs(order, entries, method)
     rows = m01_log_rows(order, entries)
     mrows = m02_input_rows(order, entries)
@@ -1965,11 +1975,15 @@ def build_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dic
               "methods": [M01_METHOD if m == "M01" else M02_METHOD for m in used], **texts, "basis": basis}
     else:
         head, dm = M01_METHOD, {**M01_METHOD, "label": M01_LABEL, **texts, "basis": basis}
+    if sel is not None:                                  # 段 U3：案内の記録（実行の hash に入らない）
+        dm["selection"] = sel
     case["inputs"][DEMAND_METHOD] = dm
     ch = {"at": _now(), "what": DEMAND_METHOD, **head, "from_case": parent, **texts,
           "measure_log_sha256": _sha256_file(os.path.join(cdir, "model", MEASURE_LOG)), "total_lots": res["total_lots"]}
     if mrows:
         ch["method_inputs_sha256"] = _sha256_file(os.path.join(cdir, "model", METHOD_INPUTS))
+    if sel is not None:
+        ch["guide_version"] = sel["guide_version"]
     case["changes"].append(ch)
     write_case(ws_dir, cid, case)
     return {"id": cid, "total_lots": res["total_lots"], "rows": rows, "order": order, "parent": parent,
@@ -1996,12 +2010,13 @@ def _in_temp(tmp: str, ws_dir: str, fn, *a):
         raise CaseError(str(e).replace(tmp, os.path.abspath(ws_dir)).replace(tmp.replace("\\", "/"), ws_dir))
 
 
-def preview_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+def preview_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict,
+                     guide: Optional[dict] = None) -> dict:
     """The M01 case made in a temporary workspace (nothing of ws_dir is written): build_m01_case's result plus the
     new demand CSV's bytes and the parent's."""
     tmp = _temp_workspace(ws_dir, parent)
     try:
-        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method)
+        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method, guide)
         b["method_base"] = method_base(tmp, b["id"])                 # 段 U2：丸め前後（M02 の組だけ。無ければ None）
         b["demand_bytes"] = open(os.path.join(tmp, b["id"], "model", DEMAND), "rb").read()
         b["parent_demand_bytes"] = open(os.path.join(case_dir(ws_dir, parent), "model", DEMAND), "rb").read()
@@ -2011,7 +2026,8 @@ def preview_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, d
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def create_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict) -> dict:
+def create_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dict], method: dict,
+                    guide: Optional[dict] = None) -> dict:
     """Save the M01 case: build it in a temporary workspace, copy it into ws_dir under a stage name (not a case id),
     set its id and the absolute paths of the trace's two informational fields, then rename it to the next case id in
     one step. On any stop nothing is left as a case (a stage folder that could not be removed is not counted by
@@ -2020,7 +2036,7 @@ def create_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, di
     ws_dir = os.path.abspath(ws_dir)
     tmp = _temp_workspace(ws_dir, parent)
     try:
-        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method)
+        b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method, guide)
         _guard_not_running(ws_dir, parent)
         ids = case_ids(ws_dir)
         new = f"C{max(int(_ID_RE.match(i).group(1)) for i in ids) + 1:02d}"
@@ -2083,5 +2099,47 @@ def set_demand_method_text(ws_dir: str, cid: str, texts: Dict[str, str]) -> dict
     for k, (_a, b) in diff.items():
         dm[k] = b
     case.setdefault("changes", []).append({"at": _now(), "what": "demand_method_text", "changes": diff})
+    write_case(ws_dir, cid, case)
+    return {"changes": diff}
+
+
+SELECTION_TEXT_FIELDS = ("reason", "source", "calc", "period")     # 段 U3：selection で後から直せる文（方式・範囲は変えない）
+
+
+def set_selection_texts(ws_dir: str, cid: str, texts: Dict[str, Dict[str, str]]) -> dict:
+    """段 U3: change the texts of the guide's record (inputs.demand_method.selection): per difference from the guide
+    (its id) the reason, source, calculation and period. The adopted method and scope are not here (they come from the
+    final inputs); not part of the run's inputs. Recorded in the change history (what = demand_method_selection_text)."""
+    _guard_not_running(ws_dir, cid)
+    case = read_case(ws_dir, cid)
+    sel = ((case.get("inputs") or {}).get(DEMAND_METHOD) or {}).get("selection")
+    if not sel:
+        raise CaseError(f"案 {cid} には方式の案内の記録（selection）がありません")
+    devs = {d["id"]: d for d in sel.get("deviations") or []}
+    diff = {}
+    for did, fields in (texts or {}).items():
+        if did not in devs:
+            raise CaseError(f"案内と違う選択 {did!r} はありません（あるのは {sorted(devs)}）")
+        for f, v in (fields or {}).items():
+            if f not in SELECTION_TEXT_FIELDS:
+                raise CaseError(f"{f!r} は変えられません（変えられるのは理由・出所・算出方法・対象期間の文だけ。方式・範囲・"
+                                "値の性質は最終の入力から記録する）")
+            v = str(v or "").strip()
+            if not v:
+                raise CaseError(f"{did} の {f} が空です。直し方：書く")
+            if v != devs[did].get(f, ""):
+                diff.setdefault(did, {})[f] = [devs[did].get(f, ""), v]
+    if not diff:
+        raise CaseError("記録の文は今と同じです（変える文がありません）")
+    for did, fs in diff.items():
+        for f, (_a, b) in fs.items():
+            devs[did][f] = b
+            if f == "reason":
+                devs[did].pop("reason_from", None)
+                if devs[did].get("kind") == "method":                   # 組ごとの「選んだ理由」もそろえる
+                    for p in sel.get("pairs") or []:
+                        if f"{p['sku_id']}:{p['region']}" == devs[did].get("pair"):
+                            p["reason"] = b
+    case.setdefault("changes", []).append({"at": _now(), "what": "demand_method_selection_text", "changes": diff})
     write_case(ws_dir, cid, case)
     return {"changes": diff}
