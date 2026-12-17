@@ -2136,6 +2136,7 @@ def set_selection_texts(ws_dir: str, cid: str, texts: Dict[str, Dict[str, str]])
             devs[did][f] = b
             if f == "reason":
                 devs[did].pop("reason_from", None)
+                devs[did].pop("reason_confirmed", None)             # 段 U4a：組ごとの理由を書いたら代用の確かめは要らない
                 if devs[did].get("kind") == "method":                   # 組ごとの「選んだ理由」もそろえる
                     for p in sel.get("pairs") or []:
                         if f"{p['sku_id']}:{p['region']}" == devs[did].get("pair"):

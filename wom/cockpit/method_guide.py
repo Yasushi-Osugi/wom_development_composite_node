@@ -151,6 +151,11 @@ TEXT = {
                     "（「需要の最初の案を作る…」で選ぶまで先へ進めない）。入力済みの数値・開店週・根拠はそのまま。",
     "unapplied": "案内の結果は未適用",
     "unapplied_fix": "直し方：「方式の案内…」を開き直して確かめる（再評価）か、「案内を外す」",
+    # 段 U4a（H2）：組ごとの理由が空欄で、事業の記録の「選んだ理由」を代用するとき
+    "confirm_common": "この理由（事業の記録の「選んだ理由」）は、この組にも当てはまる",
+    "confirm_common_note": "組ごとの理由を空欄にするときだけ要る。確かめは、この組・採用した方式・理由の本文に結び付く（どれかを"
+                           "変えたら確かめ直す）",
+    "reason_from_common": "事業の記録の「選んだ理由」",
 }
 
 
@@ -354,7 +359,7 @@ def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict]
             continue
         if fm not in r["candidates"]:
             out.append({"id": f"method:{pk}", "kind": "method", "pair": pk, "guide": "・".join(r["candidates"]) or "候補なし",
-                        "final": fm, "fields": ("reason",), "required": ()})
+                        "final": fm, "fields": ("reason",), "required": (), "confirm_common": True})
         if fm == "M02" and r["guide_scope"] and _entry(e, "scope") and _entry(e, "scope") != r["guide_scope"]:
             out.append({"id": f"scope:{pk}", "kind": "scope", "pair": pk, "guide": r["guide_scope"],
                         "final": _entry(e, "scope"), "fields": ("reason",), "required": ("reason",)})
@@ -372,6 +377,18 @@ def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict]
 
 DEVIATION_FIELDS = {"reason": "理由", "source": "出所", "calc": "算出方法", "period": "対象期間"}
 DEVIATION_KINDS = {"method": "方式", "scope": "範囲", "nature": "値の性質"}
+
+
+def common_reason_binding(pair: str, method: str, common_reason: str) -> dict:
+    """段 U4a（H2）: what the confirmation 「この理由は、この組にも当てはまる」 is bound to: the pair, the adopted method and
+    the text of the common reason (事業の記録の「選んだ理由」). Changing any of them makes the confirmation stale."""
+    return {"pair": pair, "method": method, "reason": (common_reason or "").strip()}
+
+
+def common_reason_confirmed(rec: Optional[dict], pair: str, method: str, common_reason: str) -> bool:
+    """The confirmation in the record of a difference of method holds for this pair, method and common reason."""
+    c = (rec or {}).get("confirmed")
+    return bool(c) and bool((common_reason or "").strip()) and c == common_reason_binding(pair, method, common_reason)
 
 
 def deviation_label(d: dict) -> str:
@@ -432,6 +449,15 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
         miss = [DEVIATION_FIELDS[f] for f in d["required"] if not str((recs.get(d["id"]) or {}).get(f) or "").strip()]
         if miss:
             lack.append(f"{deviation_label(d)}（{'・'.join(miss)}）")
+    unconf = []                                    # 段 U4a（H2）：共通の理由を代用する組は、組ごとに確かめる
+    for d in devs:
+        if d.get("confirm_common") and not str((recs.get(d["id"]) or {}).get("reason") or "").strip() and \
+                not common_reason_confirmed(recs.get(d["id"]), d["pair"], d["final"], method_reason):
+            unconf.append(deviation_label(d))
+    if unconf:
+        problems.append(f"組ごとの方式の理由が空欄で、{TEXT['reason_from_common']}がこの組にも当てはまることを確かめていません："
+                        f"{'、'.join(unconf)}（確かめは、この組・採用した方式・理由の本文に結び付く。どれかを変えたら確かめ直す）。"
+                        f"直し方：組ごとの理由を書くか、「{TEXT['confirm_common']}」にチェックする")
     if lack:
         problems.append(f"案内と違う選択の記録が足りません：{'、'.join(lack)}。直し方：「案内と違う選択」の欄に書く（値の性質を"
                         "案内と変えるときは出所・算出方法・対象期間・変更理由。確かめる操作だけで仮定値が観測値になることは無い）")
@@ -466,7 +492,8 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
             x[f] = str(rec.get(f) or "").strip()
         if d["kind"] == "method" and not x["reason"]:
             x["reason"] = (method_reason or "").strip()
-            x["reason_from"] = "事業の記録の「選んだ理由」"
+            x["reason_from"] = TEXT["reason_from_common"]
+            x["reason_confirmed"] = True                 # 段 U4a（H2）：この組にも当てはまると本人が確かめた
         out_devs.append(x)
     return {"guide_version": guide.get("version") or GUIDE_VERSION,
             "target": {"parent": parent, "pairs": [pair_key(k) for k in order], "cpu_size": cpu_size},
@@ -492,6 +519,8 @@ def selection_lines(dm: dict) -> List[str]:
                  + (f"（{C.SCOPE_SHORT.get(scope, scope)}）" if scope else ""))
     for d in sel.get("deviations") or []:
         rec = "・".join(f"{DEVIATION_FIELDS[f]} {d[f]}" for f in ("source", "calc", "period", "reason") if d.get(f))
+        if d.get("reason_from"):
+            rec += f"。理由は{d['reason_from']}" + ("で、この組にも当てはまると確かめた" if d.get("reason_confirmed") else "")
         L.append(f"    案内と違う選択：{deviation_label(d)}（{rec}）")
     for n in sel.get("parent_notices") or []:
         L.append(f"    複製元との違い（確かめた）：{n}")

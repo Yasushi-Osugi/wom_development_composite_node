@@ -216,6 +216,9 @@ def test_method_other_than_the_guide_is_recorded(ws):
     a, _pv = _make(ws)
     g = _guide(ws, a, **{EC_PK: ans("none", "assumed", "trial_route_only")})          # 候補は M02 だけ
     rows = _rows()                                                                  # EC も M01 を選ぶ
+    pv = A.preview_m01(ws, a, "G", rows, METHOD, g)                                 # 段 U4a：共通の理由の代用は確かめが要る
+    assert not pv.ok and "この組にも当てはまることを確かめていません" in pv.message and EC_PK in pv.message
+    g["records"] = {f"method:{EC_PK}": {"confirmed": G.common_reason_binding(EC_PK, "M01", METHOD["reason"])}}
     pv = A.preview_m01(ws, a, "G", rows, METHOD, g)
     assert pv.ok, pv.message
     sv = A.save_m01(ws, a, "G", rows, METHOD, pv.data["token"], g)
@@ -223,7 +226,7 @@ def test_method_other_than_the_guide_is_recorded(ws):
     sel = C.demand_method(ws, sv.data["id"])["selection"]
     d = [x for x in sel["deviations"] if x["kind"] == "method"]
     assert d == [{"id": f"method:{EC_PK}", "kind": "method", "pair": EC_PK, "guide": "M02", "final": "M01",
-                  "reason": METHOD["reason"], "reason_from": "事業の記録の「選んだ理由」"}]
+                  "reason": METHOD["reason"], "reason_from": "事業の記録の「選んだ理由」", "reason_confirmed": True}]
     p = next(x for x in sel["pairs"] if (x["sku_id"], x["region"]) == EC)
     assert p["candidates"] == ["M02"] and p["final_method"] == "M01" and p["reason"] == METHOD["reason"]
     # 理由を書けば、その理由が残る
@@ -518,6 +521,186 @@ def test_screen_notes_stay_visible(ws):
         for _ in range(5):
             root.update()
         assert scr.notes_height() >= scr.NOTES_MIN_HEIGHT - 2
+        scr.destroy()
+    finally:
+        root.destroy()
+
+
+# ── 段 U4a ─────────────────────────────────────────────────────────────────────────────────
+def test_u4a_h1_selection_after_reopen_and_copy(ws):
+    """H1: the guide's record of a saved case shows in ② after the workspace is opened again, and for its copy. The
+    guide's answers are not saved by themselves (only with the case)."""
+    _a, b, _g, _r = _guided_case(ws)
+    c = A.copy(ws, b, "写し").data["id"]
+    root = _tk_root()
+    if root is None:
+        pytest.skip("no display available for tkinter")
+    try:
+        from wom.cockpit.compare_screen import CompareScreen
+        for cid in (b, c):
+            scr = CompareScreen(root, ws)                       # 作業を開き直す（新しい画面で読む）
+            root.update()
+            scr.select(cid)
+            root.update()
+            text = scr.inputs.get("1.0", "end")
+            assert "方式の案内（guide-v1" in text and f"{EC_PK}　候補 M02／採用 M02" in text, cid
+            scr.destroy()
+    finally:
+        root.destroy()
+    assert not [f for f in os.listdir(ws) if "guide" in f.lower()]                   # 案内の答えだけを置くファイルは無い
+
+
+def _method_dev_case(ws):
+    a, _pv = _make(ws)
+    g = _guide(ws, a, **{EC_PK: ans("none", "assumed", "trial_route_only")})          # 候補は M02 だけ、EC は M01 を選ぶ
+    return a, g, _rows()
+
+
+def test_u4a_h2_confirmation_is_bound_to_pair_method_and_text(ws):
+    a, g, rows = _method_dev_case(ws)
+    did = f"method:{EC_PK}"
+    bad = {"別の組": G.common_reason_binding("COS_Cream:SG_EC", "M01", METHOD["reason"]),
+           "別の方式": G.common_reason_binding(EC_PK, "M02", METHOD["reason"]),
+           "別の本文": G.common_reason_binding(EC_PK, "M01", "前の理由")}
+    for why, conf in bad.items():
+        g["records"] = {did: {"confirmed": conf}}
+        pv = A.preview_m01(ws, a, "G", rows, METHOD, g)
+        assert not pv.ok and "確かめていません" in pv.message, why
+    g["records"] = {did: {"confirmed": G.common_reason_binding(EC_PK, "M01", METHOD["reason"])}}
+    assert A.preview_m01(ws, a, "G", rows, METHOD, g).ok
+    # 共通の理由の本文を変えると、確かめは無効（確かめ直す）
+    m2 = {**METHOD, "reason": METHOD["reason"] + "（追記）"}
+    pv = A.preview_m01(ws, a, "G", rows, m2, g)
+    assert not pv.ok and "確かめていません" in pv.message
+    # 組ごとの理由を書けば、確かめは要らない
+    g["records"] = {did: {"reason": "週販の試験販売の結果がある"}}
+    assert A.preview_m01(ws, a, "G", rows, m2, g).ok
+    # 共通の理由が空なら、確かめても代用できない
+    g["records"] = {did: {"confirmed": G.common_reason_binding(EC_PK, "M01", "")}}
+    assert not G.common_reason_confirmed(g["records"][did], EC_PK, "M01", "")
+
+
+def test_u4a_h2_preview_token_and_input_hashes(ws):
+    a, g, rows = _method_dev_case(ws)
+    did = f"method:{EC_PK}"
+    g["records"] = {did: {"confirmed": G.common_reason_binding(EC_PK, "M01", METHOD["reason"])}}
+    pv = A.preview_m01(ws, a, "G", rows, METHOD, g)
+    assert pv.ok, pv.message
+    # 確かめ・理由を変えたら、前の確認印では保存できない（確かめ直す）
+    g2 = json.loads(json.dumps(g))
+    g2["records"] = {did: {"reason": "週販の試験販売の結果がある"}}
+    assert not A.save_m01(ws, a, "G", rows, METHOD, pv.data["token"], g2).ok
+    sv1 = A.save_m01(ws, a, "G", rows, METHOD, pv.data["token"], g)
+    assert sv1.ok, sv1.message
+    pv2 = A.preview_m01(ws, a, "G2", rows, METHOD, g2)
+    sv2 = A.save_m01(ws, a, "G2", rows, METHOD, pv2.data["token"], g2)
+    assert sv2.ok, sv2.message
+    b1, b2 = sv1.data["id"], sv2.data["id"]
+    # 計算の入力は同じ：理由・確かめの記録だけの違いでは input_hashes は変わらない（再実行を求めない）
+    assert C.input_hashes(ws, b1) == C.input_hashes(ws, b2)
+    d1 = C.demand_method(ws, b1)["selection"]["deviations"][0]
+    d2 = C.demand_method(ws, b2)["selection"]["deviations"][0]
+    assert d1["reason_confirmed"] is True and "reason_confirmed" not in d2 and "reason_from" not in d2
+    # 複製で写る・② に出る
+    c = A.copy(ws, b1, "写し").data["id"]
+    assert C.demand_method(ws, c)["selection"]["deviations"][0] == d1
+    text = "\n".join(V.demand_method_lines(C.demand_method(ws, c)))
+    assert "理由は事業の記録の「選んだ理由」で、この組にも当てはまると確かめた" in text
+    # 後から組ごとの理由を書くと、代用の記録は外れる
+    assert A.set_selection_texts(ws, b1, {d1["id"]: {"reason": "組ごとの理由"}}).ok
+    d1b = C.demand_method(ws, b1)["selection"]["deviations"][0]
+    assert d1b["reason"] == "組ごとの理由" and "reason_confirmed" not in d1b and "reason_from" not in d1b
+    assert C.input_hashes(ws, b1) == C.input_hashes(ws, b2)
+
+
+def test_u4a_h2_old_case_without_confirmation_reads(ws):
+    _a, b, _g, _r = _guided_case(ws)
+    case = C.read_case(ws, b)
+    case["inputs"][C.DEMAND_METHOD]["selection"]["deviations"] = [      # 段 U3 の形（確かめの記録なし）
+        {"id": f"method:{EC_PK}", "kind": "method", "pair": EC_PK, "guide": "M02", "final": "M01",
+         "reason": METHOD["reason"], "reason_from": "事業の記録の「選んだ理由」"}]
+    C.write_case(ws, b, case)
+    text = "\n".join(V.demand_method_lines(C.demand_method(ws, b)))
+    assert "理由は事業の記録の「選んだ理由」）" in text and "確かめた" not in text.split("理由は事業の記録")[1].split("\n")[0]
+    c = A.copy(ws, b, "写し")
+    assert c.ok, c.message
+
+
+def test_u4a_h2_screen_confirmation(ws):
+    a, g, _rows_ = _method_dev_case(ws)
+    root = _tk_root()
+    if root is None:
+        pytest.skip("no display available for tkinter")
+    try:
+        from wom.cockpit.compare_screen import CompareScreen
+        scr = CompareScreen(root, ws)
+        root.update()
+        scr.select(a)
+        h = scr.apply_guide(g)
+        root.update()
+        for k in h["method_vars"]:
+            h["method_vars"][k].set("M01")
+        h["choice"]()
+        h["name"].insert(0, "G 確かめ")
+        for k, w in h["method"].items():
+            w.insert(0, METHOD[k])
+        h["invalidate"]()
+        did = f"method:{EC_PK}"
+        var, cb, _p, _m = h["guide_view"]["confirms"][did]
+        assert cb.cget("text") == G.TEXT["confirm_common"] and not var.get()
+        pv = h["preview_fn"]()
+        assert not pv.ok and "確かめていません" in pv.message
+        cb.invoke()                                                  # この組にも当てはまる
+        assert var.get()
+        pv = h["preview_fn"]()
+        assert pv.ok, pv.message
+        assert h["save_button"].instate(["!disabled"])
+        h["method"]["reason"].insert("end", "（追記）")                 # 共通の理由の本文を変える
+        h["invalidate"]()
+        assert not var.get()                                         # 確かめは外れる
+        assert h["save_button"].instate(["disabled"]) and h["state"]["token"] is None
+        pv = h["preview_fn"]()
+        assert not pv.ok and "確かめていません" in pv.message
+        cb.invoke()
+        pv = h["preview_fn"]()
+        assert pv.ok, pv.message
+        assert h["save_fn"]().ok
+        d = C.demand_method(ws, scr.selected)["selection"]["deviations"]
+        assert d[0]["reason_confirmed"] is True and d[0]["reason"].endswith("（追記）")
+        scr.destroy()
+    finally:
+        root.destroy()
+
+
+def test_u4a_h3_unused_cells_say_so(ws):
+    a, _pv = _make(ws)
+    root = _tk_root()
+    if root is None:
+        pytest.skip("no display available for tkinter")
+    try:
+        from wom.cockpit.compare_screen import CompareScreen
+        scr = CompareScreen(root, ws)
+        root.update()
+        scr.select(a)
+        scr._dlg_m01(a)
+        h = scr._m01_dialog
+        lab = h["unused_labels"][STORE]
+        mc = h["m02_cells"][STORE]
+        assert "この方式では計算に使いません" in lab.cget("text") and "M02 の欄" in lab.cget("text")
+        assert mc["visits_per_week"].instate(["disabled"])
+        h["method_vars"][STORE].set("M02")
+        mc["visits_per_week"].insert(0, "600")
+        assert "この方式では計算に使いません" in lab.cget("text") and "定常の週販" in lab.cget("text")
+        steady = h["cells"][STORE]["steady"].get()
+        assert steady and h["cells"][STORE]["steady"].instate(["disabled"])
+        row = [r for r in h["rows"]() if (r["sku_id"], r["region"]) == STORE][0]
+        assert row["steady"] == "" and row["visits_per_week"] == "600"       # 使わない欄は空欄で送る（U3 のまま）
+        h["method_vars"][STORE].set("M01")
+        assert h["cells"][STORE]["steady"].get() == steady                   # 戻すと値が見える
+        assert mc["visits_per_week"].get() == "600" and mc["visits_per_week"].instate(["disabled"])
+        assert "M02 の欄" in lab.cget("text")
+        h["method_vars"][STORE].set("")
+        assert lab.cget("text") == ""
         scr.destroy()
     finally:
         root.destroy()

@@ -1486,6 +1486,9 @@ class CompareScreen(ttk.Frame):
         self._mvalues_dialog = h
 
     M01_AGAIN = "入力が変わりました。保存の前に、もう一度「需要を確かめる（書かない）」を押してください"
+    # 段 U4a（H3）：選んだ方式が計算に使わない欄（文字で示す。灰色は補助）
+    UNUSED_TEXT = {"M01": "この方式では計算に使いません：下の行（M02 の欄）",
+                   "M02": "この方式では計算に使いません：この行の「定常の週販」「値の性質（定常）」"}
 
     # ── 段 U1：需要の最初の案を作る（M01 定常週販型） ─────────────────────────────────
     def _dlg_m01(self, parent: Optional[str] = None):
@@ -1558,8 +1561,11 @@ class CompareScreen(ttk.Frame):
         only_m01 = ("steady", "steady_nature")                     # 段 U3（N9）：M01 だけが使う欄
         only_m02 = C.M02_ENTRY_COLS                                  # M02 だけが使う欄
 
-        def lock(allc: dict, m: str):
-            """N9: the cells of the method the pair does not use are disabled (values kept, not sent)."""
+        def lock(allc: dict, m: str, lab=None):
+            """N9: the cells of the method the pair does not use are disabled (values kept, not sent). 段 U4a（H3）: and
+            the pair says so in words (the grey of a disabled cell is only a help)."""
+            if lab is not None:
+                lab.configure(text=self.UNUSED_TEXT.get(m, ""))
             for c, w in allc.items():
                 if c == "method":
                     continue
@@ -1583,7 +1589,7 @@ class CompareScreen(ttk.Frame):
             msg.configure(text="" if f.ok else f"この案は複製元にできません：{f.message}")
             for w in tf.winfo_children():
                 w.destroy()
-            h["cells"], h["m02_cells"], h["method_vars"] = {}, {}, {}
+            h["cells"], h["m02_cells"], h["method_vars"], h["unused_labels"] = {}, {}, {}, {}
             first = [("key", "製品 × 販路", ""), ("method", "方式", "M01／M02")] + A.M01_FIELDS
             for j, (col, lab, unit) in enumerate(first):
                 ttk.Label(tf, text=lab + (f"\n（{unit}）" if unit else ""), justify="center").grid(row=0, column=j, padx=2)
@@ -1625,7 +1631,10 @@ class CompareScreen(ttk.Frame):
                     w.grid(row=row, column=j, padx=2, pady=1, columnspan=4 if col == "scope" else 1, sticky="w")
                     cells[col] = w
                 allc = dict(cells)
-                mv.trace_add("write", lambda *_a, allc=allc, mv=mv: lock(allc, mv.get()))
+                # 段 U4a（H3）：使わない欄を文字で示す（組の上の行の、範囲の列の上の空き）
+                unused = ttk.Label(tf, text="", foreground="#8a4b00", wraplength=360, justify="left")
+                unused.grid(row=r0, column=len(first), columnspan=4, sticky="w", padx=2)
+                mv.trace_add("write", lambda *_a, allc=allc, mv=mv, lab=unused: lock(allc, mv.get(), lab))
                 e0 = init.get(k) or {}
                 for col, w in cells.items():                     # the values first, then the method (it locks cells)
                     v = e0.get(col, "")
@@ -1633,7 +1642,8 @@ class CompareScreen(ttk.Frame):
                         continue
                     put(w, C.SCOPE_LABELS.get(v, v) if col == "scope" else v)
                 put(cells["method"], e0.get("method") or "M01")
-                lock(allc, mv.get())
+                lock(allc, mv.get(), unused)
+                h.setdefault("unused_labels", {})[k] = unused
                 # cells：M01 の列（U1 のまま）、m02_cells：方式と M02 の列（段 U2）
                 h["m02_cells"][k] = {c: cells.pop(c) for c in ("method",) + C.M02_ENTRY_COLS}
                 h["cells"][k] = cells
@@ -1665,6 +1675,7 @@ class CompareScreen(ttk.Frame):
         b.grid(row=2, column=0, columnspan=2, sticky="e", padx=6, pady=6)
 
         def invalidate(*_a):
+            h.get("sync_confirms", lambda: None)()          # 段 U4a（H2）：理由の本文を変えたら、組ごとの確かめを外す
             if state["token"]:
                 pv.set(self.M01_AGAIN)
             state["token"] = None
@@ -1733,6 +1744,7 @@ class CompareScreen(ttk.Frame):
         gf = h["guide_frame"]
         for w in gf.winfo_children():
             w.destroy()
+        h["sync_confirms"] = lambda: None
         g = h.get("guide")
         bar = ttk.Frame(gf)
         bar.grid(row=0, column=0, sticky="w")
@@ -1771,7 +1783,8 @@ class CompareScreen(ttk.Frame):
         recs = g.setdefault("records", {})
         if devs:
             ttk.Label(gf, text="案内と違う選択（記録に残す。値の性質を変えるときは出所・算出方法・対象期間・変更理由。確かめる操作"
-                               "だけで仮定値が観測値になることは無い。方式の理由を空欄にすると事業の記録の「選んだ理由」を記録する）：",
+                               "だけで仮定値が観測値になることは無い。方式の理由を空欄にすると事業の記録の「選んだ理由」を記録する。そのときは、"
+                               "その理由がこの組にも当てはまるかを組ごとに確かめる）：",
                       wraplength=1100, justify="left").grid(row=row, column=0, sticky="w")
             row += 1
             view["entries"] = {}
@@ -1793,6 +1806,33 @@ class CompareScreen(ttk.Frame):
                     sv.trace_add("write", typed)
                     en._wom_var = sv                                  # keep the variable alive with the entry
                     view["entries"][(dv["id"], f)] = en
+                if dv.get("confirm_common"):                # 段 U4a（H2）：共通の理由を代用するなら、組ごとに確かめる
+                    cf = ttk.Frame(gf)
+                    cf.grid(row=row, column=0, sticky="w", padx=28)
+                    row += 1
+                    common = h["method"]["reason"].get()
+                    var = tk.BooleanVar(value=G.common_reason_confirmed(recs.get(dv["id"]), dv["pair"], dv["final"],
+                                                                         common))
+
+                    def confirmed(did=dv["id"], pair=dv["pair"], fm=dv["final"], var=var):
+                        if var.get():
+                            recs.setdefault(did, {})["confirmed"] = G.common_reason_binding(
+                                pair, fm, h["method"]["reason"].get())
+                        else:
+                            recs.setdefault(did, {}).pop("confirmed", None)
+                        h["invalidate"]()
+                    cb = ttk.Checkbutton(cf, text=G.TEXT["confirm_common"], variable=var, command=confirmed)
+                    cb.pack(side="left")
+                    ttk.Label(cf, text="（" + G.TEXT["confirm_common_note"] + "）", foreground="#555").pack(side="left")
+                    view.setdefault("confirms", {})[dv["id"]] = (var, cb, dv["pair"], dv["final"])
+
+        def sync_confirms():
+            """段 U4a（H2）: a confirmation that no longer matches the common reason's text is shown unchecked."""
+            for did, (var, _cb, pair, fm) in (view.get("confirms") or {}).items():
+                ok = G.common_reason_confirmed(recs.get(did), pair, fm, h["method"]["reason"].get())
+                if bool(var.get()) != ok:
+                    var.set(ok)
+        h["sync_confirms"] = sync_confirms
         notices = G.parent_notices(g, res, C.initial_entries(self.ws, par) if order else {})
         view["notices"] = notices
         if notices:

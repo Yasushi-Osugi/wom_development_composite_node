@@ -1,0 +1,39 @@
+{
+ "workspace": "output\\demand_stepU4a\\ws",
+ "parent": "C02",
+ "guided_case": "C03",
+ "unguided_case": "C04",
+ "h3_unused_text": {
+  "COS_Cream:SG_Distributor": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Cream:SG_EC": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Cream:SG_Store": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Cream:TH_Distributor": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Serum:SG_Distributor": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Serum:SG_EC": "この方式では計算に使いません：下の行（M02 の欄）",
+  "COS_Serum:SG_Store": "この方式では計算に使いません：この行の「定常の週販」「値の性質（定常）」",
+  "COS_Serum:TH_Distributor": "この方式では計算に使いません：下の行（M02 の欄）"
+ },
+ "h3_after_back_to_M01": "この方式では計算に使いません：下の行（M02 の欄）",
+ "h2_preview_without_confirmation": "案内から入った案を確かめられません：組ごとの方式の理由が空欄で、事業の記録の「選んだ理由」がこの組にも当てはまることを確かめていません：COS_Serum:SG_EC の方式：案内 M02 → 入力 M01（確かめは、この組・採用した方式・理由の本文に結び付く。どれかを変えたら確かめ直す）。直し方：組ごとの理由を書くか、「この理由（事業の記録の「選んだ理由」）は、この組にも当てはまる」にチェックする（確かめただけ。保存していない）",
+ "h2_after_reason_change": {
+  "checked": false,
+  "save_enabled": false,
+  "message": "入力が変わりました。保存の前に、もう一度「需要を確かめる（書かない）」を押してください"
+ },
+ "h2_preview_after_reason_change": "案内から入った案を確かめられません：組ごとの方式の理由が空欄で、事業の記録の「選んだ理由」がこの組にも当てはまることを確かめていません：COS_Serum:SG_EC の方式：案内 M02 → 入力 M01（確かめは、この組・採用した方式・理由の本文に結び付く。どれかを変えたら確かめ直す）。直し方：組ごとの理由を書くか、「この理由（事業の記録の「選んだ理由」）は、この組にも当てはまる」にチェックする（確かめただけ。保存していない）",
+ "h2_preview": "新しい案の需要：全体 4,056 lot（1,384 行・8 組）\n製品 × 販路の合計：COS_Cream:SG_Distributor 754、COS_Cream:SG_EC 299、COS_Cream:SG_Store 416、COS_Cream:TH_Distributor 299、COS_Serum:SG_Distributor 897、COS_Serum:SG_EC 455、COS_Serum:SG_Store 546、COS_Serum:TH_Distributor 390\n複製元 C02 との需要の差：なし（需要 CSV がバイト単位で同じ）\n保存する施策の記録：16 行（開店 8・立ち上がり 8）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順\n引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）\n計画・利益：保存・実行・比較の後に算定（この確認では計算しない）",
+ "h2_save": "C02 を元に C03（G 共通の理由を確かめた）を作った（M01 定常週販型。需要 4,056 lot）。方式の案内（guide-v1）の記録を残した。未実行。実行してから並べる",
+ "selection_deviations": [
+  {
+   "id": "method:COS_Serum:SG_EC",
+   "kind": "method",
+   "pair": "COS_Serum:SG_EC",
+   "guide": "M02",
+   "final": "M01",
+   "reason": "通常時の週販が販路ごとにほぼ一定と置ける（M01）（SG_EC も同じ）",
+   "reason_from": "事業の記録の「選んだ理由」",
+   "reason_confirmed": true
+  }
+ ],
+ "same_input_hashes": true
+}
