@@ -3,7 +3,7 @@ title: 需要計画の上位方針：事業の特徴から需要生成方式を�
 version: v0.1
 date: 2026-12-12
 author: Claude君（骨組み。GPT君の初稿・GPT-MC君の業務確認の後に、中身を足す）
-status: 運用中（段 A〜D5・U1・U2 完了、U3〔方式の案内〕を設計中）。上位設計の初稿は `docs/design/drafts/WOM_DemandPlanning_UpperArchitecture_Draft_v0.1.md`、業務条件は `docs/design/drafts/WOM_DemandPlanning_M01M02_BusinessReview_v0.1.md`
+status: 運用中（段 A〜D5・U1〜U3 完了、次は U4〔初めて使う人の確認〕）。上位設計の初稿は `docs/design/drafts/WOM_DemandPlanning_UpperArchitecture_Draft_v0.1.md`、業務条件は `docs/design/drafts/WOM_DemandPlanning_M01M02_BusinessReview_v0.1.md`
 role: 設計 Claude君・実装 Code君が、個別の依頼書の前に読む「共通の上位方針」の正本。各依頼書の「上位方針との接続」の節は、この文書を参照する
 ---
 
@@ -28,11 +28,11 @@ role: 設計 Claude君・実装 Code君が、個別の依頼書の前に読む�
 
 ## 2. 現在地（2026-12-17）
 
-**段 A〜D5 と段 U1（M01）・U2（M02）が完成。** 下の表の「再利用する部品」は、上位機能のために作り直さない。
+**段 A〜D5 と段 U1（M01）・U2（M02）・U3（方式の案内）が完成。** 下の表の「再利用する部品」は、上位機能のために作り直さない。
 
 | 上位機能で必要なもの | 現在の対応 | 状態 |
 |---|---|---|
-| 事業を整理し、方式を選ぶ（段階 1〜2） | なし | **今後の設計対象** |
+| 事業を整理し、方式を選ぶ（段階 1〜2） | **U3（案内型）：M01・M02 の適用条件と必要データを示し、通常週販の準備状況・試用経路の範囲・購買構造の注記への答えから、方式ごとに独立して「候補／不足／適用条件未確認」を示す。点数・業種名は使わず、案内は何も書かない。候補が 1 つの組だけ方式を最初の案の画面へ受け渡し、両方が候補の組は利用者が選ぶ。購買構造から数量を算出する方式は未実装と明示。案内と異なる選択は理由とともに記録**（設計 `requests/WOM_DemandPlanning_StepU3_MethodGuide_v0.1.md`、報告 `docs/development/WOM_DemandPlanning_StepU3_Report.md`。2026-12-17 完成。条件表は仮説で、実店舗の検証は未実施） | 案内型で完成。**次は U4（初めて使う人・外部の人の確認）** |
 | 数量の根拠を設定し、最初の案を作る（段階 3〜5） | **U1（M01）：画面から、製品×販路ごとの開店週・定常の週販・立ち上がり・値の性質・出典の種類と事業の記録を入れて、最初の案を作る**（設計 `requests/WOM_DemandPlanning_StepU1_M01InitialCase_v0.1.md`、報告 `docs/development/WOM_DemandPlanning_StepU1_Report.md`）。化粧品の需要 CSV とバイト一致。**U2（M02）：製品×販路ごとに M01 か M02（来店・試用・購入型）を選び、同じ案に混在できる。** 来店件数・試用率・購入率・1 件当たり個数から基本量を積み上げ、丸め差・試用経由の範囲を表示し、率の変更から施策・方式の入力の行まで追跡できる（設計 `requests/WOM_DemandPlanning_StepU2_M02_v0.1.md`、報告 `docs/development/WOM_DemandPlanning_StepU2_Report.md`） | M01 は完成（2026-12-16）、M02 は完成（2026-12-17）。**方式の選定（段 U3）は今後** |
 | 週次需要を生成する | 段 B・C・C2（定常需要・開店・立ち上がり・販路間移動・販促・反動減） | 再利用（「定常週販型」の計算は既にある） |
 | 施策を編集・追加・除外する | D3（値の変更）・D4（販促の追加・除外） | 再利用 |
