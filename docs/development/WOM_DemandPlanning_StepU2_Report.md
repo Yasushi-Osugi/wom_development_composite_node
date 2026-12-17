@@ -7,11 +7,11 @@ handoff:
   start_sha: d91ef2b
   request: requests/RequestLetter_DemandPlanning_StepU2_M02_to_CodeKun.md（v0.3）
   acceptance: "設計書 §5 の 1〜10、5b(i)〜(iv)"
-  status: "実装済み。受入 1〜9 と 5b は合格。10 は大杉さんの Windows 確認（§6）待ち"
+  status: "完了。受入 1〜10 と 5b は合格（10 は大杉さんが 2026-12-17 に Windows で確認、§6.1）"
   stop_reasons: []
   open_items:
     - "申し送り N1〜N8（§5）"
-  next: owner   # Windows 確認 → commit
+  next: design   # 段 U3（方式の案内）
 ---
 
 # 報告：需要計画 段 U2 — M02（来店・試用・購入型）で需要の最初の案を作る
