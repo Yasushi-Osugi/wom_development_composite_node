@@ -1,0 +1,185 @@
+{
+ "workspace": "output\\demand_stepU2\\ws",
+ "m01_case": "C02",
+ "m02_equivalent_case": "C03",
+ "same_bytes": true,
+ "sha256_m01": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "sha256_m02": "b9ae795e4a713cd880a5b35cb41035106b227b0e2b9d12c37b0c519c619d829e",
+ "rows": 1384,
+ "lots": 4056,
+ "keys": 8,
+ "preview_m02": "新しい案の需要：全体 4,056 lot（1,384 行・8 組）\n製品 × 販路の合計：COS_Cream:SG_Distributor 754、COS_Cream:SG_EC 299、COS_Cream:SG_Store 416、COS_Cream:TH_Distributor 299、COS_Serum:SG_Distributor 897、COS_Serum:SG_EC 455、COS_Serum:SG_Store 546、COS_Serum:TH_Distributor 390\n複製元 C02 との需要の差：なし（需要 CSV がバイト単位で同じ）\n保存する施策の記録：16 行（開店 8・立ち上がり 8）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順\n保存する方式の入力（demand_method_inputs.csv）：8 行（M02 の組）。入力 ID は M02:製品:販路、版 v1\n■ 試用経由モデル（M02 の組。基本数量は来店件数・率・個数から。丸め前＝立ち上がり・販促を掛けた後、丸めの直前）\n  COS_Cream:SG_Distributor　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Cream:SG_Distributor@v1、出典の種類 assumption）\n    来店件数／週 1000（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：120 個／週 ÷ cpu_size 24 ＝ 丸め前 5 lot／週（定常週の丸め後 5 lot）\n    丸め差（丸め後−丸め前）：累計 +6.5 lot、定常週 143 週の最大の相対差 0.0%\n  COS_Cream:SG_EC　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Cream:SG_EC@v1、出典の種類 assumption）\n    来店件数／週 400（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：48 個／週 ÷ cpu_size 24 ＝ 丸め前 2 lot／週（定常週の丸め後 2 lot）\n    丸め差（丸め後−丸め前）：累計 +0 lot、定常週 143 週の最大の相対差 0.0%\n  COS_Cream:SG_Store　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Cream:SG_Store@v1、出典の種類 assumption）\n    来店件数／週 600（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：72 個／週 ÷ cpu_size 24 ＝ 丸め前 3 lot／週（定常週の丸め後 3 lot）\n    丸め差（丸め後−丸め前）：累計 +6.5 lot、定常週 130 週の最大の相対差 0.0%\n  COS_Cream:TH_Distributor　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Cream:TH_Distributor@v1、出典の種類 assumption）\n    来店件数／週 600（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：72 個／週 ÷ cpu_size 24 ＝ 丸め前 3 lot／週（定常週の丸め後 3 lot）\n    丸め差（丸め後−丸め前）：累計 +6.5 lot、定常週 91 週の最大の相対差 0.0%\n  COS_Serum:SG_Distributor　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Serum:SG_Distributor@v1、出典の種類 assumption）\n    来店件数／週 1200（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：144 個／週 ÷ cpu_size 24 ＝ 丸め前 6 lot／週（定常週の丸め後 6 lot）\n    丸め差（丸め後−丸め前）：累計 +0 lot、定常週 143 週の最大の相対差 0.0%\n  COS_Serum:SG_EC　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Serum:SG_EC@v1、出典の種類 assumption）\n    来店件数／週 600（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：72 個／週 ÷ cpu_size 24 ＝ 丸め前 3 lot／週（定常週の丸め後 3 lot）\n    丸め差（丸め後−丸め前）：累計 +6.5 lot、定常週 143 週の最大の相対差 0.0%\n  COS_Serum:SG_Store　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Serum:SG_Store@v1、出典の種類 assumption）\n    来店件数／週 800（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：96 個／週 ÷ cpu_size 24 ＝ 丸め前 4 lot／週（定常週の丸め後 4 lot）\n    丸め差（丸め後−丸め前）：累計 +0 lot、定常週 130 週の最大の相対差 0.0%\n  COS_Serum:TH_Distributor　試用経由モデル：試用経由の販売だけを評価する（部分評価）　（M02:COS_Serum:TH_Distributor@v1、出典の種類 assumption）\n    来店件数／週 800（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：96 個／週 ÷ cpu_size 24 ＝ 丸め前 4 lot／週（定常週の丸め後 4 lot）\n    丸め差（丸め後−丸め前）：累計 +0 lot、定常週 91 週の最大の相対差 0.0%\n引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）\n計画・利益：保存・実行・比較の後に算定（この確認では計算しない）",
+ "save_m02": "C02 を元に C03（E M02 等価）を作った（M02 来店・試用・購入型。需要 4,056 lot）。未実行。実行してから並べる",
+ "demand_method_m02": {
+  "method_id": "M02",
+  "version": "v1",
+  "label": "M02 来店・試用・購入型",
+  "methods": [
+   {
+    "method_id": "M02",
+    "version": "v1"
+   }
+  ],
+  "business": "化粧品（美容液・クリーム）を SG・TH の直営店・EC・卸で売る（教育用）",
+  "reason": "通常時の週販が販路ごとにほぼ一定と置ける（M01）",
+  "assumptions": "定常の週販・立ち上がりとも教育用の仮定（サンプル README の A7・A8）",
+  "basis": [
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Store",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Serum:SG_Store"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_EC",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Serum:SG_EC"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_Distributor",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Serum:SG_Distributor"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Store",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Cream:SG_Store"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_EC",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Cream:SG_EC"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "SG_Distributor",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Cream:SG_Distributor"
+   },
+   {
+    "sku_id": "COS_Serum",
+    "region": "TH_Distributor",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Serum:TH_Distributor"
+   },
+   {
+    "sku_id": "COS_Cream",
+    "region": "TH_Distributor",
+    "steady_nature": "",
+    "ramp_nature": "仮定",
+    "evidence_class": "assumption",
+    "note": "教育用の仮定（来店件数・率は通常時の値。販促の効果を含めていない）",
+    "method": "M02",
+    "visits_nature": "観測",
+    "trial_nature": "仮定",
+    "purchase_nature": "仮定",
+    "units_nature": "推計",
+    "scope": "trial_route_only",
+    "input_id": "M02:COS_Cream:TH_Distributor"
+   }
+  ]
+ },
+ "rate_change": {
+  "base": "C04",
+  "alt": "C05",
+  "attribution_rows": 143,
+  "w20": [
+   {
+    "sku_id": "COS_Serum",
+    "region": "SG_EC",
+    "week": "2027-W20",
+    "qty_a": "3",
+    "qty_b": "4",
+    "diff": "1",
+    "rows_a": "LAUNCH:COS_Serum:SG_EC@v1;M02:COS_Serum:SG_EC@v1",
+    "rows_b": "LAUNCH:COS_Serum:SG_EC@v1;M02:COS_Serum:SG_EC@v1",
+    "cause_rows": "M02:COS_Serum:SG_EC",
+    "cause_note": "M02:COS_Serum:SG_EC の 試用率 0.10 → 0.12 により、この週は 3 → 4"
+   }
+  ],
+  "cause_message": "M02:COS_Serum:SG_EC の 試用率 0.10 → 0.12 により、この週は 3 → 4",
+  "method_notes": [
+   "C04 は試用経由モデル（M02）の組を含む：COS_Serum:SG_EC（試用経由の部分評価）",
+   "C05 は試用経由モデル（M02）の組を含む：COS_Serum:SG_EC（試用経由の部分評価）",
+   "⚠ 丸め差が大きい組を含む比較は、優劣をそのまま採択理由にしない（保留）：COS_Serum:SG_EC",
+   "丸め差の目安（10%）は定常週だけの補助の判定。警告が無いことは、丸めの影響が小さい証明ではない"
+  ]
+ },
+ "rounding": {
+  "case": "C06",
+  "preview": "新しい案の需要：全体 4,043 lot（1,384 行・8 組）\n製品 × 販路の合計：COS_Cream:SG_Distributor 754、COS_Cream:SG_EC 299、COS_Cream:SG_Store 416、COS_Cream:TH_Distributor 299、COS_Serum:SG_Distributor 897、COS_Serum:SG_EC 442、COS_Serum:SG_Store 546、COS_Serum:TH_Distributor 390\n複製元 C02 との需要の差：-13 lot（4,056 → 4,043）。COS_Serum:SG_EC -13（13 週）\n保存する施策の記録：16 行（開店 8・立ち上がり 8）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順\n保存する方式の入力（demand_method_inputs.csv）：1 行（M02 の組）。入力 ID は M02:製品:販路、版 v1\n■ 試用経由モデル（M02 の組。基本数量は来店件数・率・個数から。丸め前＝立ち上がり・販促を掛けた後、丸めの直前）\n  COS_Serum:SG_EC　試用経由モデル：対象 SKU の購入はすべて試用経由（店舗全体の需要として使う。その仮定を記録）　（M02:COS_Serum:SG_EC@v1、出典の種類 assumption）\n    来店件数／週 500（観測）・試用実施率 0.2（仮定）・試用後購入率 0.5（仮定）・購入来店 1 件当たり個数 1.2（推計）\n    基本数量：60 個／週 ÷ cpu_size 24 ＝ 丸め前 2.5 lot／週（定常週の丸め後 3 lot）\n    丸め差（丸め後−丸め前）：累計 +68.25 lot、定常週 143 週の最大の相対差 20.0%　⚠ 丸め差が大きい\n  ⚠ 丸め差が大きい：COS_Serum:SG_EC。丸め差が大きい組を含む比較は、優劣をそのまま採択理由にしない（保留）\n引き継ぐ条件：上の「複製元の条件」のとおり（需要だけを作り直す）\n計画・利益：保存・実行・比較の後に算定（この確認では計算しない）",
+  "method_notes_vs_m01": [
+   "C06 は試用経由モデル（M02）の組を含む：COS_Serum:SG_EC（対象 SKU の購入はすべて試用経由（店舗全体の需要として使う。その仮定を記録））",
+   "経路の確認：M01（定常の週販）は購入経路を区別しない。M02 の範囲が「試用経由の販売だけ」なら、比べている需要に含めた購入経路が同じかを確かめる（自動では検査しない）：COS_Serum:SG_EC",
+   "⚠ 丸め差が大きい組を含む比較は、優劣をそのまま採択理由にしない（保留）：COS_Serum:SG_EC",
+   "丸め差の目安（10%）は定常週だけの補助の判定。警告が無いことは、丸めの影響が小さい証明ではない"
+  ]
+ }
+}
