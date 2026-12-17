@@ -955,6 +955,41 @@ def inventory_text(fv: dict) -> str:
     return "、".join(parts) + f"、計 {lb:,} → {la:,}（{_pct(lb, la)}）"
 
 
+def _method_input_rows(ws: str, cid: str) -> Dict[str, dict]:
+    """段 U2: the case's method inputs by input_id ({} when the case has none)."""
+    p = os.path.join(C.case_dir(ws, cid), "model", C.METHOD_INPUTS)
+    if not os.path.exists(p):
+        return {}
+    d = _csv(p, dtype=str, keep_default_na=False)
+    return {r["input_id"]: dict(r) for _, r in d.iterrows()}
+
+
+def method_input_diffs(ws: str, base: str, alt: str) -> List[str]:
+    """段 U2: the 要点's 違い for the method inputs (M02). The values compare as numbers (0.10 and 0.1 are the
+    same); the natures and the scope as text. The basis text is left out (the measure log line covers the notes)."""
+    from decimal import Decimal, InvalidOperation
+    xb, xa = _method_input_rows(ws, base), _method_input_rows(ws, alt)
+    out = []
+    for iid in sorted(set(xb) | set(xa)):
+        x, y = xb.get(iid), xa.get(iid)
+        if x is None or y is None:
+            out.append(f"方式の入力 {iid}（基準 {'なし' if x is None else 'あり'}、相手 {'なし' if y is None else 'あり'}）")
+            continue
+        for c in C.M02_VALUE_COLS:
+            try:
+                same = Decimal(x.get(c, "").strip()) == Decimal(y.get(c, "").strip())
+            except InvalidOperation:
+                same = x.get(c, "").strip() == y.get(c, "").strip()
+            if not same:
+                out.append(f"方式の入力 {iid} の{C.M02_VALUE_LABELS[c]}（基準 {x.get(c)}、相手 {y.get(c)}）")
+        names = {n: f"{C.M02_VALUE_LABELS[v]}の値の性質" for v, n in zip(C.M02_VALUE_COLS, C.M02_NATURE_COLS)}
+        for c in C.M02_NATURE_COLS + ("scope",):
+            if (x.get(c) or "").strip() != (y.get(c) or "").strip():
+                sb, sa = ((C.SCOPE_SHORT.get(v, v) if c == "scope" else v) or "なし" for v in (x.get(c), y.get(c)))
+                out.append(f"方式の入力 {iid} の{names.get(c, '範囲')}（基準 {sb}、相手 {sa}）")
+    return out
+
+
 def summary(ws: str, base: str, alt: str, cmp: dict) -> List[dict]:
     """Five paragraphs of the comparison, built from numbers already on the screen. Never says which is better."""
     B, A = side_label("base", base), side_label("alt", alt)
@@ -980,6 +1015,7 @@ def summary(ws: str, base: str, alt: str, cmp: dict) -> List[dict]:
         diffs.append(f"需要の元（基準 {names[ib['demand_source']]}、相手 {names[ia['demand_source']]}）")
     elif ib["demand_source"] == C.SRC_MEASURE_LOG and ib["measure_log_sha256"] != ia["measure_log_sha256"]:
         diffs.append("施策の記録（違う行は比較の measure_log_diff.csv）")
+    diffs += method_input_diffs(ws, base, alt)                   # 段 U2：方式の入力（M02）の値の違い
     late = notes_changed_after_compare(ws, base, alt)
     if late:
         diffs.append(f"（根拠の文は比べた後に変わった（数字は同じ）：{'、'.join(late)}）")

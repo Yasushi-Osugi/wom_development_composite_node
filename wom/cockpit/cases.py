@@ -1643,6 +1643,7 @@ M02_LABEL = "M02 来店・試用・購入型"
 M02_HEADING = "試用経由モデル"
 SCOPE_LABELS = {"trial_route_only": "試用経由の販売だけを評価する（部分評価）",
                 "all_via_trial": "対象 SKU の購入はすべて試用経由（店舗全体の需要として使う。その仮定を記録）"}
+SCOPE_SHORT = {"trial_route_only": "試用経由の部分評価", "all_via_trial": "すべて試用経由"}     # 要点の短い言い方
 M02_VALUE_LABELS = {"visits_per_week": "来店件数／週", "trial_rate": "試用実施率", "purchase_rate_after_trial": "試用後購入率",
                     "units_per_purchase_visit": "購入来店 1 件当たり個数"}
 M02_LOG_FILE_NOTE = "画面の M02 の入力から組み立てた方式の入力（一時ファイル。案の model/demand_method_inputs.csv に置いた）"

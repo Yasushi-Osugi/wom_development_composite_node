@@ -186,6 +186,19 @@ def test_mixed_case_and_initial_table(ws):
     assert "base" not in t["trace"]["COS_Serum:SG_Store"][-1]                     # only the M02 pair's weeks
 
 
+def test_save_message_names_the_method(ws):
+    # 大杉さんの Windows 確認で発見：M02 の組を含む案でも、保存の文が「M01 定常週販型」だった
+    rows = m02_example_rows(only={EC}, over={EC: {"visits_per_week": "500", "scope": "all_via_trial"}})
+    pv = A.preview_m01(ws, "C01", "R", rows, METHOD)
+    assert pv.ok, pv.message
+    sv = A.save_m01(ws, "C01", "R", rows, METHOD, pv.data["token"])
+    assert sv.ok and f"（{C.demand_method(ws, sv.data['id'])['label']}。需要 4,043 lot）" in sv.message
+    assert C.M02_LABEL in sv.message
+    pv = A.preview_m01(ws, "C01", "A", example_rows(), METHOD)
+    sv = A.save_m01(ws, "C01", "A", example_rows(), METHOD, pv.data["token"])
+    assert f"（{C.M01_LABEL}。需要 4,056 lot）" in sv.message                    # M01 だけの案は前のまま
+
+
 def test_m01_only_case_from_a_m02_case_removes_the_old_inputs(ws):
     e, _pv = _make(ws, rows=m02_example_rows(), name="E")
     a, _pv = _make(ws, parent=e, name="A M01", rows=example_rows())
@@ -243,6 +256,33 @@ def test_compare_without_method_inputs_is_unchanged(tmp_path):
                    str(db / ML.TRACE_FILE), str(tmp_path / "out"))
     assert not [k for k in r if k.startswith("method")]
     assert sorted(os.listdir(tmp_path / "out")) == ["demand_attribution.csv", "measure_log_diff.csv"]
+
+
+def _summary_case(ws, cid, rows):
+    d = os.path.join(ws, cid, "model")
+    os.makedirs(d)
+    open(os.path.join(ws, cid, C.CASE_FILE), "w").close()
+    if rows is not None:
+        write_inputs(os.path.join(d, C.METHOD_INPUTS), rows)
+
+
+def test_summary_lists_a_rate_only_change(tmp_path):
+    # 大杉さんの Windows 確認で発見：試用率だけを変えた 2 案で、要点の「違い」が「入力の違いなし」だった
+    ws = str(tmp_path)
+    _summary_case(ws, "C04", [_inputs_row(*EC, 3, visits_per_week="1200", trial_rate="0.10")])
+    _summary_case(ws, "C05", [_inputs_row(*EC, 3, visits_per_week="1200", trial_rate="0.12")])
+    _summary_case(ws, "C06", [_inputs_row(*EC, 3, visits_per_week="1200", trial_rate="0.1")])
+    _summary_case(ws, "C07", [_inputs_row(*EC, 3, visits_per_week="1200", trial_rate="0.10", trial_nature="観測",
+                                          scope="all_via_trial")])
+    _summary_case(ws, "C08", None)
+    assert V.method_input_diffs(ws, "C04", "C05") == [
+        "方式の入力 M02:COS_Serum:SG_EC の試用実施率（基準 0.10、相手 0.12）"]
+    assert V.method_input_diffs(ws, "C04", "C06") == []                     # 0.10 と 0.1 は同じ値
+    assert V.method_input_diffs(ws, "C04", "C07") == [
+        "方式の入力 M02:COS_Serum:SG_EC の試用実施率の値の性質（基準 仮定、相手 観測）",
+        "方式の入力 M02:COS_Serum:SG_EC の範囲（基準 試用経由の部分評価、相手 すべて試用経由）"]
+    assert V.method_input_diffs(ws, "C08", "C04") == ["方式の入力 M02:COS_Serum:SG_EC（基準 なし、相手 あり）"]
+    assert V.method_input_diffs(ws, "C08", "C08") == []
 
 
 def test_trace_and_inputs_must_agree(tmp_path):

@@ -1283,7 +1283,8 @@ def save_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, to
     if r.ok:
         b = r.data["result"]
         r.data["id"] = b["id"]
-        r.message = (f"{parent} を元に {b['id']}（{name.strip()}）を作った（{C.M01_LABEL}。需要 {b['total_lots']:,} lot）。"
+        label = (C.demand_method(ws, b["id"]) or {}).get("label") or C.M01_LABEL     # 段 U2：M02 を含む案はその方式名
+        r.message = (f"{parent} を元に {b['id']}（{name.strip()}）を作った（{label}。需要 {b['total_lots']:,} lot）。"
                      "未実行。実行してから並べる")
     return r
 
