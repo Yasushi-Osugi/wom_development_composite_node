@@ -603,6 +603,16 @@ def _file_sha(p: str) -> str:
     return hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else ""
 
 
+def _method_shas(mdir: str) -> dict:
+    """段 U2 (R3): the method inputs and planning_config.csv (cpu_size) in the D3・D4 tokens. Only the files that
+    exist (a case without either keeps the token's body of 段 D3〜D5)."""
+    out = {}
+    for key, f in (("method_inputs", C.METHOD_INPUTS), ("planning_config", "planning_config.csv")):
+        if os.path.exists(os.path.join(mdir, C.METHOD_INPUTS)):
+            out[key] = _file_sha(os.path.join(mdir, f))
+    return out
+
+
 def _token(ws: str, cid: str, changes: dict) -> str:
     """The preview is valid for this case, these changes, and the files as they were (log, demand and -- 段 D5 --
     the cost premises)."""
@@ -612,7 +622,7 @@ def _token(ws: str, cid: str, changes: dict) -> str:
     body = json.dumps({"case": cid, "changes": {k: dict(sorted(v.items())) for k, v in sorted(changes.items())},
                        "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
                        "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv")),
-                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid))},
+                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid)), **_method_shas(mdir)},
                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
@@ -892,7 +902,7 @@ def _token_op(ws: str, cid: str, op: dict) -> str:
     mdir = os.path.join(C.case_dir(ws, cid), "model")
     body = json.dumps({"case": cid, "op": op, "log": _file_sha(os.path.join(mdir, C.MEASURE_LOG)),
                        "demand": _file_sha(os.path.join(mdir, "demand_forecast.csv")),
-                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid))},
+                       "fixed_cost": _file_sha(C._fixed_cost_path(ws, cid)), **_method_shas(mdir)},
                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
@@ -1101,6 +1111,16 @@ M01_FIELDS = [("launch_week", "開店週", "週"), ("steady", "定常の週販",
               ("steady_nature", "値の性質（定常）", "観測／推計／仮定"),
               ("ramp_nature", "値の性質（立ち上がり）", "観測／推計／仮定"),
               ("evidence_class", "出典の種類", "既存の 5 区分"), ("note", "根拠の一言", "任意")]
+# 段 U2：方式（M01／M02）と M02 の入力の列（表の 2 行目）
+M02_FIELDS = [("visits_per_week", "来店件数", "件／週"), ("trial_rate", "試用実施率", "0〜1"),
+              ("purchase_rate_after_trial", "試用後購入率", "0〜1"), ("units_per_purchase_visit", "1 件当たり個数", "個"),
+              ("visits_nature", "性質（来店）", "観測／推計／仮定"), ("trial_nature", "性質（試用）", "観測／推計／仮定"),
+              ("purchase_nature", "性質（購入）", "観測／推計／仮定"), ("units_nature", "性質（個数）", "観測／推計／仮定"),
+              ("scope", "範囲", "二択・必須")]
+M02_NOTE = ("M02（試用経由モデル）：基本数量＝来店件数 ×試用実施率 ×試用後購入率 ×購入来店 1 件当たり個数 ÷ cpu_size（途中で"
+            "丸めない）。来店件数は延べ件数。来店件数・率は通常時（立ち上がり・販促の前）の値で入れる：販促の効果をすでに含めた"
+            "値に、さらに販促倍率を掛けない。ブランドの倍率を重ねない。M02 の組は定常の週販を空欄にし、根拠の一言（対象店舗・"
+            "期間・計測条件）を必ず書く")
 M01_STALE = ("確認の後に、入力・複製元・引き継ぐ入力（能力・方針・費用など）・期間のどれかが変わりました。もう一度"
              "「需要を確かめる（書かない）」を押してください")
 M01_STEADY_NOTE = ("定常の週販：追加施策の前の、通常時の週販（卸出荷・店舗補充・初期陳列を含めない）。欠品で抑えられた"
@@ -1127,6 +1147,10 @@ def m01_form(ws: str, parent: str) -> Result:
     except C.CaseError as e:
         return Result(False, str(e))
     data = {"targets": sorted(order), "save_order": order, "conditions": cond["lines"]}
+    try:                                     # 段 U2：U1 以降の案なら、その記録から表を初期表示する
+        data["initial"] = {k: v for k, v in C.initial_entries(ws, parent).items() if k in order}
+    except C.CaseError:
+        data["initial"] = {}
     try:
         info = C.m01_parent_check(ws, parent)
     except C.CaseError as e:
@@ -1183,6 +1207,7 @@ def _m01_text(ws: str, parent: str, b: dict) -> str:
     for (s, g, _w), q in after.items():
         tot[(s, g)] = tot.get((s, g), 0) + q
     kinds = [r["measure_kind"] for r in b["rows"]]
+    nm = len(b.get("method_rows") or [])
     L = [f"新しい案の需要：全体 {dd['total_after']:,} lot（{nrow:,} 行・{len(tot)} 組）",
          "製品 × 販路の合計：" + "、".join(f"{s}:{g} {q:,}" for (s, g), q in sorted(tot.items()))]
     if b["demand_bytes"] == b["parent_demand_bytes"]:
@@ -1193,6 +1218,10 @@ def _m01_text(ws: str, parent: str, b: dict) -> str:
                     if dd["keys"] else "。総量・週別とも同じ（行の並びだけが違う）"))
     L.append(f"保存する施策の記録：{len(kinds)} 行（開店 {kinds.count('channel_launch')}・立ち上がり "
              f"{kinds.count('launch_ramp')}）。施策 ID は LAUNCH:製品:販路／RAMP:製品:販路、版 v1。行の順は複製元の需要の順")
+    if nm:
+        L.append(f"保存する方式の入力（{C.METHOD_INPUTS}）：{nm} 行（M02 の組）。入力 ID は M02:製品:販路、版 v1")
+    if b.get("method_rows"):
+        L += m02_preview_lines(b.get("method_base") or {})
     if b.get("dropped"):
         L.append(f"複製元の施策の記録のうち、新しい案に引き継がない行：{'、'.join(b['dropped'])}")
     if b.get("parent_source") == C.SRC_DEMAND_ONLY:
@@ -1201,6 +1230,21 @@ def _m01_text(ws: str, parent: str, b: dict) -> str:
     from wom.cockpit import compare_view_model as V
     L.append(V.M01_LATER)
     return "\n".join(L)
+
+
+def m02_preview_lines(mb: dict) -> List[str]:
+    """段 U2: the M02 pairs in the confirmation: the heading, the scope, the values, the base lots before rounding,
+    the rounding gap (weekly range and cumulative) and 「丸め差が大きい」."""
+    from wom.cockpit import compare_view_model as V
+    if not mb:
+        return []
+    L = [f"■ {C.M02_HEADING}（M02 の組。基本数量は来店件数・率・個数から。丸め前＝立ち上がり・販促を掛けた後、丸めの直前）"]
+    for key, x in sorted(mb.items()):                    # the table's order (product x channel)
+        L += ["  " + s for s in V.m02_pair_lines(key, x)]
+    big = [k for k, x in sorted(mb.items()) if x["rounding"]["large"]]
+    if big:
+        L.append(f"  ⚠ {V.ROUNDING_LARGE}：{'、'.join(big)}。{V.ROUNDING_HOLD}")
+    return L
 
 
 def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict) -> Result:

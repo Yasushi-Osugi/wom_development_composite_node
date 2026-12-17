@@ -110,6 +110,9 @@ def _hash_dir(d: str) -> Dict[str, str]:
 
 
 # ── 段 ─────────────────────────────────────────────────────────────────
+METHOD_TRACE_KEYS = ("method_inputs_sha256", "method_base")
+
+
 def _stage_demand_measure(ctx) -> dict:
     """段 D1: the demand CSV and the trace must be what tool B makes from the case's measure log (case files are
     not written: tool B writes into a temporary folder)."""
@@ -136,6 +139,10 @@ def _stage_demand_measure(ctx) -> dict:
             t.get("trace") != json.loads(json.dumps(log["trace"], ensure_ascii=False)):
         raise StageStop(C.ST_STOPPED, f"{tp} が無いか、施策の記録から作ったトレースと違います。"
                         "直し方：cases.regenerate_demand で作り直す")
+    for k in METHOD_TRACE_KEYS:      # 段 U2：方式の入力の hash と基本量の計算記録（無い案は両方とも無い）
+        if t.get(k) != json.loads(json.dumps(log.get(k), ensure_ascii=False)):
+            raise StageStop(C.ST_STOPPED, f"{tp} の {k} が、今の方式の入力（{C.METHOD_INPUTS}）から作ったトレースと違います"
+                            "（古い根拠のトレース）。直し方：cases.regenerate_demand で作り直す")
     return {"source": C.SRC_MEASURE_LOG, "total_lots": log["total_lots"], "rows": log["rows_written"],
             "measure_log_sha256": log["measure_log_sha256"]}
 
@@ -463,10 +470,12 @@ def _compare_measure_logs(ws_dir: str, base: str, alt: str, out: str) -> dict:
     mb, ma = (os.path.join(C.case_dir(ws_dir, c), "model") for c in (base, alt))
     try:
         res = CM.compare(os.path.join(mb, C.MEASURE_LOG), os.path.join(ma, C.MEASURE_LOG),
-                         os.path.join(mb, C.MEASURE_TRACE), os.path.join(ma, C.MEASURE_TRACE), out)
+                         os.path.join(mb, C.MEASURE_TRACE), os.path.join(ma, C.MEASURE_TRACE), out,
+                         *(os.path.join(m, C.METHOD_INPUTS) for m in (mb, ma)))     # 段 U2（無い案は無いまま）
     except CM.MeasureCompareError as e:
         raise StageStop(C.ST_INCONSISTENT, f"施策の記録の比較（段 C の道具）：{e}")
-    rec["measure_log_compare"] = {"files": list(MEASURE_COMPARE_FILES), **res}
+    files = list(MEASURE_COMPARE_FILES) + ([res["method_input_diff"]] if res.get("method_input_diff") else [])
+    rec["measure_log_compare"] = {"files": files, **res}
     rec["measure_log_compare_skipped"] = None
     return rec
 

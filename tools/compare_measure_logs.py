@@ -36,16 +36,29 @@ import hashlib
 import json
 import os
 import sys
+from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Optional, Set, Tuple
 
 REQUIRED_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "region", "start_week",
                  "end_week", "param_1", "param_2", "evidence_class", "basis_note"]
 # the trace entries that name the measure rows a week's quantity came from (段 C2 adds promo・rebound)
-ROW_KEYS = ("launch", "steady", "ramp", "promo", "rebound")
+ROW_KEYS = ("launch", "steady", "ramp", "promo", "rebound", "base")   # 段 U2：base ＝ M02 の方式の入力の行
 QTY_COLS = ("start_week", "end_week", "param_1", "param_2", "sku_id", "region", "measure_kind", "p_type")
 DIFF_COLS = ["measure_id", "measure_kind", "sku_id", "region", "change", "affects_quantity", "column",
              "value_a", "value_b", "version_a", "version_b"]
 ATTR_COLS = ["sku_id", "region", "week", "qty_a", "qty_b", "diff", "rows_a", "rows_b", "cause_rows", "cause_note"]
+# 段 U2：方式の入力（demand_method_inputs.csv）の違い。どちらかの案が方式の入力を持つときだけ書く
+METHOD_DIFF_FILE = "method_input_diff.csv"
+METHOD_COLS = ["input_id", "version", "method_id", "sku_id", "region", "visits_per_week", "trial_rate",
+               "purchase_rate_after_trial", "units_per_purchase_visit", "visits_nature", "trial_nature",
+               "purchase_nature", "units_nature", "count_basis", "base_meaning", "scope", "evidence_class",
+               "basis_note"]
+METHOD_NUM_COLS = ("visits_per_week", "trial_rate", "purchase_rate_after_trial", "units_per_purchase_visit")
+METHOD_QTY_COLS = METHOD_NUM_COLS + ("method_id", "sku_id", "region")
+METHOD_DIFF_COLS = ["input_id", "sku_id", "region", "change", "affects_quantity", "column", "value_a", "value_b",
+                    "version_a", "version_b"]
+METHOD_LABELS = {"visits_per_week": "来店件数", "trial_rate": "試用率", "purchase_rate_after_trial": "試用後購入率",
+                 "units_per_purchase_visit": "購入来店 1 件当たり個数"}
 
 
 class MeasureCompareError(ValueError):
@@ -72,7 +85,26 @@ def _read_log(path: str) -> Tuple[Dict[str, dict], str]:
     return rows, hashlib.sha256(raw).hexdigest()
 
 
-def _read_trace(path: str, log_sha: str, log_path: str) -> dict:
+def _read_inputs(path: Optional[str]) -> Tuple[Optional[Dict[str, dict]], Optional[str]]:
+    """段 U2: the method inputs by input_id and their sha256, or (None, None) when the case has none."""
+    if not path or not os.path.exists(path):
+        return None, None
+    raw = open(path, "rb").read()
+    reader = csv.DictReader(raw.decode("utf-8-sig").splitlines())
+    miss = [c for c in METHOD_COLS if c not in [x.strip() for x in (reader.fieldnames or [])]]
+    if miss:
+        raise MeasureCompareError(f"{path}: 列が足りません {miss}")
+    rows: Dict[str, dict] = {}
+    for i, r in enumerate(reader, start=2):
+        r = {k.strip(): (v or "").strip() for k, v in r.items() if k is not None}
+        if r["input_id"] in rows:
+            raise MeasureCompareError(f"{path} の {i} 行目: input_id {r['input_id']!r} が重複しています")
+        rows[r["input_id"]] = r
+    return rows, hashlib.sha256(raw).hexdigest()
+
+
+def _read_trace(path: str, log_sha: str, log_path: str, inputs_sha: Optional[str] = None,
+                inputs_path: Optional[str] = None) -> dict:
     if not os.path.exists(path):
         raise MeasureCompareError(f"{path} がありません")
     t = json.load(open(path, encoding="utf-8"))
@@ -80,6 +112,10 @@ def _read_trace(path: str, log_sha: str, log_path: str) -> dict:
         raise MeasureCompareError(f"{path} の measure_log_sha256（{t.get('measure_log_sha256')}）が、表 {log_path} の "
                                   f"sha256（{log_sha}）と違います（表とトレースの食い違い）。直し方：その表から作り直した"
                                   "トレースを渡す")
+    if t.get("method_inputs_sha256") != inputs_sha:
+        raise MeasureCompareError(f"{path} の method_inputs_sha256（{t.get('method_inputs_sha256')}）が、方式の入力 "
+                                  f"{inputs_path or '（無し）'} の sha256（{inputs_sha}）と違います（方式の入力とトレースの"
+                                  "食い違い）。直し方：その施策の記録と方式の入力から作り直したトレースを渡す")
     if "trace" not in t:
         raise MeasureCompareError(f"{path} に trace がありません")
     return t
@@ -108,7 +144,39 @@ def log_diff(a: Dict[str, dict], b: Dict[str, dict]) -> List[dict]:
 
 
 def _ref(x: Optional[dict]) -> Optional[str]:
-    return None if not x else f"{x['measure_id']}@{x['version']}"
+    return None if not x else f"{x.get('measure_id') or x['input_id']}@{x['version']}"
+
+
+def _same_num(a: str, b: str) -> bool:
+    try:
+        return Decimal(a) == Decimal(b)
+    except InvalidOperation:
+        return a == b
+
+
+def method_diff(a: Optional[Dict[str, dict]], b: Optional[Dict[str, dict]]) -> List[dict]:
+    """段 U2: the method input rows (input_id) of the two cases, as log_diff. Numbers compare as numbers (0.10 = 0.1).
+    affects_quantity: the four values, method_id, sku_id, region, or a row added / removed."""
+    a, b = a or {}, b or {}
+    out = []
+    for iid in sorted(set(a) | set(b)):
+        ra, rb = a.get(iid), b.get(iid)
+        ref = ra or rb
+        base = {"input_id": iid, "sku_id": ref["sku_id"], "region": ref["region"],
+                "version_a": ra["version"] if ra else "", "version_b": rb["version"] if rb else ""}
+        if ra is None or rb is None:
+            out.append({**base, "change": "added" if ra is None else "removed", "affects_quantity": 1,
+                        "column": "", "value_a": "", "value_b": ""})
+            continue
+        diffs = [c for c in METHOD_COLS if c != "input_id" and
+                 not (_same_num(ra[c], rb[c]) if c in METHOD_NUM_COLS else ra[c] == rb[c])]
+        if not diffs:
+            out.append({**base, "change": "same", "affects_quantity": 0, "column": "", "value_a": "", "value_b": ""})
+            continue
+        for c in diffs:
+            out.append({**base, "change": "changed", "affects_quantity": int(c in METHOD_QTY_COLS), "column": c,
+                        "value_a": ra[c], "value_b": rb[c]})
+    return out
 
 
 def week_rows(entry: dict) -> Set[str]:
@@ -127,7 +195,7 @@ def _mid(ref: str) -> str:
     return ref.rsplit("@", 1)[0]
 
 
-def attribution(ta: dict, tb: dict, diff: List[dict]) -> List[dict]:
+def attribution(ta: dict, tb: dict, diff: List[dict], mdiff: Optional[List[dict]] = None) -> List[dict]:
     qa = {k: {e["week"]: e for e in lst} for k, lst in ta["trace"].items()}
     qb = {k: {e["week"]: e for e in lst} for k, lst in tb["trace"].items()}
     wa = [e["week"] for lst in ta["trace"].values() for e in lst]
@@ -140,6 +208,9 @@ def attribution(ta: dict, tb: dict, diff: List[dict]) -> List[dict]:
     for d in diff:
         if d["affects_quantity"] == 1 and d["change"] in ("changed", "added", "removed"):
             effective.setdefault(d["measure_id"], []).append(d)
+    for d in mdiff or []:                               # 段 U2：方式の入力の行（input_id）も原因になる
+        if d["affects_quantity"] == 1 and d["change"] in ("changed", "added", "removed"):
+            effective.setdefault(d["input_id"], []).append(d)
     out = []
     for key in sorted(set(qa) | set(qb), key=lambda k: tuple(k.split(":"))):
         s, g = key.split(":")
@@ -161,7 +232,8 @@ def attribution(ta: dict, tb: dict, diff: List[dict]) -> List[dict]:
             for mid in causes:
                 for d in effective[mid]:
                     if d["change"] == "changed":
-                        notes.append(f"{mid} の {d['column']} {d['value_a']} → {d['value_b']}")
+                        col = METHOD_LABELS.get(d["column"], d["column"]) if "input_id" in d else d["column"]
+                        notes.append(f"{mid} の {col} {d['value_a']} → {d['value_b']}")
                     else:
                         notes.append(f"{mid} を{'追加' if d['change'] == 'added' else '削除'}")
             out.append({"sku_id": s, "region": g, "week": w, "qty_a": x, "qty_b": y, "diff": y - x,
@@ -178,16 +250,25 @@ def _write(path: str, cols: List[str], rows: List[dict]) -> None:
         w.writerows(rows)
 
 
-def compare(log_a: str, log_b: str, trace_a: str, trace_b: str, out: str) -> dict:
+def compare(log_a: str, log_b: str, trace_a: str, trace_b: str, out: str, inputs_a: Optional[str] = None,
+            inputs_b: Optional[str] = None) -> dict:
+    """inputs_a / inputs_b (段 U2): the method input files of the two cases (None or a missing file = none). When
+    neither has one, the output and the result are those of 段 C〜D."""
     a, sha_a = _read_log(log_a)
     b, sha_b = _read_log(log_b)
-    ta = _read_trace(trace_a, sha_a, log_a)
-    tb = _read_trace(trace_b, sha_b, log_b)
+    ia, isha_a = _read_inputs(inputs_a)
+    ib, isha_b = _read_inputs(inputs_b)
+    ta = _read_trace(trace_a, sha_a, log_a, isha_a, inputs_a)
+    tb = _read_trace(trace_b, sha_b, log_b, isha_b, inputs_b)
     diff = log_diff(a, b)
-    attr = attribution(ta, tb, diff)                    # stops before anything is written
+    has_m = ia is not None or ib is not None
+    mdiff = method_diff(ia, ib) if has_m else None
+    attr = attribution(ta, tb, diff, mdiff)             # stops before anything is written
     os.makedirs(out, exist_ok=True)
     _write(os.path.join(out, "measure_log_diff.csv"), DIFF_COLS, diff)
     _write(os.path.join(out, "demand_attribution.csv"), ATTR_COLS, attr)
+    if has_m:
+        _write(os.path.join(out, METHOD_DIFF_FILE), METHOD_DIFF_COLS, mdiff)
     notices = [f"{x['sku_id']} × {x['region']} の落ち込み {x['measure_id']}（案 {n}）は {x['weeks']} 週のうち "
                f"{x['out_of_period_weeks']} 週が計画の期間外"
                for n, t in (("A", ta), ("B", tb)) for x in t.get("rebound_truncation", []) if x["out_of_period_weeks"]]
@@ -195,7 +276,10 @@ def compare(log_a: str, log_b: str, trace_a: str, trace_b: str, out: str) -> dic
             "affects_quantity": sum(1 for d in diff if d["affects_quantity"]),
             "attribution_rows": len(attr), "total_diff": sum(r["diff"] for r in attr),
             "total_a": sum(e["quantity"] for lst in ta["trace"].values() for e in lst),
-            "total_b": sum(e["quantity"] for lst in tb["trace"].values() for e in lst)}
+            "total_b": sum(e["quantity"] for lst in tb["trace"].values() for e in lst),
+            **({"method_input_diff": METHOD_DIFF_FILE,
+                "method_changed": sum(1 for d in mdiff if d["change"] != "same"),
+                "method_affects_quantity": sum(1 for d in mdiff if d["affects_quantity"])} if has_m else {})}
 
 
 def main(argv=None) -> int:
@@ -205,9 +289,11 @@ def main(argv=None) -> int:
     ap.add_argument("--trace-a", required=True)
     ap.add_argument("--trace-b", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--inputs-a", default=None, help="段 U2: demand_method_inputs.csv of A (optional)")
+    ap.add_argument("--inputs-b", default=None, help="段 U2: demand_method_inputs.csv of B (optional)")
     a = ap.parse_args(argv)
     try:
-        r = compare(a.log_a, a.log_b, a.trace_a, a.trace_b, a.out)
+        r = compare(a.log_a, a.log_b, a.trace_a, a.trace_b, a.out, a.inputs_a, a.inputs_b)
     except MeasureCompareError as e:
         print(f"[compare_measure_logs] 止めました（何も書いていません）: {e}", file=sys.stderr)
         return 2

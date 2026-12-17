@@ -74,9 +74,144 @@ P_TYPES = ("place", "promotion")
 P_TYPES_LATER = ("price", "product")
 EVIDENCE = ("primary", "party", "vendor", "secondary", "assumption")
 
+# 段 U2：方式の入力（model/demand_method_inputs.csv）。あれば読む。無いモデルは段 B〜D と同じ道を通る
+METHOD_INPUT_FILE = "demand_method_inputs.csv"
+METHOD_INPUT_COLS = ["input_id", "version", "method_id", "sku_id", "region", "visits_per_week", "trial_rate",
+                     "purchase_rate_after_trial", "units_per_purchase_visit", "visits_nature", "trial_nature",
+                     "purchase_nature", "units_nature", "count_basis", "base_meaning", "scope", "evidence_class",
+                     "basis_note"]
+METHOD_IDS = ("M02",)
+COUNT_BASIS = ("visit_count",)            # 延べ来店件数（固定）
+BASE_MEANING = ("normal_time",)           # 通常時（立ち上がり・販促の前）の値（固定）
+SCOPES = ("trial_route_only", "all_via_trial")
+NATURES = ("観測", "推計", "仮定")         # 値の性質（出典の種類 evidence_class とは別の軸）
+M02_VALUE_COLS = ("visits_per_week", "trial_rate", "purchase_rate_after_trial", "units_per_purchase_visit")
+M02_RATE_COLS = ("trial_rate", "purchase_rate_after_trial")
+M02_NATURE_COLS = {"visits_per_week": "visits_nature", "trial_rate": "trial_nature",
+                   "purchase_rate_after_trial": "purchase_nature", "units_per_purchase_visit": "units_nature"}
+M02_LABELS = {"visits_per_week": "来店件数", "trial_rate": "試用率", "purchase_rate_after_trial": "試用後購入率",
+              "units_per_purchase_visit": "購入来店 1 件当たり個数"}
+# 丸め差の目安（仮）：定常週（立ち上がり・販促・反動減のどれも掛からない週）のどれかで |丸め後−丸め前|÷丸め前 がこれ以上
+ROUNDING_GAP_WARN = Decimal("0.10")
+CONFIG_FILE = "planning_config.csv"
+
 
 class MeasureLogError(ValueError):
     """The measure log cannot be turned into demand (the message says where and how to fix it)."""
+
+
+def read_cpu_size_strict(model_dir: str) -> int:
+    """cpu_size for M02 (段 U2): planning_config.csv の cpu_size が正の整数のときだけ返す。ファイル・キーが無い、
+    空欄、0 以下、整数の書き方でない（24.0 など）は止める（wom.engine.warmup.read_cpu_size の黙った 1 は使わない）。"""
+    path = os.path.join(model_dir, CONFIG_FILE)
+    how = f"直し方：{path} に key,value の行 cpu_size,<正の整数> を書く（M02 は個数を lot に換えるのに使う）"
+    if not os.path.exists(path):
+        raise MeasureLogError(f"{path} がありません（M02 には cpu_size が要ります）。{how}")
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        vals = [(r.get("value") or "").strip() for r in csv.DictReader(f) if (r.get("key") or "").strip() == "cpu_size"]
+    if not vals:
+        raise MeasureLogError(f"{path} に cpu_size がありません。{how}")
+    v = vals[-1]
+    if not v.isdigit() or int(v) <= 0:
+        raise MeasureLogError(f"{path} の cpu_size={v!r} は正の整数ではありません（空欄・0・24.0 などは不可）。{how}")
+    return int(v)
+
+
+def read_method_inputs(model_dir: str, path: str = None, regions: Dict[str, set] = None):
+    """段 U2: the method inputs, or None when the file does not exist (the model goes the way of 段 B〜D).
+    Returns ({(sku, region): row}, rows, raw, path). Each row: the values as Decimal and the text of the file."""
+    path = path or os.path.join(model_dir, METHOD_INPUT_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        raw = f.read()
+    reader = csv.DictReader(raw.decode("utf-8-sig").splitlines())
+    cols = [c.strip() for c in (reader.fieldnames or [])]
+    missing = [c for c in METHOD_INPUT_COLS if c not in cols]
+    if missing:
+        raise MeasureLogError(f"{path}: 列が足りません {missing}。直し方：見出しに {METHOD_INPUT_COLS} を置く")
+    regions = regions if regions is not None else _leaf_out_regions(model_dir)
+    out: Dict[Tuple[str, str], dict] = {}
+    rows: List[dict] = []
+    seen, versions = {}, {}
+    for i, r in enumerate(reader, start=2):
+        r = {k.strip(): (v or "").strip() for k, v in r.items() if k is not None}
+        where = f"{path} の {i} 行目（input_id={r['input_id']!r}）"
+        if not r["input_id"] or not r["version"]:
+            raise MeasureLogError(f"{where}: input_id・version が空です。直し方：値を書く（例 M02:製品:販路、v1）")
+        key = (r["input_id"], r["version"])
+        if key in seen:
+            raise MeasureLogError(f"{where}: input_id・version が {seen[key]} 行目と重複しています。直し方：1 組 1 版 1 行にする")
+        seen[key] = i
+        versions.setdefault(r["input_id"], {})[r["version"]] = i
+        if len(versions[r["input_id"]]) > 1:
+            raise MeasureLogError(f"{where}: 同じ input_id の版が複数あります（{sorted(versions[r['input_id']].items())}、"
+                                  "版: 行）。直し方：一度の生成には、採用する 1 版だけを渡す")
+        for col, allowed in (("method_id", METHOD_IDS), ("count_basis", COUNT_BASIS), ("base_meaning", BASE_MEANING),
+                             ("scope", SCOPES), ("evidence_class", EVIDENCE)):
+            if r[col] not in allowed:
+                raise MeasureLogError(f"{where}: {col}={r[col]!r} は未知の値です（{list(allowed)} のどれか。空欄は不可）")
+        for col in M02_NATURE_COLS.values():
+            if r[col] not in NATURES:
+                raise MeasureLogError(f"{where}: {col}={r[col]!r} は未知の値です（{list(NATURES)} のどれか。空欄は不可）")
+        if not r["sku_id"] or not r["region"]:
+            raise MeasureLogError(f"{where}: sku_id・region が空です")
+        if r["region"] not in regions.get(r["sku_id"], set()):
+            raise MeasureLogError(
+                f"{where}: 製品 {r['sku_id']} の販路 {r['region']} は計画の木の市場にありません（sc_tree_master.csv "
+                f"の leaf_out の region は {sorted(regions.get(r['sku_id'], set()))}）。直し方：region を合わせる")
+        vals = {}
+        for col in M02_VALUE_COLS:
+            d = _num(where, f"{col}（{M02_LABELS[col]}）", r[col], integer=False)
+            if col in M02_RATE_COLS and d > 1:
+                raise MeasureLogError(f"{where}: {col}（{M02_LABELS[col]}）={r[col]!r} は 0 以上 1 以下にしてください"
+                                      "（分母が 0・未測定の率は 0 にせず、入れない）")
+            vals[col] = d
+        k = (r["sku_id"], r["region"])
+        if k in out:
+            raise MeasureLogError(f"{where}: {k[0]} × {k[1]} の方式の入力が {out[k]['row']} 行目と 2 行あります。"
+                                  "直し方：1 組 1 行にする（製品 × 販路ごとに基本数量を決める元は 1 つ）")
+        row = {"row": i, "input_id": r["input_id"], "version": r["version"], "method_id": r["method_id"],
+               "sku_id": r["sku_id"], "region": r["region"], "values": vals, "scope": r["scope"], "raw": r}
+        out[k] = row
+        rows.append(row)
+    if not rows:
+        raise MeasureLogError(f"{path}: 行がありません。直し方：方式の入力を使わないならファイルを置かない")
+    return out, rows, raw, path
+
+
+def attach_method_inputs(keys: Dict[Tuple[str, str], dict], minputs: Dict[Tuple[str, str], dict], cpu_size: int,
+                         log_path: str, inputs_path: str) -> None:
+    """段 U2 §2 の重複防止：方式の入力のある組は、channel_launch があり、その param_1 が空欄で、steady_level が無い。
+    方式の入力の無い組の channel_launch は param_1 が必須（read_log の検査のまま）。各組の基本量（丸め前の lot）を
+    e['method'] に置く：V × T × B × U ÷ cpu_size（Decimal、途中で丸めない）。"""
+    for k, m in minputs.items():
+        where = f"{inputs_path} の {m['row']} 行目（input_id={m['input_id']!r}）"
+        e = keys.get(k)
+        if e is None or not e.get("launch"):
+            raise MeasureLogError(f"{where}: {k[0]} × {k[1]} の channel_launch が {log_path} にありません（開店週と立ち上がりの"
+                                  "起点が決まりません）。直し方：施策の記録に、param_1 を空欄にした channel_launch の行を足す")
+        L = e["launch"]
+        if L["param_1"] is not None:
+            raise MeasureLogError(
+                f"{log_path} の {L['row']} 行目（measure_id={L['measure_id']!r}）: {k[0]} × {k[1]} は方式の入力（{where}）で"
+                f"基本数量を決めるのに、channel_launch の param_1 に {L['raw']['param_1']!r} があります（基本数量の元が 2 つ）。"
+                "直し方：param_1 を空欄にする（方式から）か、方式の入力の行を外す")
+        if e["steady"]:
+            s = e["steady"][0]
+            raise MeasureLogError(
+                f"{log_path} の {s['row']} 行目（measure_id={s['measure_id']!r}）: {k[0]} × {k[1]} は方式の入力（{where}）で"
+                "基本数量を決めるので、steady_level（定常量の差し替え）は置けません（基本数量の元が 2 つ）。"
+                "直し方：steady_level の行を外す（量を変えるなら方式の入力の値を変えた新しい案を作る）")
+        v = m["values"]
+        units = (v["visits_per_week"] * v["trial_rate"] * v["purchase_rate_after_trial"]
+                 * v["units_per_purchase_visit"])
+        e["method"] = dict(m, units_per_week=units, cpu_size=cpu_size, lots=units / Decimal(cpu_size))
+    for k, e in keys.items():
+        if e.get("launch") and e["launch"]["param_1"] is None and k not in minputs:
+            L = e["launch"]
+            raise MeasureLogError(f"{log_path} の {L['row']} 行目（measure_id={L['measure_id']!r}）: param_1 が空欄です。"
+                                  "直し方：値を明示する（空欄は、その組に方式の入力があるときだけ）")
 
 
 def _num(where: str, col: str, v: str, integer: bool) -> Decimal:
@@ -93,8 +228,12 @@ def _num(where: str, col: str, v: str, integer: bool) -> Decimal:
     return d
 
 
-def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str], dict], List[dict], bytes, str]:
-    """Returns ({(sku, region): {launch, ramp, steady[]}} in channel_launch row order, all rows, raw, path)."""
+def read_log(model_dir: str, log_path: str = None, method_keys=None
+             ) -> Tuple[Dict[Tuple[str, str], dict], List[dict], bytes, str]:
+    """Returns ({(sku, region): {launch, ramp, steady[]}} in channel_launch row order, all rows, raw, path).
+    method_keys (段 U2): the products x markets that have a method input; only their channel_launch may leave param_1
+    blank (param_1 is then None). None or empty: every check as in 段 B〜D."""
+    method_keys = set(method_keys or ())
     path = log_path or os.path.join(model_dir, LOG_FILE)
     if not os.path.exists(path):
         raise MeasureLogError(f"{path} がありません。直し方：{LOG_FILE} をモデルのフォルダに置くか --log で渡す")
@@ -198,6 +337,8 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
             if p1 < 1:
                 raise MeasureLogError(f"{where}: param_1（倍率 m）={r['param_1']!r} は 1 以上にしてください"
                                       "（1 より小さい販促は段 C2 では扱いません）")
+        elif kind == "channel_launch" and r["param_1"] == "" and (r["sku_id"], r["region"]) in method_keys:
+            p1 = None                                   # 段 U2：基本数量は方式の入力から
         else:
             p1 = _num(where, "param_1", r["param_1"], integer=True)
         if kind == "promo_rebound" and p1 < 1:
@@ -214,7 +355,7 @@ def read_log(model_dir: str, log_path: str = None) -> Tuple[Dict[Tuple[str, str]
         rows.append({"row": i, "measure_id": r["measure_id"], "version": r["version"], "p_type": pt,
                      "measure_kind": kind, "sku_id": r["sku_id"], "region": r["region"],
                      "start_week": r["start_week"], "end_week": r["end_week"],
-                     "param_1": p1 if kind == "promo_uplift" else int(p1), "param_2": p2, "raw": r})
+                     "param_1": p1 if kind == "promo_uplift" or p1 is None else int(p1), "param_2": p2, "raw": r})
     if not rows:
         raise MeasureLogError(f"{path}: 行がありません")
     keys: Dict[Tuple[str, str], dict] = {}
@@ -363,7 +504,8 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
                 q[(k[0], k[1], w)] = 0
                 tr.append({"week": w, "quantity": 0, "launch": None, "steady": None, "ramp": None})
                 continue
-            steady_row, steady = None, Decimal(L["param_1"])
+            m = e.get("method")                        # 段 U2：M02 の組は、方式の入力から作った基本量（丸め前の lot）
+            steady_row, steady = None, (m["lots"] if m else Decimal(L["param_1"]))
             for s in e["steady"]:                      # (a) the effective steady level of this week
                 if pos[s["start_week"]] <= wi:
                     steady_row, steady = s, Decimal(s["param_1"])
@@ -384,6 +526,9 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
                                                 truncated=a + rb["param_1"] > len(weeks))
             qty = round_half_up(val)                                # (d) one rounding at the end
             q[(k[0], k[1], w)] = qty
+            if m:   # 段 U2：M02 の組の週だけ。base ＝ 方式の入力の行、丸め直前（Decimal）と丸め直後（移動前）の数量
+                extra.update(base={"input_id": m["input_id"], "version": m["version"], "row": m["row"]},
+                             pre_round=str(val), rounded=qty)
             tr.append({"week": w, "quantity": qty, "launch": _src(L), "steady": _src(steady_row),
                        "ramp": _src(ramp) if in_ramp else None, **extra})
         trace[f"{k[0]}:{k[1]}"] = tr
@@ -455,7 +600,7 @@ def _apply_shifts(keys, weeks, q, trace, log_path):
                                 "T": d["t"], "rounding_diff": str(Decimal(d["t"]) - d["fb"]), "a0": a0,
                                 "b0": d["b0"], "new_part": d["b0"] - d["t"],
                                 "b_rows": {"launch": bt["launch"], "steady": bt["steady"], "ramp": bt["ramp"],
-                                           **{x: bt[x] for x in ("promo", "rebound") if bt.get(x)}}})
+                                           **{x: bt[x] for x in ("promo", "rebound", "base") if bt.get(x)}}})
                 q[(k[0], k[1], w)] = a0 - sum(x["T"] for x in lst)
                 ent["quantity"] = q[(k[0], k[1], w)]
                 ent["shift"] = lst
@@ -484,13 +629,68 @@ def _rebound_truncation(keys, weeks) -> List[dict]:
     return out
 
 
+def rounding_summary(entries: List[dict]) -> dict:
+    """段 U2: one M02 pair's rounding gap from its trace entries (weeks with pre_round). gap = rounded − pre-round
+    (rounded = before any channel_shift); relative = |gap| ÷ pre-round (weeks with pre-round 0 are not judged).
+    Steady weeks = no ramp, promotion or rebound. large = a steady week's relative gap >= ROUNDING_GAP_WARN."""
+    weeks, cum, max_rel, n_steady = [], Decimal(0), None, 0
+    for t in entries:
+        if "pre_round" not in t:
+            continue
+        pre = Decimal(t["pre_round"])
+        gap = Decimal(t["rounded"]) - pre
+        cum += gap
+        steady = not (t.get("ramp") or t.get("promo") or t.get("rebound"))
+        rel = abs(gap) / pre if pre > 0 else None
+        if steady and rel is not None:
+            n_steady += 1
+            max_rel = rel if max_rel is None or rel > max_rel else max_rel
+        weeks.append({"week": t["week"], "pre_round": t["pre_round"], "rounded": t["rounded"], "gap": str(gap),
+                      "cumulative_gap": str(cum), "steady_week": steady})
+    return {"weeks": weeks, "cumulative_gap": str(cum), "steady_weeks": n_steady,
+            "max_steady_relative_gap": None if max_rel is None else str(max_rel),
+            "large": max_rel is not None and max_rel >= ROUNDING_GAP_WARN}
+
+
+def method_trace(keys: Dict[Tuple[str, str], dict], mi, trace: Dict[str, List[dict]]) -> dict:
+    """The trace keys of 段 U2 (only when the model has method inputs)."""
+    _by, mrows, mraw, mpath = mi
+    base = {}
+    for k, e in keys.items():
+        m = e.get("method")
+        if not m:
+            continue
+        r = m["raw"]
+        base[f"{k[0]}:{k[1]}"] = {
+            "input_id": m["input_id"], "version": m["version"], "row": m["row"], "method_id": m["method_id"],
+            **{c: r[c] for c in M02_VALUE_COLS}, **{c: r[c] for c in M02_NATURE_COLS.values()},
+            "scope": m["scope"], "count_basis": r["count_basis"], "base_meaning": r["base_meaning"],
+            "evidence_class": r["evidence_class"], "units_per_week": str(m["units_per_week"]),
+            "cpu_size": m["cpu_size"], "lots_pre_round": str(m["lots"]),
+            "rounding": rounding_summary(trace[f"{k[0]}:{k[1]}"])}
+    return {"method_inputs_path": os.path.abspath(mpath),
+            "method_inputs_sha256": hashlib.sha256(mraw).hexdigest(),
+            "method_input_rows": [dict(r["raw"], _row=r["row"]) for r in mrows],
+            "method_rule": "M02: base lots per week = visits_per_week x trial_rate x purchase_rate_after_trial x "
+                           "units_per_purchase_visit / cpu_size (Decimal, no rounding on the way); it takes the place "
+                           "of the channel_launch steady level; the ramp, promotion and rebound multiply it; one "
+                           "rounding at the end; channel_shift after the rounding. Per M02 week: base = the method "
+                           "input row, pre_round = just before the rounding, rounded = after the rounding and before "
+                           "any channel_shift, quantity = final",
+            "rounding_gap_warn": str(ROUNDING_GAP_WARN),
+            "method_base": base}
+
+
 def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_path: str = None) -> dict:
     for lab, v in (("--plan-start", plan_start), ("--plan-end", plan_end)):
         try:
             parse_week(v)
         except ValueError as e:
             raise MeasureLogError(f"{lab}: {e}")
-    keys, rows, raw, lpath = read_log(model_dir, log_path)
+    mi = read_method_inputs(model_dir)
+    keys, rows, raw, lpath = read_log(model_dir, log_path, method_keys=set(mi[0]) if mi else None)
+    if mi:
+        attach_method_inputs(keys, mi[0], read_cpu_size_strict(model_dir), lpath, mi[3])
     weeks = week_range(plan_start, plan_end)
     lines, trace = generate(keys, weeks, lpath)
     out = out or os.path.join(model_dir, "demand_forecast.csv")
@@ -525,6 +725,8 @@ def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_pat
                       "launch level, ramp = launch_ramp when the week is in the ramp; row = line in the log)",
         "trace": trace,
     }
+    if mi:      # 段 U2：方式の入力があるときだけ（無いモデルのトレースは段 B〜D のまま。キーも増やさない）
+        log.update(method_trace(keys, mi, trace))
     with open(os.path.join(os.path.dirname(os.path.abspath(out)), TRACE_FILE), "w", encoding="utf-8",
               newline="\n") as f:
         json.dump(log, f, ensure_ascii=False, indent=1)

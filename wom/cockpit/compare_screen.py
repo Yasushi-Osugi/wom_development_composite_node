@@ -304,6 +304,8 @@ class CompareScreen(ttk.Frame):
         self.assume_band.pack(fill="x", anchor="w")
         self.assume_reason = ttk.Label(area, text="", foreground="#a33", wraplength=740)
         self.assume_reason.pack(fill="x", anchor="w")
+        self.assume_method = ttk.Label(area, text="", foreground="#1f4e79", wraplength=740, justify="left")   # 段 U2
+        self.assume_method.pack(fill="x", anchor="w")
         bar = ttk.Frame(area)
         bar.pack(fill="x", pady=(4, 0))
         ttk.Label(bar, text="施策の記録の違い", font=("Yu Gothic UI", 9, "bold")).pack(side="left")
@@ -509,7 +511,7 @@ class CompareScreen(ttk.Frame):
         for tv in (self.assume_log, self.assume_demand, self.assume_cause):
             tv.delete(*tv.get_children())
         for lb in (self.assume_band, self.assume_reason, self.assume_total, self.assume_start, self.assume_early,
-                   self.assume_notices):
+                   self.assume_notices, self.assume_method):
             lb.configure(text="")
         self.assume_cause_msg.configure(text="需要の差の行を選ぶと、原因の施策の行が出る")
         self._assume_rows = {}
@@ -526,6 +528,7 @@ class CompareScreen(ttk.Frame):
             self.assume_reason.configure(text=(f"エラー：{av['error']}" if av.get("error") else av.get("reason", "")))
             return
         self.assume_band.configure(text=av["band"])
+        self.assume_method.configure(text="\n".join(av.get("method_notes") or []))
         if not av["link"]["ok"]:
             self.assume_reason.configure(text=av["link"]["reason"])
         at = av["attribution"]
@@ -739,7 +742,7 @@ class CompareScreen(ttk.Frame):
         method_lines = None
         if d.get("demand_method"):                                            # 段 U1
             L += ["", "■ 需要の作り方（方式）"]
-            ml = V.demand_method_lines(d["demand_method"])
+            ml = V.demand_method_lines(d["demand_method"], d.get("method_base"))
             method_lines = (len(L) + 1, len(L) + len(ml))                     # Text lines (1-based) of the record
             L += ml
         L += ["", "■ 投入の表（需要の仮説）"]
@@ -1480,8 +1483,25 @@ class CompareScreen(ttk.Frame):
         ids = [r["id"] for r in self.table["rows"]] if self.ws else []
         if not ids:
             return self._report(A.Result(False, "作業を開いてから使う"), refresh=False)
-        d = self._dialog("需要の最初の案を作る（M01 定常週販型）")
-        top = ttk.Frame(d)
+        d = self._dialog("需要の最初の案を作る（M01 定常週販型／M02 来店・試用・購入型）")
+        # 段 U2：組ごとに 2 行になり、画面の高さを超える。中身を上下に動かせる枠に入れ、ボタンの行は下に固定する
+        sc = tk.Canvas(d, highlightthickness=0)
+        vs = ttk.Scrollbar(d, orient="vertical", command=sc.yview)
+        sc.configure(yscrollcommand=vs.set)
+        sc.grid(row=0, column=0, sticky="nsew")
+        vs.grid(row=0, column=1, sticky="ns")
+        d.rowconfigure(0, weight=1)
+        d.columnconfigure(0, weight=1)
+        body = ttk.Frame(sc)
+        sc.create_window((0, 0), window=body, anchor="nw")
+        max_h = max(300, d.winfo_screenheight() - 220)          # the title bar, the buttons and the taskbar
+
+        def fit(_e=None):
+            sc.configure(scrollregion=sc.bbox("all"), width=body.winfo_reqwidth(),
+                         height=min(body.winfo_reqheight(), max_h))
+        body.bind("<Configure>", fit)
+        d.bind("<MouseWheel>", lambda e: sc.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        top = ttk.Frame(body)
         top.grid(row=0, column=0, sticky="we", padx=6, pady=(6, 2))
         ttk.Label(top, text="複製元の案").pack(side="left")
         pc = ttk.Combobox(top, state="readonly", width=10, values=ids)
@@ -1490,17 +1510,19 @@ class CompareScreen(ttk.Frame):
         ttk.Label(top, text="新しい案の名前").pack(side="left", padx=(12, 0))
         ne = ttk.Entry(top, width=30)
         ne.pack(side="left", padx=4)
-        cf = ttk.LabelFrame(d, text="複製元の条件（作る前に確かめる。需要だけを作り直し、ほかは引き継ぐ）")
+        cf = ttk.LabelFrame(body, text="複製元の条件（作る前に確かめる。需要だけを作り直し、ほかは引き継ぐ）")
         cf.grid(row=1, column=0, sticky="we", padx=6, pady=2)
         cond = tk.Text(cf, height=11, width=120, wrap="word", font=("Yu Gothic UI", 9))
         cond.pack(fill="both", expand=True)
-        msg = ttk.Label(d, text="", foreground="#b22", wraplength=900, justify="left")
+        msg = ttk.Label(body, text="", foreground="#b22", wraplength=900, justify="left")
         msg.grid(row=2, column=0, sticky="w", padx=6)
-        tf = ttk.LabelFrame(d, text="製品 × 販路（需要計画の対象の全組に入れる。表示は製品・販路の順）")
+        tf = ttk.LabelFrame(body, text="製品 × 販路（需要計画の対象の全組に入れる。表示は製品・販路の順。組ごとに方式を選ぶ："
+                                    "M01 は上の行、M02 は下の行に入れる）")
         tf.grid(row=3, column=0, sticky="we", padx=6, pady=2)
-        ttk.Label(d, text=A.M01_STEADY_NOTE, foreground="#555", wraplength=900, justify="left").grid(
-            row=4, column=0, sticky="w", padx=6)
-        mf = ttk.LabelFrame(d, text=f"事業の記録（方式：{C.M01_LABEL}・{C.M01_METHOD['version']}。固定）")
+        ttk.Label(body, text=A.M01_STEADY_NOTE + "\n" + A.M02_NOTE, foreground="#555", wraplength=900,
+                  justify="left").grid(row=4, column=0, sticky="w", padx=6)
+        mf = ttk.LabelFrame(body, text=f"事業の記録（方式：{C.M01_LABEL}・{C.M01_METHOD['version']}／{C.M02_LABEL}・"
+                                    f"{C.M02_METHOD['version']}。組ごとに選ぶ）")
         mf.grid(row=5, column=0, sticky="we", padx=6, pady=2)
         h = {"dialog": d, "parent": pc, "name": ne, "conditions": cond, "message": msg, "cells": {}, "method": {}}
         for i, k in enumerate(C.METHOD_TEXT_COLS):
@@ -1521,38 +1543,70 @@ class CompareScreen(ttk.Frame):
             msg.configure(text="" if f.ok else f"この案は複製元にできません：{f.message}")
             for w in tf.winfo_children():
                 w.destroy()
-            h["cells"] = {}
-            for j, (col, lab, unit) in enumerate([("key", "製品 × 販路", "")] + A.M01_FIELDS):
+            h["cells"], h["m02_cells"] = {}, {}
+            first = [("key", "製品 × 販路", ""), ("method", "方式", "M01／M02")] + A.M01_FIELDS
+            for j, (col, lab, unit) in enumerate(first):
                 ttk.Label(tf, text=lab + (f"\n（{unit}）" if unit else ""), justify="center").grid(row=0, column=j, padx=2)
-            for i, k in enumerate(f.data.get("targets", []), start=1):
-                ttk.Label(tf, text=f"{k[0]}:{k[1]}").grid(row=i, column=0, sticky="w", padx=2)
+            for j, (col, lab, unit) in enumerate(A.M02_FIELDS, start=2):      # 段 U2：M02 の入力は各組の 2 行目
+                ttk.Label(tf, text=lab + (f"\n（{unit}）" if unit else ""), justify="center",
+                          foreground="#1f4e79").grid(row=1, column=j, padx=2)
+            init = f.data.get("initial") or {}
+            scope_text = {v: k for k, v in C.SCOPE_LABELS.items()}
+
+            def put(w, v):
+                if isinstance(w, ttk.Combobox):
+                    w.set(v)
+                else:
+                    w.insert(0, v)
+            for i, k in enumerate(f.data.get("targets", [])):
+                r0 = 2 + 2 * i
+                ttk.Label(tf, text=f"{k[0]}:{k[1]}").grid(row=r0, column=0, sticky="w", padx=2)
+                ttk.Label(tf, text="　└ M02", foreground="#1f4e79").grid(row=r0 + 1, column=0, sticky="w", padx=2)
                 cells = {}
-                for j, (col, _lab, _unit) in enumerate(A.M01_FIELDS, start=1):
-                    if col in ("steady_nature", "ramp_nature", "evidence_class"):
-                        w = ttk.Combobox(tf, state="readonly", width=11,
-                                         values=list(C.VALUE_NATURES) if col != "evidence_class" else evid)
+                spec = [(col, r0, j) for j, (col, _l, _u) in enumerate([("method", "", "")] + A.M01_FIELDS, start=1)]
+                spec += [(col, r0 + 1, j) for j, (col, _l, _u) in enumerate(A.M02_FIELDS, start=2)]
+                for col, row, j in spec:
+                    if col in ("steady_nature", "ramp_nature", "evidence_class") + C.M02_NATURE_COLS + ("method",
+                                                                                                      "scope"):
+                        vals = (list(C.METHOD_CHOICES) if col == "method" else evid if col == "evidence_class"
+                                else list(C.SCOPE_LABELS.values()) if col == "scope" else list(C.VALUE_NATURES))
+                        w = ttk.Combobox(tf, state="readonly", values=vals,
+                                         width=44 if col == "scope" else 6 if col == "method" else 11)
                         w.bind("<<ComboboxSelected>>", lambda _e: h["invalidate"]())
                     else:
                         w = ttk.Entry(tf, width=26 if col == "note" else 9)
                         w.bind("<KeyRelease>", lambda _e: h["invalidate"]())
-                    w.grid(row=i, column=j, padx=2, pady=1)
+                    w.grid(row=row, column=j, padx=2, pady=1, columnspan=4 if col == "scope" else 1, sticky="w")
                     cells[col] = w
+                e0 = init.get(k) or {}
+                put(cells["method"], e0.get("method") or "M01")
+                for col, w in cells.items():
+                    v = e0.get(col, "")
+                    if col == "method" or not v:
+                        continue
+                    put(w, C.SCOPE_LABELS.get(v, v) if col == "scope" else v)
+                # cells：M01 の列（U1 のまま）、m02_cells：方式と M02 の列（段 U2）
+                h["m02_cells"][k] = {c: cells.pop(c) for c in ("method",) + C.M02_ENTRY_COLS}
                 h["cells"][k] = cells
+            h["scope_code"] = scope_text
             h["form"] = f
             h["invalidate"]()
 
         def rows():
-            return [{"sku_id": k[0], "region": k[1], **{c: w.get() for c, w in cells.items()}}
+            st = h.get("scope_code") or {}
+            return [{"sku_id": k[0], "region": k[1],
+                     **{c: (st.get(w.get(), w.get()) if c == "scope" else w.get())
+                        for c, w in {**cells, **h["m02_cells"].get(k, {})}.items()}}
                     for k, cells in h["cells"].items()]
 
         def method():
             return {k: w.get() for k, w in h["method"].items()}
         pv = tk.StringVar(value="")
-        ttk.Label(d, textvariable=pv, wraplength=900, foreground="#1f4e79", justify="left").grid(
+        ttk.Label(body, textvariable=pv, wraplength=900, foreground="#1f4e79", justify="left").grid(
             row=6, column=0, sticky="w", padx=6, pady=4)
         state = {"token": None}
         b = ttk.Frame(d)
-        b.grid(row=7, column=0, sticky="e", padx=6, pady=6)
+        b.grid(row=1, column=0, columnspan=2, sticky="e", padx=6, pady=6)
 
         def invalidate(*_a):
             if state["token"]:
@@ -1565,6 +1619,9 @@ class CompareScreen(ttk.Frame):
             state["token"] = r.data.get("token") if r.ok else None
             save_b.state(["!disabled"] if r.ok else ["disabled"])
             pv.set(r.message)
+            d.update_idletasks()
+            fit()
+            sc.yview_moveto(1.0)                              # show the confirmation (below the table)
             return r
 
         def save():

@@ -356,6 +356,7 @@ def case_inputs(ws: str, cid: str) -> dict:
             if x["linked_measure"]:                                      # 段 D5
                 x["label"] = f"{linked_cost_label(x['linked_measure'])}（{x['cost_item']}）"
     out["demand_method"] = case["inputs"].get(C.DEMAND_METHOD)          # 段 U1（無い案は None）
+    out["method_base"] = C.method_base(ws, cid)                         # 段 U2（M02 の組が無い案は None）
     return out
 
 
@@ -437,18 +438,89 @@ def source_conditions(ws: str, cid: str) -> dict:
             "lineage": lin, "lines": L}
 
 
-def demand_method_lines(dm: Optional[dict]) -> List[str]:
-    """The business record of the case's demand (段 U1) for ②."""
+# 段 U2：M02（来店・試用・購入型）の表示
+ROUNDING_LARGE = "丸め差が大きい"
+ROUNDING_HOLD = "丸め差が大きい組を含む比較は、優劣をそのまま採択理由にしない（保留）"
+ROUNDING_NOTE = ("丸め差の目安（{p}%）は定常週だけの補助の判定。警告が無いことは、丸めの影響が小さい証明ではない")
+PARTIAL_EVAL = "試用経由の部分評価"
+ROUTE_CHECK = ("経路の確認：M01（定常の週販）は購入経路を区別しない。M02 の範囲が「試用経由の販売だけ」なら、比べている需要に"
+               "含めた購入経路が同じかを確かめる（自動では検査しない）")
+
+
+def m02_pair_lines(key: str, x: dict) -> List[str]:
+    """One M02 pair (the trace's method_base entry): the heading and scope, the values with their natures, the base
+    lots before rounding, the rounding gap (cumulative and the largest relative gap in the steady weeks)."""
+    from decimal import Decimal
+    r = x["rounding"]
+    rel = r.get("max_steady_relative_gap")
+    nat = {c: x.get(n, "") for c, n in zip(C.M02_VALUE_COLS, C.M02_NATURE_COLS)}
+    vals = "・".join(f"{C.M02_VALUE_LABELS[c]} {x[c]}（{nat[c]}）" for c in C.M02_VALUE_COLS)
+    lots = Decimal(x["lots_pre_round"])
+    L = [f"{key}　{C.M02_HEADING}：{C.SCOPE_LABELS.get(x['scope'], x['scope'])}　（{x['input_id']}@{x['version']}、"
+         f"出典の種類 {x['evidence_class']}）",
+         f"  {vals}",
+         f"  基本数量：{Decimal(x['units_per_week']).normalize():f} 個／週 ÷ cpu_size {x['cpu_size']} ＝ "
+         f"丸め前 {lots.normalize():f} lot／週（定常週の丸め後 {min((w['rounded'] for w in r['weeks'] if w['steady_week']), default='—')}"
+         f" lot）",
+         f"  丸め差（丸め後−丸め前）：累計 {Decimal(r['cumulative_gap']).normalize():+f} lot、定常週 {r['steady_weeks']} 週の最大の"
+         f"相対差 {'—' if rel is None else f'{Decimal(rel) * 100:.1f}%'}" + (f"　⚠ {ROUNDING_LARGE}" if r["large"] else "")]
+    return L
+
+
+def method_notes(ws: str, base: str, alt: str) -> List[str]:
+    """段 U2: what a comparison including M02 pairs shows: the partial evaluation (trial route), the route check when a
+    pair is M01 in one case and M02 in the other (or the scope differs), and the hold when a pair's rounding gap is
+    large. [] when neither case has M02 pairs."""
+    mb = {c: (C.method_base(ws, c) or {}) for c in (base, alt)}
+    if not any(mb.values()):
+        return []
+    out = []
+    for c in (base, alt):
+        if mb[c]:
+            out.append(f"{c} は{C.M02_HEADING}（M02）の組を含む：" + "、".join(
+                f"{k}（{PARTIAL_EVAL if x['scope'] == 'trial_route_only' else C.SCOPE_LABELS.get(x['scope'], x['scope'])}）"
+                for k, x in sorted(mb[c].items())))
+    diff = sorted({k for k in set(mb[base]) ^ set(mb[alt])} |
+                  {k for k in set(mb[base]) & set(mb[alt]) if mb[base][k]["scope"] != mb[alt][k]["scope"]})
+    if diff:
+        out.append(f"{ROUTE_CHECK}：{'、'.join(diff)}")
+    big = sorted({k for c in (base, alt) for k, x in mb[c].items() if x["rounding"]["large"]})
+    if big:
+        out.append(f"⚠ {ROUNDING_HOLD}：{'、'.join(big)}")
+    import sys
+    if C.REPO not in sys.path:
+        sys.path.insert(0, C.REPO)
+    from tools.gen_demand_from_measure_log import ROUNDING_GAP_WARN
+    out.append(ROUNDING_NOTE.format(p=f"{ROUNDING_GAP_WARN * 100:.0f}"))
+    return out
+
+
+def demand_method_lines(dm: Optional[dict], mb: Optional[dict] = None) -> List[str]:
+    """The business record of the case's demand (段 U1) for ②. 段 U2: mb = the trace's method_base (the M02 pairs'
+    scope, values and rounding)."""
     if not dm:
         return []
     L = [f"  方式：{dm.get('label') or dm.get('method_id')}（{dm.get('method_id')}・{dm.get('version')}。固定）"]
     for k in C.METHOD_TEXT_COLS:
         L.append(f"  {C.METHOD_TEXT_LABELS[k]}：{dm.get(k, '')}")
     b = dm.get("basis") or []
-    if b:
+    if b and any(x.get("method") == "M02" for x in b):
+        L.append("  組ごとの方式・値の性質・出典の種類：")
+        for x in b:
+            if x.get("method") == "M02":
+                L.append(f"    {x['sku_id']}:{x['region']}　M02・{C.SCOPE_LABELS.get(x.get('scope'), x.get('scope'))}"
+                         f"・立ち上がり {x['ramp_nature'] or '—'}・{x['evidence_class']}")
+            else:
+                L.append(f"    {x['sku_id']}:{x['region']}　M01・{x['steady_nature']}／{x['ramp_nature'] or '—'}"
+                         f"・{x['evidence_class']}")
+    elif b:
         L.append("  値の性質（定常／立ち上がり）・出典の種類：")
         L += [f"    {x['sku_id']}:{x['region']}　{x['steady_nature']}／{x['ramp_nature'] or '—'}・{x['evidence_class']}"
               for x in b]
+    if mb:
+        L.append(f"  {C.M02_HEADING}（M02 の組の入力値と丸め前後）：")
+        for k, x in sorted(mb.items()):                  # the table's order (product x channel)
+            L += ["    " + s for s in m02_pair_lines(k, x)]
     L.append("  ※ 説明だけを直しても、実行し直しは要らない（実行の入力に入らない）")
     return L
 
@@ -1098,6 +1170,10 @@ LOG_DIFF_COLS = ["measure_id", "measure_kind", "sku_id", "region", "change", "af
 ATTR_COLS = ["sku_id", "region", "week", "qty_a", "qty_b", "diff", "rows_a", "rows_b", "cause_rows", "cause_note"]
 MEASURE_COLS = ["measure_id", "version", "measure_kind", "sku_id", "region", "start_week", "end_week", "param_1",
                 "param_2", "evidence_class", "basis_note"]
+METHOD_DIFF_COLS = ["input_id", "sku_id", "region", "change", "affects_quantity", "column", "value_a", "value_b",
+                    "version_a", "version_b"]
+METHOD_KIND = "方式の入力（M02）"
+METHOD_BAND_NOTE = "方式の入力は、出典の種類と各値の性質を分けて判定（どちらかが仮定なら仮定。両案を見る）"
 NO_QTY_EFFECT = "数量計算への影響なし"
 ASSUMPTION_BAND = "この差の原因の行は、仮定（教育用）です。実証された効果ではありません"
 SAME_DEMAND = "この週の需要は、両案で同じです"
@@ -1158,6 +1234,15 @@ def demand_assumption_view(ws: str, base: str, alt: str, record: dict, sv: Optio
             lg = _csv(p, dtype=str, keep_default_na=False)
             _need_cols(lg, MEASURE_COLS, f"{cid} の {C.MEASURE_LOG}")
             logs[side] = {r["measure_id"]: r for r in lg.to_dict("records")}
+        md, minp = None, {"base": {}, "alt": {}}            # 段 U2：方式の入力（比較の記録にあるときだけ）
+        if mlc.get("method_input_diff"):
+            md = _csv(os.path.join(d, mlc["method_input_diff"]), dtype=str, keep_default_na=False)
+            _need_cols(md, METHOD_DIFF_COLS, mlc["method_input_diff"])
+            md["affects_quantity"] = md["affects_quantity"].astype(int)
+            for side, cid in (("base", base), ("alt", alt)):
+                p = os.path.join(C.case_dir(ws, cid), "model", C.METHOD_INPUTS)
+                if os.path.exists(p):
+                    minp[side] = {r["input_id"]: r for r in _csv(p, dtype=str, keep_default_na=False).to_dict("records")}
     except FileNotFoundError as e:
         out["error"] = f"施策の記録の比較のファイルがありません：{os.path.basename(str(e.filename))}"
         return out
@@ -1170,15 +1255,30 @@ def demand_assumption_view(ws: str, base: str, alt: str, record: dict, sv: Optio
                         f"{tot['diff']:+,} と合いません")
         return out
     out.update(available=True, log_diff=ld, attribution=at, totals=tot, logs=logs,
-               notices=list(mlc.get("notices") or []))
+               notices=list(mlc.get("notices") or []), method_diff=md, method_inputs=minp,
+               method_notes=method_notes(ws, base, alt))
     causes = sorted({c for s in at["cause_rows"] for c in _ids(s)})
-    ev = {c: (logs["alt"].get(c) or logs["base"].get(c) or {}).get("evidence_class", "") for c in causes}
-    n_assume = sum(1 for c in causes if ev[c] == "assumption")
+    in_ids = [c for c in causes if c in minp["base"] or c in minp["alt"]]
+    ev = {c: (logs["alt"].get(c) or logs["base"].get(c) or {}).get("evidence_class", "") for c in causes
+          if c not in in_ids}
+    n_assume = sum(1 for c in ev if ev[c] == "assumption") + sum(1 for c in in_ids if method_input_assumed(minp, c))
     if n_assume:
         out["band"] = f"⚠ {ASSUMPTION_BAND}（原因の行 {len(causes)} 行のうち、根拠が仮定（assumption）の行 {n_assume} 行）"
+        if in_ids:
+            out["band"] += f"。{METHOD_BAND_NOTE}"
     out["start"] = start_weeks(d, at)
     out["link"] = link_check(sv, at) if sv is not None else {"ok": True, "reason": ""}
     return out
+
+
+def method_input_assumed(minp: dict, iid: str) -> bool:
+    """段 U2 (R5): a method input row counts as an assumption when, on either side, its source kind is assumption or
+    the nature of any of its values is 仮定 (a primary source with an assumed trial rate is an assumption)."""
+    for side in ("base", "alt"):
+        r = minp[side].get(iid)
+        if r and (r.get("evidence_class") == "assumption" or any(r.get(n) == "仮定" for n in C.M02_NATURE_COLS)):
+            return True
+    return False
 
 
 def start_weeks(d: str, at: pd.DataFrame) -> dict:
@@ -1230,6 +1330,16 @@ def log_diff_rows(av: dict, show_same: bool = False) -> List[dict]:
                else r["version_a"])
         rows.append({**r, "effect": eff, "gray": r["change"] != "same" and not r["affects_quantity"],
                      "version_text": ver})
+    md = av.get("method_diff")                    # 段 U2：方式の入力の違い（施策の行の後に）
+    if md is not None:
+        for r in md.to_dict("records"):
+            if r["change"] == "same" and not show_same:
+                continue
+            eff = "変えていない" if r["change"] == "same" else ("あり" if r["affects_quantity"] else NO_QTY_EFFECT)
+            ver = (f"{r['version_a'] or '—'} → {r['version_b'] or '—'}" if r["version_a"] != r["version_b"]
+                   else r["version_a"])
+            rows.append({**r, "measure_id": r["input_id"], "measure_kind": METHOD_KIND, "effect": eff,
+                         "gray": r["change"] != "same" and not r["affects_quantity"], "version_text": ver})
     return rows
 
 
@@ -1262,8 +1372,20 @@ def cause_rows(av: dict, sku: str, region: str, week: str) -> dict:
     used = [_strip_ver(x) for x in _ids(r["rows_a"]) + _ids(r["rows_b"])]
     shifts = [m for m in dict.fromkeys(used) if m not in causes
               and (la.get(m) or lb.get(m) or {}).get("measure_kind") == "channel_shift"]
+    mi = av.get("method_inputs") or {"base": {}, "alt": {}}
     for role, mids in (("原因", causes), (DEPENDENCY, shifts)):
         for m in mids:
+            if m in mi["base"] or m in mi["alt"]:          # 段 U2：方式の入力の行
+                b, a = mi["base"].get(m, {}), mi["alt"].get(m, {})
+                g = lambda c: _pair(b.get(c, ""), a.get(c, ""))
+                out.append({"role": role, "measure": f"{m}@{g('version')}", "measure_id": m, "kind": METHOD_KIND,
+                            "sku_id": a.get("sku_id") or b.get("sku_id", ""),
+                            "region": a.get("region") or b.get("region", ""), "start_week": "", "end_week": "",
+                            "param_1": "・".join(f"{C.M02_VALUE_LABELS[c]} {g(c)}" for c in C.M02_VALUE_COLS),
+                            "param_2": "範囲 " + g("scope") + "・性質 " + "／".join(g(n) for n in C.M02_NATURE_COLS),
+                            "evidence_class": g("evidence_class"), "basis_note": g("basis_note"),
+                            "in_base": bool(b), "in_alt": bool(a)})
+                continue
             b, a = lb.get(m, {}), la.get(m, {})
             g = lambda c: _pair(b.get(c, ""), a.get(c, ""))
             out.append({"role": role, "measure": f"{m}@{g('version')}", "measure_id": m,
@@ -1618,6 +1740,7 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
         out.append(f"確保費の週額の仮置き：{av['reason']}")
     for c in common_shortages(cmp["supply"]):
         out.append(c)
+    out.extend(method_notes(ws, base, alt))                              # 段 U2: M02 の組を含む比較
     for n in (cmp.get("assumption") or {}).get("notices", []):         # 段 D2: the notices of the measure log comparison
         out.append(f"施策の記録の比較の注意：販促後の落ち込みの一部（またはすべて）が計画の期間外です（期間内の純増が大きく見えます）：{n}"
                    f"（案 A ＝ 基準 {base}、案 B ＝ 相手 {alt}）")
