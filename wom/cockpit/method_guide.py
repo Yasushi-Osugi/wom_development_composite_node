@@ -457,7 +457,8 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
     if unconf:
         problems.append(f"組ごとの方式の理由が空欄で、{TEXT['reason_from_common']}がこの組にも当てはまることを確かめていません："
                         f"{'、'.join(unconf)}（確かめは、この組・採用した方式・理由の本文に結び付く。どれかを変えたら確かめ直す）。"
-                        f"直し方：組ごとの理由を書くか、「{TEXT['confirm_common']}」にチェックする")
+                        f"直し方：表の上の「方式の案内」の欄で、組ごとの理由を書くか、その下の「{TEXT['confirm_common']}」に"
+                        "チェックする")
     if lack:
         problems.append(f"案内と違う選択の記録が足りません：{'、'.join(lack)}。直し方：「案内と違う選択」の欄に書く（値の性質を"
                         "案内と変えるときは出所・算出方法・対象期間・変更理由。確かめる操作だけで仮定値が観測値になることは無い）")
