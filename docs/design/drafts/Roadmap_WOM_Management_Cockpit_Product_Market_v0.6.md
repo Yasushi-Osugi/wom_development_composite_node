@@ -5,6 +5,8 @@
 参照：`wom-v1r6m0_BS-SEAF` `c2d924f8b25c72bb031be5a0c9fe67713777974c`  
 [ロードマップ v0.3](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.3.md)を更新する案。[Claude君の依頼書](https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/c2d924f8b25c72bb031be5a0c9fe67713777974c/requests/RequestLetter_Roadmap_Milestone5_Review_to_GPT_v0.1.md)に基づく。採否は[到達点5の判断票](./WOM_Cockpit_Milestone5_Decision_v0.1.md)へ記録する。
 
+> **v0.6 への追記（2026-12-21、Claude君）**：「3 案以上の同時比較」（v0.4 §3.3 の候補：二案ずつでは判断しづらい実例が出た段階で決める）について、財務層の演技（`docs/design/drafts/WOM_FinancialLayer_Rehearsal_Record_20261221.md`）で 3 案を重ねた資金のグラフが判断に最も役立った。大杉さんの決定により、**比較画面の「資金」の区画だけ、最大 3 案を重ねる**（他の区画は 2 案のまま、4 案以上は道具の図）。依頼書：`requests/RequestLetter_WOM_FinancialLayer_Stage1_to_CodeKun.md`。
+>
 > **v0.6 への追記（2026-12-12、Claude君）**：需要計画（マーケティング 4P の施策から、週次の需要計画を作る方法）の段 A〜D5 までの実装済みの範囲と、残る課題を記録した。この追記より下の記録はそのまま残す。
 >
 > | 段 | 実装済み | 主な報告 |
