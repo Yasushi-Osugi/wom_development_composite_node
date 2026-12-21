@@ -1,0 +1,459 @@
+# -*- coding: utf-8 -*-
+"""
+複数の案を重ねる（設計書 §4.5、依頼書 §2.2）：各案に (1) イベント表 → (2) 決済と残高 を当て、比較表・範囲の一覧・
+照合・グラフを作る。画面（wom/cockpit）と道具（tools/finance_cash.py）が同じ関数を使う（同じ値・同じ規則）。
+
+案は互いに排他的な選択肢なので、各案を同じ資金枠と比べる（資金枠を分けたり合算したりしない）。重ねる案の
+共通の前提（期首資金・最低維持資金・資金枠・計算の開始週・評価期間の終わり）が違えば、重ねずに理由を返す。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from typing import Dict, List, Optional
+
+import numpy as np
+import pandas as pd
+
+from wom.finance import (ASSUMPTION_CONVERSION, FinanceError, NOT_INCLUDED, NOTE_BASIS, NOTE_FX, NOTE_SCOPE,
+                         SCOPE_CHANNEL, SCOPE_NAME)
+from wom.finance import cash as K
+from wom.finance import events as E
+from wom.finance import params as P
+from wom.finance.weeks import week_ord
+
+OUT_FILES = ("fin_events.csv", "fin_settlements.csv", "fin_balance_weekly.csv", "fin_summary.csv", "fin_scope.csv",
+             "fin_checks.json", "fin_cash_overlay.png")
+FONT_FAMILY = ["Yu Gothic", "DejaVu Sans"]
+COLORS = ["#5B6770", "#2A78D6", "#E07B39", "#2E8B57", "#8E44AD", "#B8860B", "#C0392B", "#16A085"]
+SUMMARY_COLS = [
+    "case", "name", "role", "computed", "reasons", "calc_start", "eval_end", "opening_cash", "min_cash", "credit_line",
+    "lags", "max_outflow", "max_outflow_week", "cum_cf_min", "min_balance", "min_balance_week", "trough_first_week",
+    "trough_last_week", "trough_weeks", "below_weeks", "below_first_week", "below_last_week", "recovery_week",
+    "required_funding", "first_payment_week", "post_payment_trough", "post_payment_trough_week", "end_balance",
+    "pending_in", "pending_out", "balance_after_all_settled", "credit_margin", "credit_judgement", "delivered_lots",
+    "delta_delivered_lots", "revenue", "cogs", "gross_profit", "gross_margin_pct", "expense", "additional_cost",
+    "profit", "incremental_profit_scope", "p0_report", "delta_p0_report", "additional_cost_report",
+    "incremental_profit_company"]
+# the rows of the comparison table on the screen and their labels (the same values as fin_summary.csv)
+TABLE_ROWS = [
+    ("max_outflow", "最大持出額（円）"), ("max_outflow_week", "その週"),
+    ("post_payment_trough", "販促などの支払の後の谷（円）"), ("post_payment_trough_week", "その週"),
+    ("recovery_week", "資金の回復週"), ("required_funding", "追加必要資金 F（円）"),
+    ("min_balance", "最低残高（円）"), ("min_balance_week", "最低残高の週"),
+    ("trough_weeks", "最低残高が続く週数"), ("below_weeks", "最低維持資金を下回る週数"),
+    ("end_balance", "評価期間末の残高（円）"), ("pending_in", "未決済予定 入金（円）"),
+    ("pending_out", "未決済予定 支払（円）"), ("balance_after_all_settled", "全決済後の残高（円）"),
+    ("credit_margin", "資金枠との差（円）"), ("credit_judgement", "資金枠"),
+    ("gross_margin_pct", "粗利率（%、範囲内）"), ("delivered_lots", "納品 lot 数（範囲内）"),
+    ("delta_delivered_lots", "追加納品量（lot、基準との差）"),
+    ("additional_cost", "案の追加費用（円、評価期間の発生）"),
+    ("incremental_profit_scope", "追加費用を引いた後の増分利益（円、範囲内・基準との差）"),
+    ("incremental_profit_company", "参考：全社 P0 の差 − 追加費用の差（円、報告期間）")]
+
+
+def case_result(name: str, vc_dir: str, fc_rows: List[dict], params_rows: List[dict], hq_currency: str = "JPY",
+                scope: str = SCOPE_CHANNEL, label: str = "", vc: Optional[dict] = None) -> dict:
+    """(1) and (2) for one case. Never raises for a reason of the data: the reason is in "reasons"."""
+    out = {"case": name, "name": label or name, "vc_dir": os.path.abspath(vc_dir), "computed": False, "reasons": []}
+    try:
+        vc = vc or E.read_vc(vc_dir)
+        ev, summ, reasons = E.build(vc, fc_rows, name, hq_currency, scope)
+        p = P.resolve(params_rows, vc["info"]["horizon"])
+    except FinanceError as e:
+        out["reasons"] = [str(e)]
+        return out
+    out.update(events=ev, summary=summ, params=p, vc_info=vc["info"])
+    out["company_check"] = E.company_report_check(vc)
+    out["scope_profit_check"] = E.scope_profit_check(vc, ev, scope)
+    if not out["company_check"]["ok"]:
+        reasons = reasons + [f"台帳の行の選び方が V3 と合わない（全社・報告期間の P0：行から "
+                             f"{out['company_check']['p0_from_lines']:,.0f}、V3 {out['company_check']['p0_v3']:,.0f}）"]
+    r = K.compute(ev, p, name, reasons)
+    out["result"] = r
+    out["computed"] = r["computed"]
+    out["reasons"] = r["reasons"]
+    if r["computed"]:
+        s = week_ord(p.calc_start)
+        rep = week_ord(vc["info"]["report_start"])
+        fa = ev[ev.kind == "fc_accrual"]
+        out["additional_cost_report"] = float(fa.loc[[week_ord(w) >= rep for w in fa.week], "amount_hq"].sum()) \
+            if len(fa) else 0.0
+        _ = s
+    return out
+
+
+def overlay_reasons(results: List[dict]) -> List[str]:
+    """Why the computed cases cannot be drawn together (the same premises and calendar weeks, 設計書 §4.5)."""
+    ok = [r for r in results if r["computed"]]
+    out = []
+    if len({r["params"].common() for r in ok}) > 1:
+        rows = [f"{r['case']}：期首資金 {r['params'].opening_cash:,.0f}・最低維持資金 {r['params'].min_cash:,.0f}・資金枠 "
+                f"{'未入力' if r['params'].credit_line is None else format(r['params'].credit_line, ',.0f')}・"
+                f"{r['params'].calc_start}〜{r['params'].eval_end}" for r in ok]
+        out.append("重ねる案の共通の前提（期首資金・最低維持資金・資金枠・計算の開始週・評価期間の終わり）が案で違う。"
+                   "同じにしてから重ねる：" + " / ".join(rows))
+    return out
+
+
+def _lags_text(p: P.Params) -> str:
+    a = [f"回収 {k} {v} 週" for k, v in sorted(p.collect_lag.items())]
+    b = [f"支払 {k} {v} 週" for k, v in sorted(p.pay_lag.items())]
+    return "、".join(a + b)
+
+
+def summary_table(results: List[dict]) -> pd.DataFrame:
+    """fin_summary.csv: one row per case; the first case is the base (◎)."""
+    rows = []
+    base = next((r for r in results[:1] if r["computed"]), None)
+    for i, r in enumerate(results):
+        row = {"case": r["case"], "name": r["name"], "role": "base" if i == 0 else f"case{i + 1}",
+               "computed": bool(r["computed"]), "reasons": " / ".join(r["reasons"])}
+        if r["computed"]:
+            m = dict(r["result"]["metrics"])
+            row.update(m)
+            row["lags"] = _lags_text(r["params"])
+            row["p0_report"] = r["vc_info"]["p0_report"]
+            row["additional_cost_report"] = r["additional_cost_report"]
+            if base is not None:
+                bm = base["result"]["metrics"]
+                row["delta_delivered_lots"] = m["delivered_lots"] - bm["delivered_lots"]
+                row["incremental_profit_scope"] = m["profit"] - bm["profit"]
+                row["delta_p0_report"] = row["p0_report"] - base["vc_info"]["p0_report"]
+                row["incremental_profit_company"] = row["delta_p0_report"] - (
+                    r["additional_cost_report"] - base["additional_cost_report"])
+        rows.append(row)
+    df = pd.DataFrame(rows)
+    for c in SUMMARY_COLS:
+        if c not in df:
+            df[c] = None
+    return df[SUMMARY_COLS]
+
+
+def scope_table(results: List[dict]) -> pd.DataFrame:
+    """fin_scope.csv: what is in and out, the premises with the nature of each value, the opening state, the pending
+    items at the end, the notes."""
+    rows = []
+
+    def add(case, section, item, n=None, amount=None, value="", nature="", source="", reason=""):
+        rows.append({"case": case, "section": section, "item": item, "n": n, "amount": amount, "value": value,
+                     "nature": nature, "source": source, "reason": reason})
+    for r in results:
+        c = r["case"]
+        add(c, "範囲", SCOPE_NAME, value=f"販路 {r.get('summary', {}).get('scope', SCOPE_CHANNEL)}・法人 日本本社（円換算）")
+        if "params" in r:
+            for t in r["params"].table:
+                add(c, "前提", t["label"], value=t["value"], nature=t["nature"], source=t.get("source", ""),
+                    reason=t.get("reason", ""))
+        if "summary" not in r:
+            for x in r["reasons"]:
+                add(c, "計算できない理由", x)
+            continue
+        s = r["summary"]
+        for e in s["events"]:
+            add(c, "含む行（イベント）", f"{e['kind']}・{e['family']}・{e['scope']}・{e['price_type']}・{e['basis']}",
+                e["n"], e["amount"], reason="資金に出す" if e["kind"] != "cogs" else "損益と在庫だけ（資金に出さない）")
+        for e in s["not_events"]:
+            add(c, "含まない行（同じ範囲）", f"{e['kind']}・{e['scope']}・{e['basis']}・{e['family']}・{e['price_type']}",
+                e["n"], e["amount"], reason=_why_not(e))
+        oos = pd.DataFrame(s["out_of_scope"])
+        if len(oos):
+            for ch, g in oos.groupby("channel"):
+                add(c, "対象外（範囲外の販路）", ch, int(g.n.sum()), None,
+                    reason="lot_id の販路が対象でない。種類ごとの額：" +
+                           "、".join(f"{k} {a:,.0f}" for k, a in zip(g.kind, g.amount)))
+        for f in s["fixed_cost"]:
+            add(c, "案の追加費用", f["name"], f.get("accrual_weeks"), f.get("total"),
+                value=f"発生 {f['accrual']}・週額 {f['weekly_amount']} {f['currency']}・支払週 {f['payment_week'] or '未設定'}",
+                reason=f["handling"])
+        add(c, "仮定", "工場の加工費", reason=ASSUMPTION_CONVERSION)
+        for x in r["reasons"]:
+            add(c, "計算できない理由", x)
+        if r["computed"]:
+            o = r["result"]["opening"]
+            none = all(abs(o[k]) < 1e-9 for k in ("inventory", "receivable", "payable", "accrued_expense",
+                                                   "prepaid_expense")) and o["open_items"] == 0
+            if none:
+                add(c, "期首状態", f"{r['params'].calc_start} の開始時点", value="無し",
+                    reason=f"開始前の取引 {o['events_before_start']} 件。未決済の売掛・買掛・在庫・前払・未払は無い")
+            for k, lab in (("inventory", "在庫"), ("receivable", "売掛"), ("payable", "買掛"),
+                           ("prepaid_expense", "前払費用"), ("accrued_expense", "未払費用")):
+                if not none:
+                    add(c, "期首状態", lab, None, o[k])
+            if not none:
+                add(c, "期首状態", "開始時点の未決済の予定", o["open_items"], o["open_cash"],
+                    reason="開始後に決済される（資金に入る）。期間の後に決済されるものは未決済予定にも出る")
+            m = r["result"]["metrics"]
+            add(c, "期末", "評価期間末の残高", None, m["end_balance"])
+            add(c, "期末", "未決済予定 入金", None, m["pending_in"])
+            add(c, "期末", "未決済予定 支払", None, m["pending_out"])
+            add(c, "期末", "全決済後の残高", None, m["balance_after_all_settled"])
+            st = r["result"]["settlements"]
+            aft = st[st.status == K.ST_AFTER]
+            ev = r["events"]
+            e_end = week_ord(r["params"].eval_end)
+            after_pl = ev[ev.kind.isin(["cogs", "fc_accrual"]).to_numpy() & np.array([week_ord(w) > e_end for w in ev.week], dtype=bool)]
+            add(c, "期末", "評価期間の後の取引（評価に含めない）", int(len(aft) + len(after_pl)),
+                float(aft.amount_hq.sum() + after_pl.amount_hq.sum()))
+        for k, why in NOT_INCLUDED:
+            add(c, "含まれない費目", k, reason=why)
+        for t in (NOTE_BASIS, NOTE_SCOPE, NOTE_FX):
+            add(c, "注意書き", t)
+    return pd.DataFrame(rows)
+
+
+def _why_not(e: dict) -> str:
+    if e["kind"] == "observation_sale":
+        return "代理店から消費者への販売（観測）。グループの取引でない"
+    if e["scope"] == "management":
+        return "法人内の管理価格・原価振替（非資金）"
+    if e["kind"] == "cogs":
+        return "同じ払い出しの別の視点（v1・entity）。group の行だけ数える"
+    return "資金・損益のどちらにも数えない"
+
+
+def checks(results: List[dict], summary: pd.DataFrame) -> dict:
+    """fin_checks.json: T10 (a)(b)(c), T11 per case; T12 for the overlay."""
+    out = {"cases": {}, "overlay": {}}
+    for r in results:
+        d = {"computed": r["computed"], "reasons": r["reasons"]}
+        if "company_check" in r:
+            d["T10a_company_report_P0"] = r["company_check"]
+            d["T10a_scope_profit"] = r["scope_profit_check"]
+        if r["computed"]:
+            d.update(r["result"]["checks"])
+        out["cases"][r["case"]] = d
+    ok = [r for r in results if r["computed"]]
+    t12 = {"same_premises": not overlay_reasons(results),
+           "same_weeks": len({tuple(r["result"]["weekly"].week) for r in ok}) <= 1}
+    mins = {}
+    for r in ok:
+        w = r["result"]["weekly"]
+        y = _plotted(r)
+        i = int(np.argmin(y))
+        srow = summary[summary.case == r["case"]].iloc[0]
+        key = "cum_cf_min" if r["params"].opening_cash == 0 else "min_balance"
+        mins[r["case"]] = {"graph_min": float(y[i]), "graph_week": w.week.iloc[i], "summary_min": float(srow[key]),
+                           "summary_week": srow["max_outflow_week" if key == "cum_cf_min" and y[i] < 0
+                                                else "min_balance_week"]}
+    t12["graph_min_equals_summary"] = all(abs(v["graph_min"] - v["summary_min"]) <= 1e-6 and
+                                          (v["graph_week"] == v["summary_week"] or v["graph_min"] >= 0)
+                                          for v in mins.values())
+    t12["minimum_by_case"] = mins
+    # 同一の入力の案の曲線が一致する（同じ Value Chain の出力・追加費用・前提を 2 回並べたとき）
+    seen = {}
+    same = []
+    for r in ok:
+        key = _input_key(r)
+        if key in seen:
+            same.append({"cases": [seen[key]["case"], r["case"]],
+                         "curves_equal": bool(np.array_equal(_plotted(seen[key]), _plotted(r)))})
+        else:
+            seen[key] = r
+    t12["duplicated_inputs"] = same
+    t12["ok"] = t12["same_premises"] and t12["same_weeks"] and t12["graph_min_equals_summary"] and \
+        all(x["curves_equal"] for x in same)
+    out["overlay"]["T12"] = t12
+    allok = t12["ok"]
+    for r in ok:
+        c = out["cases"][r["case"]]
+        allok = allok and c["T10a_company_report_P0"]["ok"] and c["T10a_scope_profit"]["ok"] and all(
+            v["ok"] for k, v in c.items() if k.startswith(("T10b", "T10c", "T11")))
+    out["ok"] = bool(allok)
+    return out
+
+
+def _input_key(r: dict) -> str:
+    h = hashlib.sha256()
+    h.update(pd.util.hash_pandas_object(r["events"].drop(columns=["event_id", "case"]), index=False).values.tobytes())
+    h.update(json.dumps([r["params"].common(), sorted(r["params"].collect_lag.items()),
+                         sorted(r["params"].pay_lag.items())], default=str).encode())
+    return h.hexdigest()
+
+
+def _plotted(r: dict) -> np.ndarray:
+    w = r["result"]["weekly"]
+    return (w.cum_cf if r["params"].opening_cash == 0 else w.balance).to_numpy()
+
+
+def compare(cases: List[dict], hq_currency: str = "JPY", scope: str = SCOPE_CHANNEL) -> dict:
+    """cases: [{"case", "name", "vc_dir", "fixed_cost": [rows], "params": [rows]}], the first is the base."""
+    if not cases:
+        raise FinanceError("案がありません")
+    return assemble([c["result"] if "result" in c else
+                     case_result(c["case"], c["vc_dir"], c.get("fixed_cost") or [], c.get("params") or [], hq_currency,
+                                 scope, c.get("name", "")) for c in cases])
+
+
+def not_computed(case: str, name: str, reasons: List[str]) -> dict:
+    """The result of a case that cannot be computed before reading its data (e.g. the case is not run)."""
+    return {"case": case, "name": name or case, "computed": False, "reasons": list(reasons)}
+
+
+def assemble(results: List[dict]) -> dict:
+    """The comparison of results of case_result (or not_computed), the first is the base."""
+    summary = summary_table(results)
+    return {"results": results, "summary": summary, "scope": scope_table(results),
+            "overlay_reasons": overlay_reasons(results), "checks": checks(results, summary),
+            "cases": [r["case"] for r in results]}
+
+
+# ── 出力 ───────────────────────────────────────────────────────────────
+def _round(df: pd.DataFrame) -> pd.DataFrame:
+    d = df.copy()
+    for c in d.columns:
+        if d[c].dtype.kind == "f":
+            d[c] = d[c].round(6)
+    return d
+
+
+def write_outputs(res: dict, out_dir: str) -> List[str]:
+    os.makedirs(out_dir, exist_ok=True)
+    ok = [r for r in res["results"] if "events" in r]
+    paths = []
+
+    def csv(name, df):
+        p = os.path.join(out_dir, name)
+        _round(df).to_csv(p, index=False, encoding="utf-8", lineterminator="\n")
+        paths.append(p)
+    csv("fin_events.csv", pd.concat([r["events"] for r in ok], ignore_index=True) if ok else K.empty_events())
+    comp = [r for r in res["results"] if r["computed"]]
+    st = pd.concat([r["result"]["settlements"].drop(columns=["event_ord", "settle_ord"]) for r in comp],
+                   ignore_index=True) if comp else pd.DataFrame()
+    csv("fin_settlements.csv", st)
+    csv("fin_balance_weekly.csv", pd.concat([r["result"]["weekly"] for r in comp], ignore_index=True)
+        if comp else pd.DataFrame())
+    csv("fin_summary.csv", res["summary"])
+    csv("fin_scope.csv", res["scope"])
+    p = os.path.join(out_dir, "fin_checks.json")
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(dict(res["checks"], overlay_reasons=res["overlay_reasons"]), f, ensure_ascii=False, indent=2,
+                  default=_json)
+        f.write("\n")
+    paths.append(p)
+    import matplotlib
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    with matplotlib.rc_context({"font.family": FONT_FAMILY}):       # the same as wom/cockpit/__init__.py
+        fig = Figure(figsize=(11, 6.2), dpi=110)
+        FigureCanvasAgg(fig)
+        draw(fig, res, footer=True)
+        p = os.path.join(out_dir, "fin_cash_overlay.png")
+        fig.savefig(p, metadata={"Software": None})
+    paths.append(p)
+    return paths
+
+
+def _json(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, (np.bool_,)):
+        return bool(o)
+    return str(o)
+
+
+def y_label(opening_cash: float) -> str:
+    return "累積 CF（万円）" if opening_cash == 0 else "手元資金残高（万円）"
+
+
+def zoom_range(ok: List[dict], margin: int = 6) -> tuple:
+    """The weeks around the valley (index range in the weekly table): from a few weeks before the first week below the
+    minimum cash (or the lowest week) to a few weeks after the recovery, over every case."""
+    lo, hi = None, None
+    for r in ok:
+        w = r["result"]["weekly"]
+        y = _plotted(r)
+        below = np.flatnonzero(y < r["params"].min_cash - 1e-6)
+        j = int(np.argmin(y))
+        a = int(below[0]) if len(below) else j
+        b = int(below[-1]) + 1 if len(below) else j
+        lo = a if lo is None else min(lo, a)
+        hi = b if hi is None else max(hi, b)
+        _ = w
+    n = len(ok[0]["result"]["weekly"])
+    return max(0, lo - margin), min(n - 1, hi + margin)
+
+
+def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False, legend_names: Optional[dict] = None):
+    """The overlaid week-end cash of the computed cases on a matplotlib Figure (no pyplot): left, the whole period;
+    right, the weeks around the valley (the same values, zoomed). One line per case, the credit line as a horizontal
+    line (M − 資金枠, never added to the opening cash), the 0 line. Returns {case: (weeks, values)} -- the same values
+    as fin_balance_weekly.csv."""
+    from matplotlib.ticker import FuncFormatter
+    fig.clear()
+    rs = [r for r in res["results"] if (cases is None or r["case"] in cases)]
+    ok = [r for r in rs if r["computed"]]
+    why = res.get("overlay_reasons") or []
+    lines = []
+    for r in rs:
+        if not r["computed"]:
+            lines.append(f"{r['case']}：計算しない — " + " / ".join(r["reasons"]))
+    if not ok or why:
+        ax = fig.add_subplot(111)
+        ax.axis("off")
+        ax.text(0.01, 0.98, "\n".join(why + lines) or "計算できる案がありません", va="top", ha="left", fontsize=9,
+                wrap=True, transform=ax.transAxes)
+        return {}
+    gs = fig.add_gridspec(1, 2, width_ratios=[1.0, 1.25], wspace=0.18)
+    ax, az = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
+    p0 = ok[0]["params"]
+    weeks = ok[0]["result"]["weekly"].week.tolist()
+    a, b = zoom_range(ok)
+    plotted = {}
+    mins = []
+    fmt = FuncFormatter(lambda v, _p: f"{v / 1e4:,.0f}")
+    for i, r in enumerate(rs):
+        if not r["computed"]:
+            continue
+        w = r["result"]["weekly"]
+        y = _plotted(r)
+        x = np.arange(len(w))
+        c = COLORS[i % len(COLORS)]
+        nm = (legend_names or {}).get(r["case"], r["case"] if r["name"] in ("", r["case"]) else f"{r['case']} {r['name']}")
+        ax.plot(x, y, lw=1.8, color=c, label=nm)
+        az.plot(x[a:b + 1], y[a:b + 1], lw=2, color=c, marker="o", ms=2.5)
+        j = int(np.argmin(y))
+        ax.plot([j], [y[j]], "o", color=c, ms=4)
+        az.plot([j], [y[j]], "o", color=c, ms=5)
+        mins.append((f"{r['case']} 最低 {y[j] / 1e4:,.0f} 万円（{weeks[j]}）", c))
+        plotted[r["case"]] = (list(w.week), y)
+    for k, axx in enumerate((ax, az)):
+        axx.axhline(0, color="#999999", lw=0.8)
+        if p0.min_cash:
+            axx.axhline(p0.min_cash, color="#999999", lw=0.8, ls=":",
+                        label=f"最低維持資金 {p0.min_cash / 1e4:,.0f} 万円" if k == 0 else None)
+        if p0.credit_line is not None:
+            yl = p0.min_cash - p0.credit_line
+            axx.axhline(yl, color="#B3261E", lw=1.2, ls="--",
+                        label=f"資金枠 {p0.credit_line / 1e4:,.0f} 万円（線は {yl / 1e4:,.0f} 万円）" if k == 0 else None)
+        axx.yaxis.set_major_formatter(fmt)
+        axx.grid(axis="y", color="#E5E5E5")
+        for sp in ("top", "right"):
+            axx.spines[sp].set_visible(False)
+    step = max(1, len(weeks) // 10)
+    ticks = [k for k in range(len(weeks)) if weeks[k].endswith("W01")] or list(range(0, len(weeks), step))
+    ax.set_xticks(ticks, [weeks[k] for k in ticks], fontsize=7.5, rotation=30)
+    zs = max(1, (b - a) // 8)
+    zt = list(range(a, b + 1, zs))
+    az.set_xticks(zt, [weeks[k] for k in zt], fontsize=7.5, rotation=30)
+    ax.set_ylabel(y_label(p0.opening_cash))
+    ax.set_title(f"全期間（週末、{p0.calc_start}〜{p0.eval_end}）", fontsize=9)
+    az.set_title(f"谷の付近（{weeks[a]}〜{weeks[b]}、同じ値を拡大）", fontsize=9)
+    ax.legend(frameon=False, fontsize=7.5, loc="upper left")
+    for k, (t, c) in enumerate(reversed(mins)):
+        az.text(0.98, 0.04 + 0.075 * k, t, transform=az.transAxes, ha="right", va="bottom", fontsize=7.5, color=c)
+    fig.suptitle(SCOPE_NAME, fontsize=10)
+    if footer:
+        txt = [f"{r['case']}：{_lags_text(r['params'])}" for r in ok]
+        txt.append(f"期首資金 {p0.opening_cash:,.0f} 円・最低維持資金 {p0.min_cash:,.0f} 円（値の性質は fin_scope.csv）。"
+                   + NOTE_BASIS)
+        txt.append(NOTE_SCOPE + "。含まれない：" + "・".join(k for k, _w in NOT_INCLUDED))
+        txt += lines
+        fig.text(0.01, 0.01, "\n".join(txt), fontsize=7, va="bottom", ha="left", wrap=True)
+        fig.subplots_adjust(bottom=0.14 + 0.028 * len(txt), top=0.9, left=0.07, right=0.98)
+    else:
+        fig.subplots_adjust(bottom=0.2, top=0.86, left=0.08, right=0.98)
+    return plotted

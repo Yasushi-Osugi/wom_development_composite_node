@@ -70,6 +70,9 @@ FIXED_COST_COLS = ["cost_item", "entity", "paid_start_week", "paid_end_week", "w
 COUNT_OUTSIDE_COL = "count_outside_report"    # optional (段 2): 1 = the paid weeks include the warm-up weeks
 DISPLAY_COL = "display_name"                  # optional (段 3): the name shown on the screen (blank = cost_item)
 OPTIONAL_COST_COLS = [COUNT_OUTSIDE_COL, DISPLAY_COL]
+PAYMENT_WEEK_COL = "payment_week"             # optional (財務層 第 1 段): the week the total is paid once (blank = 未設定)
+FINANCE_COST_COLS = [PAYMENT_WEEK_COL]        # read only by the cash comparison (wom/finance); not by the comparison
+FINANCE_PARAMS_FILE = "finance_params.csv"    # inputs/ ; the premises of the cash comparison (wom/finance/params.py)
 POLICY_FILES = ("allocation_file", "policy_file", "knowledge_file")
 _ID_RE = re.compile(r"^C(\d{2,})$")
 _WEEK_RE = re.compile(r"^\d{4}-W\d{2}$")
@@ -560,6 +563,8 @@ def promo_cost_changes(ws_dir: str, cid: str, log_rows: List[dict], diff: Dict[s
         start, end = pr["start_week"].strip(), pr["end_week"].strip()
         new = dict(r, cost_item=promo_cost_item(pr["sku_id"].strip(), pr["region"].strip(), start),
                    paid_start_week=start, paid_end_week=end, note=_retag(r["note"], version))
+        if start != r["paid_start_week"] and (r.get(PAYMENT_WEEK_COL) or "").strip():
+            new[PAYMENT_WEEK_COL] = ""      # 財務層 第 1 段：開始週が変われば支払週は未設定に戻す（決め直す）
         if new["cost_item"] != r["cost_item"] and new["cost_item"] in {x["cost_item"] for x in fc}:
             raise CaseError(f"販促 {tag['measure']} の費用の行の費目コードが {new['cost_item']} に変わりますが、同じ費目コードの"
                             "行が既にあります。上書きしません。直し方：別の開始週にするか、その行を「費用の前提…」で除く")
@@ -880,13 +885,15 @@ def _fixed_cost_path(ws_dir: str, cid: str) -> str:
 
 
 def read_fixed_cost(ws_dir: str, cid: str) -> List[dict]:
-    """The rows of the case's cost premises (values as text; optional columns present, blank when absent)."""
+    """The rows of the case's cost premises (values as text; optional columns present, blank when absent). The
+    payment week (財務層) is in the rows only when the file has its column, so a file without it reads as before."""
     p = _fixed_cost_path(ws_dir, cid)
     fc = (read_case(ws_dir, cid).get("inputs") or {}).get("fixed_cost")
     if not fc or not os.path.exists(p):
         return []
-    _f, rows, _t, _b = _read_rows(p)
-    return [{c: (r.get(c) or "").strip() for c in FIXED_COST_COLS + OPTIONAL_COST_COLS} for r in rows]
+    fields, rows, _t, _b = _read_rows(p)
+    cols = FIXED_COST_COLS + OPTIONAL_COST_COLS + [c for c in FINANCE_COST_COLS if c in (fields or [])]
+    return [{c: (r.get(c) or "").strip() for c in cols} for r in rows]
 
 
 def promo_cost_rows(ws_dir: str, cid: str) -> List[dict]:
@@ -1385,6 +1392,9 @@ def _fixed_cost_checked(rows: List[dict]) -> List[dict]:
             x["weekly_amount"] = _num_text(x["weekly_amount"], f"{i} 行目の weekly_amount")
         x[COUNT_OUTSIDE_COL] = (r.get(COUNT_OUTSIDE_COL) or "").strip()
         x[DISPLAY_COL] = (r.get(DISPLAY_COL) or "").strip()
+        x[PAYMENT_WEEK_COL] = (r.get(PAYMENT_WEEK_COL) or "").strip()
+        if x[PAYMENT_WEEK_COL]:
+            _check_week(x[PAYMENT_WEEK_COL], f"{i} 行目の {PAYMENT_WEEK_COL}")
         if x[COUNT_OUTSIDE_COL] not in ("", "0", "1"):
             raise CaseError(f"費用の前提の {i} 行目：{COUNT_OUTSIDE_COL}={x[COUNT_OUTSIDE_COL]!r} は 0・1・空欄"
                             "（空欄は 0 ＝ 報告期間だけを数える）")
@@ -1408,7 +1418,7 @@ def _write_fixed_cost(cdir: str, case: dict, out: List[dict]) -> Optional[str]:
         case["inputs"]["fixed_cost"] = None
         return None
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    cols = FIXED_COST_COLS + [c for c in OPTIONAL_COST_COLS if any(x.get(c) for x in out)]
+    cols = FIXED_COST_COLS + [c for c in OPTIONAL_COST_COLS + FINANCE_COST_COLS if any(x.get(c) for x in out)]
     _write_rows(dst, cols, out, "\n", False)
     case["inputs"]["fixed_cost"] = os.path.relpath(dst, cdir).replace("\\", "/")
     return dst
@@ -1448,6 +1458,10 @@ def set_fixed_cost(ws_dir: str, cid: str, *, file: str = None, side: str = None,
     if not rows:
         raise CaseError("費用の前提の行がありません")
     out = _fixed_cost_checked(rows)
+    keep = {r["cost_item"]: r.get(PAYMENT_WEEK_COL, "") for r in read_fixed_cost(ws_dir, cid)}
+    for r, x in zip(rows, out):
+        if PAYMENT_WEEK_COL not in r:          # a row without the column keeps the payment week it had
+            x[PAYMENT_WEEK_COL] = keep.get(x["cost_item"], "")
     promo_changes = []
     if any(is_promo_cost_row(x) for x in out):
         mdir = os.path.join(cdir, "model")
@@ -1470,6 +1484,84 @@ def set_fixed_cost(ws_dir: str, cid: str, *, file: str = None, side: str = None,
     case.setdefault("changes", []).append(rec)
     write_case(ws_dir, cid, case)
     return dst
+
+
+# ── 財務層 第 1 段：資金の比較の入力（支払週・資金の前提）。どちらも実行の hash・比較の hash に入らない ─────────
+def set_payment_week(ws_dir: str, cid: str, cost_item: str, week: str) -> dict:
+    """The week the total of one cost row is paid once (blank = 未設定: the cash of the case is not computed).
+    Recorded in the history (before and after). {"cost_item", "before", "after"}."""
+    rows = read_fixed_cost(ws_dir, cid)
+    hit = [r for r in rows if r["cost_item"] == cost_item]
+    if not hit:
+        raise CaseError(f"案 {cid} に費目 {cost_item} の費用の行がありません")
+    week = (week or "").strip()
+    if week:
+        _check_week(week, "支払週")
+    before = hit[0].get(PAYMENT_WEEK_COL, "")
+    if before == week:
+        return {"cost_item": cost_item, "before": before, "after": week, "changed": False}
+    hit[0][PAYMENT_WEEK_COL] = week
+    out = _fixed_cost_checked(rows)
+    case = read_case(ws_dir, cid)
+    _write_fixed_cost(case_dir(ws_dir, cid), case, out)
+    case.setdefault("changes", []).append({"at": _now(), "what": "payment_week", "cost_item": cost_item,
+                                           "before": before, "after": week})
+    write_case(ws_dir, cid, case)
+    return {"cost_item": cost_item, "before": before, "after": week, "changed": True}
+
+
+def finance_params_path(ws_dir: str, cid: str) -> str:
+    return os.path.join(case_dir(ws_dir, cid), "inputs", FINANCE_PARAMS_FILE)
+
+
+def read_finance_params(ws_dir: str, cid: str) -> List[dict]:
+    """The rows of the case's cash premises ([] without the file)."""
+    from wom.finance import params as FP
+    p = finance_params_path(ws_dir, cid)
+    return FP.read_rows(p) if os.path.exists(p) else []
+
+
+def set_finance_params(ws_dir: str, cid: str, updates: List[dict], remove: List[str] = ()) -> dict:
+    """Set (or take out) rows of the case's cash premises: each update is {key, value, nature, source, reason}.
+    All rows are checked (wom.finance.params.check_rows); nothing is written on an error. The history keeps the
+    rows before and after for every changed key. {"changed": [{"key", "before", "after"}]}."""
+    from wom.finance import FinanceError
+    from wom.finance import params as FP
+    cur = read_finance_params(ws_dir, cid)
+    by = {r["key"]: dict(r) for r in cur}
+    order = [r["key"] for r in cur]
+    for k in remove:
+        if k not in by:
+            raise CaseError(f"案 {cid} の資金の前提に {k} はありません")
+    changed = []
+    for k in remove:
+        changed.append({"key": k, "before": by.pop(k), "after": None})
+        order.remove(k)
+    for u in updates:
+        k = (u.get("key") or "").strip()
+        row = {c: str(u.get(c, "") if u.get(c) is not None else "").strip() for c in FP.COLS}
+        row["key"] = k
+        b = by.get(k)
+        if b is not None and all(b.get(c, "") == row[c] for c in FP.COLS):
+            continue
+        changed.append({"key": k, "before": b, "after": row})
+        by[k] = row
+        if k not in order:
+            order.append(k)
+    rows = [by[k] for k in order]
+    try:
+        checked = FP.check_rows(rows)
+    except FinanceError as e:
+        raise CaseError(f"案 {cid} の資金の前提：{e}")
+    if not changed:
+        return {"changed": []}
+    FP.write_rows(finance_params_path(ws_dir, cid), checked)
+    after = {r["key"]: r for r in checked}
+    for c in changed:
+        if c["after"] is not None:
+            c["after"] = after[c["key"]]
+    _record_change(ws_dir, cid, "finance_params", {"changes": changed})
+    return {"changed": changed}
 
 
 # ── hash と状態 ─────────────────────────────────────────────────────────
@@ -1506,7 +1598,20 @@ def fixed_cost_hash(ws_dir: str, cid: str) -> Optional[str]:
     the comparison records it, so a change of the cost premises asks for comparing again (段 3 B3-2)."""
     fc = (read_case(ws_dir, cid).get("inputs") or {}).get("fixed_cost")
     p = os.path.join(case_dir(ws_dir, cid), fc) if fc else None
-    return _sha256_file(p) if p and os.path.exists(p) else None
+    if not (p and os.path.exists(p)):
+        return None
+    fields, rows, term, bom = _read_rows(p)
+    if PAYMENT_WEEK_COL not in fields:
+        return _sha256_file(p)
+    # 財務層 第 1 段：支払週は資金の比較だけが読む。比較の hash は支払週の列を除いた内容（列が無いファイルと同じ）
+    keep = [f for f in fields if f != PAYMENT_WEEK_COL]
+    buf = io.StringIO(newline="")
+    wr = csv.DictWriter(buf, fieldnames=keep, lineterminator=term)
+    wr.writeheader()
+    for r in rows:
+        wr.writerow({k: r.get(k, "") for k in keep})
+    data = (b"\xef\xbb\xbf" if bom else b"") + buf.getvalue().encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
 
 
 def changed_files(ws_dir: str, cid: str) -> List[str]:

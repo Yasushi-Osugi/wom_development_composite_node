@@ -5,7 +5,8 @@ wom/cockpit/compare_screen.py — 事業計画の比較の 1 画面（Tk ＋ mat
 RequestLetter_Cockpit_Stage3_Step2 B・Step3、設計書 §1・§2。起動：`python -m main --cockpit-compare [--ws <作業>]`。
 
 4 つの区画：① 案の表（基準 ◎ と相手 ○ を選ぶ・複製・実行・並べる）、② 選んだ案の入力（変えるボタン）、
-③ 比較（要点・供給・工場・金額と境目）、④ 読むときの注意。数字は `compare_view_model.py` が作り、この画面は描くだけ。
+③ 比較（要点・供給・工場・金額と境目・需要の仮定・資金）、④ 読むときの注意。資金の区画だけは 3 案まで重ねる
+（◎・○ ＋ ① の「資金に重ねる ＋」で選んだ 1 案。計算は wom/finance、道具 tools/finance_cash.py と同じ出力）。数字は `compare_view_model.py` が作り、この画面は描くだけ。
 操作は `case_actions.py` を通す（入力の検査、文で返す、裏の実行は 1 本ずつ）。書く操作・実行・並べるの後は
 自動で開き直す。裏のスレッドからは Tk を触らない（`after()` で queue を読む）。
 
@@ -16,6 +17,8 @@ from __future__ import annotations
 
 import gc
 import os
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
@@ -47,6 +50,11 @@ class CompareScreen(ttk.Frame):
         self.ws = ws
         self.base, self.alt = base, alt
         self.selected: Optional[str] = None
+        self.cash_third: Optional[str] = None      # 財務層 第 1 段：資金の区画だけに重ねる 3 つ目の案（＋）
+        self._cash_res = None
+        self.cash_plotted: dict = {}
+        self._cash_q: "queue.Queue" = queue.Queue()
+        self._cash_job = None
         self.cmp = None
         self.worker = A.Worker()
         self._write_buttons: List[ttk.Button] = []
@@ -86,6 +94,7 @@ class CompareScreen(ttk.Frame):
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         ttk.Button(b, text="基準にする ◎", command=lambda: self._set_role("base")).pack(side="left", padx=2, pady=2)
         ttk.Button(b, text="比べる相手にする ○", command=lambda: self._set_role("alt")).pack(side="left", padx=2)
+        ttk.Button(b, text="資金に重ねる ＋", command=self.do_cash_third).pack(side="left", padx=2)
         ttk.Separator(b, orient="vertical").pack(side="left", fill="y", padx=8)
         for text, cmd in (("複製…", self._dlg_copy), ("需要の最初の案を作る…", self._dlg_m01),   # 段 U1
                           ("方式の案内…", self._dlg_guide),                                   # 段 U3（何も書かない）
@@ -124,6 +133,11 @@ class CompareScreen(ttk.Frame):
         self._method_button.grid(row=5, column=0, columnspan=3, sticky="we", padx=1, pady=1)
         self._method_button.grid_remove()
         self._write_buttons.append(self._method_button)
+        # 財務層 第 1 段：資金の比較の入力（実行し直さない）
+        for j, (text, cmd) in enumerate((("資金の前提…", self._dlg_cash_params), ("支払週…", self._dlg_payment_week))):
+            w = ttk.Button(bb, text=text, command=cmd)
+            w.grid(row=6, column=j, sticky="we", padx=1, pady=1)
+            self._write_buttons.append(w)
         for c in range(3):
             bb.columnconfigure(c, weight=1)
         self.inputs = tk.Text(f2, width=46, wrap="word", font=("Yu Gothic UI", 9))
@@ -148,6 +162,10 @@ class CompareScreen(ttk.Frame):
         self.tab_assume = ttk.Frame(self.nb, width=760, height=420)          # 段 D2: 需要の仮定（5 つ目）
         self.tab_assume.pack_propagate(False)
         self.nb.add(self.tab_assume, text="需要の仮定")
+        self.tab_cash = ttk.Frame(self.nb, width=760, height=420)            # 財務層 第 1 段：資金（6 つ目）
+        self.tab_cash.pack_propagate(False)
+        self.nb.add(self.tab_cash, text="資金")
+        self.nb.bind("<<NotebookTabChanged>>", lambda _e: self._on_tab_changed(), add="+")
         self.summary = tk.Text(self.tab_summary, wrap="word", font=("Yu Gothic UI", 10))
         self.summary.tag_configure("h", font=("Yu Gothic UI", 10, "bold"))
         self.summary.pack(fill="both", expand=True)
@@ -155,6 +173,7 @@ class CompareScreen(ttk.Frame):
         self._build_factory_tab()
         self._build_money_tab()
         self._build_assume_tab()
+        self._build_cash_tab()
         hp.add(f3, weight=5)
         vp.add(hp, weight=6)
         self._hp = hp
@@ -689,6 +708,8 @@ class CompareScreen(ttk.Frame):
             self.base = None
         if self.alt not in ids:
             self.alt = None
+        if self.cash_third not in ids or self.cash_third in (self.base, self.alt):
+            self.cash_third = None
         self._fill_case_table()
         if self.selected not in ids:
             self.selected = self.base or (ids[0] if ids else None)
@@ -706,11 +727,13 @@ class CompareScreen(ttk.Frame):
             self.tree.column(c, width=w, anchor="w", stretch=False)
         self.tree.delete(*self.tree.get_children())
         for r in self.table["rows"]:
-            role = "◎" if r["id"] == self.base else ("○" if r["id"] == self.alt else "")
+            role = "◎" if r["id"] == self.base else ("○" if r["id"] == self.alt else
+                                                     (V.CASH_THIRD_MARK if r["id"] == self.cash_third else ""))
             tag = "ok" if r["state"] == C.ST_DONE else "warn"
             self.tree.insert("", "end", iid=r["id"], values=[role] + r["cells"], tags=(tag,))
         self.tree.tag_configure("warn", foreground="#b22")
-        self.pair_label.configure(text=f"基準 ◎ {self.base or '—'}　相手 ○ {self.alt or '—'}")
+        self.pair_label.configure(text=f"基準 ◎ {self.base or '—'}　相手 ○ {self.alt or '—'}"
+                                       + (f"　資金に重ねる ＋ {self.cash_third}" if self.cash_third else ""))
 
     def _on_select(self, _e=None):
         sel = self.tree.selection()
@@ -729,6 +752,8 @@ class CompareScreen(ttk.Frame):
             self.alt = self.selected
             if self.base == self.alt:
                 self.base = None
+        if self.cash_third == self.selected:          # one case has one mark
+            self.cash_third = None
         self._fill_case_table()
         self.tree.selection_set(self.selected)
         self._show_comparison()
@@ -789,7 +814,14 @@ class CompareScreen(ttk.Frame):
             L.append("  なし")
         for f in d["fixed_cost"]:
             L.append(f"  {f['label']}（{f['cost_item']}、{f['entity']}）：有償 {f['paid']}"
-                     + ("（助走を含む）" if f["count_outside_report"] else "") + f"、週額 {f['weekly_amount']}")
+                     + ("（助走を含む）" if f["count_outside_report"] else "") + f"、週額 {f['weekly_amount']}"
+                     + f"、支払週 {f.get('payment_week') or V.UNSET}")
+        L += ["", "■ 資金の前提（資金の区画だけが読む）"]
+        if not d.get("finance_params"):
+            L.append("  なし（期首資金・最低維持資金は 0、資金枠は未入力、ラグは未設定 → 資金は計算しない）")
+        for r in d.get("finance_params") or []:
+            from wom.finance.params import key_label
+            L.append(f"  {key_label(r['key'])}：{r['value'] or '空欄'}（{r['nature']}）")
         L += ["", f"※ {d['note']}"]
         t.insert("1.0", "\n".join(L))
         if method_lines:
@@ -842,6 +874,7 @@ class CompareScreen(ttk.Frame):
             for cv in (self.supply_canvas, self.factory_canvas, self.money_canvas):
                 cv.draw_idle()
         self._draw_assume()
+        self._show_cash()
         self._show_notes()
 
     @staticmethod
@@ -1094,6 +1127,352 @@ class CompareScreen(ttk.Frame):
     def _show_notes(self):
         self._set_text(self.notes, "\n".join("・" + n for n in V.notes(self.ws, self.base, self.alt, self.cmp))
                        if self.ws else "")
+
+    # ── 財務層 第 1 段：資金 ───────────────────────────────────────────────
+    CASH_DETAIL_COLS = ["種類", "費目", "取引の週", "件数", "最初の決済週", "最後の決済週", "資金"]
+
+    def _build_cash_tab(self):
+        sc, area = self._scroll_area(self.tab_cash)
+        self.cash_scroll = sc
+        bar = ttk.Frame(area)
+        bar.pack(fill="x")
+        self.cash_label = ttk.Label(bar, text="", foreground="#245", wraplength=620, justify="left")
+        self.cash_label.pack(side="left", anchor="w")
+        ttk.Button(bar, text="4 案以上を重ねる…", command=self._dlg_cash_many).pack(side="right", padx=2)
+        self.cash_msg = ttk.Label(area, text="", foreground="#a33", wraplength=740, justify="left")
+        self.cash_msg.pack(fill="x", anchor="w")
+        self.cash_fig = Figure(figsize=(9, 3.6), dpi=90)
+        self.cash_canvas = FigureCanvasTkAgg(self.cash_fig, area)
+        self.cash_canvas.get_tk_widget().configure(height=320)
+        self.cash_canvas.get_tk_widget().pack(fill="x")
+        ttk.Label(area, text="比較表（道具 tools/finance_cash.py の fin_summary.csv と同じ値）", foreground="#335").pack(
+            anchor="w", padx=4)
+        self.cash_table = self._table(area, ["指標"], height=23)
+        ttk.Label(area, text="谷の週（行を選ぶと、計算の開始からその週の週末までの決済の内訳を下に出す）",
+                  foreground="#335").pack(anchor="w", padx=4)
+        self.cash_trough = self._table(area, ["案", "谷", "週", "累積 CF", "残高"], height=6)
+        self.cash_trough.bind("<<TreeviewSelect>>", lambda _e: self._on_cash_trough())
+        self.cash_detail_label = ttk.Label(area, text="", foreground="#245", wraplength=740, justify="left")
+        self.cash_detail_label.pack(fill="x", anchor="w")
+        self.cash_detail = self._table(area, self.CASH_DETAIL_COLS, height=10)
+        self.cash_text = tk.Text(area, height=18, wrap="char", font=("Yu Gothic UI", 9))
+        self.cash_text.pack(fill="x")
+
+    def _cash_ids(self) -> List[str]:
+        return [x for x in (self.base, self.alt, self.cash_third) if x]
+
+    def _on_tab_changed(self):
+        if self.nb.select() == str(self.tab_cash):
+            self._show_cash()
+
+    def _clear_cash(self, label: str = "", msg: str = ""):
+        for tv in (self.cash_table, self.cash_trough, self.cash_detail):
+            tv.delete(*tv.get_children())
+        self.cash_fig.clear()
+        self.cash_canvas.draw_idle()
+        self.cash_label.configure(text=label)
+        self.cash_msg.configure(text=msg)
+        self.cash_detail_label.configure(text="")
+        self._set_text(self.cash_text, "")
+
+    def _show_cash(self):
+        """Compute the cash section (in the background) when the tab is shown; a result for the same inputs is
+        reused (nothing is computed when the tab is not shown)."""
+        if not self.ws:
+            return
+        ids = self._cash_ids()
+        if not self.base:
+            self._cash_res = None
+            self._clear_cash("基準 ◎ を選ぶと、資金を出す（○ と ＋ の案を重ねる）")
+            return
+        if self.nb.select() != str(self.tab_cash) and self._cash_job is None:
+            if self._cash_res is None or self._cash_res.get("ids") != ids:
+                self._clear_cash("（資金のタブを開くと計算する）")
+            return
+        key = V.cash_key(self.ws, ids)
+        if self._cash_res is not None and self._cash_res.get("key") == key:
+            self._draw_cash()
+            return
+        self.start_cash(ids)
+
+    def start_cash(self, ids: List[str]) -> None:
+        if self._cash_job is not None:
+            self._cash_job["again"] = True
+            return
+        self._clear_cash(f"資金を計算している：{' ・ '.join(ids)}（数秒〜十数秒）")
+        job = {"ids": list(ids), "again": False}
+        self._cash_job = job
+        ws = self.ws
+
+        def target():
+            try:
+                res = V.cash_comparison(ws, ids)
+                res["ids"] = list(ids)
+                self._cash_q.put({"ok": True, "res": res})
+            except Exception as e:      # noqa: BLE001 -- a message on the screen, not a crash
+                self._cash_q.put({"ok": False, "message": f"{type(e).__name__}: {e}", "ids": list(ids)})
+        threading.Thread(target=target, daemon=True).start()
+        self.after(POLL_MS, self._poll_cash)
+
+    def _poll_cash(self):
+        try:
+            e = self._cash_q.get_nowait()
+        except queue.Empty:
+            self.after(POLL_MS, self._poll_cash)
+            return
+        job, self._cash_job = self._cash_job, None
+        if e["ok"]:
+            self._cash_res = e["res"]
+            self._draw_cash()
+        else:
+            self._cash_res = None
+            self._clear_cash("", f"資金を計算できなかった：{e['message']}")
+        if job and (job["again"] or job["ids"] != self._cash_ids()):
+            self._show_cash()
+
+    def wait_cash(self, timeout: float = 300.0) -> None:
+        """For checks: let the cash calculation finish and the screen draw it."""
+        import time
+        t0 = time.time()
+        while self._cash_job is not None and time.time() - t0 < timeout:
+            self.update()
+            time.sleep(0.1)
+        self.update()
+
+    def _draw_cash(self):
+        from wom.finance import overlay as O
+        res = self._cash_res
+        self._clear_cash()
+        ids = res["ids"]
+        marks = {ids[0]: "◎"}
+        if len(ids) > 1:
+            marks[ids[1]] = "○"
+        if len(ids) > 2:
+            marks[ids[2]] = V.CASH_THIRD_MARK
+        self.cash_label.configure(text="重ねた案：" + "　".join(f"{marks[c]} {c}" for c in ids)
+                                       + f"\n出力（道具と同じファイル）：{res['dir']}")
+        msgs = list(res["overlay_reasons"])
+        msgs += [f"{r['case']}：計算しない — " + " / ".join(r["reasons"]) for r in res["results"] if not r["computed"]]
+        if not res["checks"]["ok"] and not msgs:
+            msgs.append("照合が通らない（fin_checks.json を見る）。数字をそのまま使わない")
+        self.cash_msg.configure(text="\n".join(msgs))
+        names = {c: f"{marks[c]} {c} {next(r['name'] for r in res['results'] if r['case'] == c)}" for c in ids}
+        self.cash_plotted = O.draw(self.cash_fig, res, legend_names=names)   # {case: (weeks, values)} as drawn
+        self.cash_canvas.draw_idle()
+        tb = V.cash_table(res)
+        cols = list(tb.columns)
+        tv = self.cash_table
+        tv.configure(columns=cols)
+        for i, c in enumerate(cols):
+            tv.heading(c, text=c)
+            tv.column(c, width=330 if i == 0 else 200, anchor="w" if i == 0 else "e", stretch=False)
+        for row in tb.itertuples(index=False):
+            tv.insert("", "end", values=list(row))
+        self._cash_troughs = V.cash_troughs(res)
+        for i, t in enumerate(self._cash_troughs):
+            self.cash_trough.insert("", "end", iid=str(i), values=[
+                f"{marks[t['case']]} {t['case']}", t["what"], t["week"], V.fmt_yen(t["cum_cf"]), V.fmt_yen(t["balance"])])
+        self._set_text(self.cash_text, "\n".join(V.cash_notes(res)))
+
+    def _on_cash_trough(self):
+        sel = self.cash_trough.selection()
+        if sel:
+            t = self._cash_troughs[int(sel[0])]
+            self.select_cash_trough(t["case"], t["week"])
+
+    def select_cash_trough(self, case: str, week: str) -> dict:
+        """The settlements of `case` up to `week` (the same as choosing its row in the trough table)."""
+        d = V.cash_trough_detail(self._cash_res, case, week)
+        tv = self.cash_detail
+        tv.delete(*tv.get_children())
+        for r in d["table"].itertuples(index=False):
+            tv.insert("", "end", values=[r.種類, r.費目, r.取引の週, f"{r.件数:,}", r.最初の決済週, r.最後の決済週,
+                                         V.fmt_yen(r.資金)])
+        tv.insert("", "end", values=["計", "", "", f"{int(d['table'].件数.sum()):,}", "", "", V.fmt_yen(d["total"])])
+        self.cash_detail_label.configure(text=(
+            f"{case}：計算の開始から {week} の週末までの決済（lot {d['lots']:,}）。合計 {V.fmt_yen(d['total'])} 円 ＝ "
+            f"その週の累積 CF {V.fmt_yen(d['cum_cf'])} 円" + ("" if d["ok"] else "　※ 一致しない（照合を見る）")))
+        return d
+
+    def do_cash_third(self) -> A.Result:
+        """① 資金に重ねる ＋：the selected case is drawn in the cash section as the 3rd case (again: taken out)."""
+        n = self._need_selected()
+        if n:
+            return n
+        cid = self.selected
+        if cid in (self.base, self.alt):
+            return self._report(A.Result(False, f"{cid} は基準 ◎ か相手 ○ です。資金に重ねる ＋ には、それ以外の案を選ぶ"),
+                                refresh=False)
+        if self.cash_third == cid:
+            self.cash_third = None
+            msg = f"{cid} を資金の重ねから外した"
+        else:
+            self.cash_third = cid
+            msg = f"{cid} を資金の区画に重ねる（＋）。他の区画は ◎ と ○ の 2 案のまま"
+        self._fill_case_table()
+        self.tree.selection_set(cid)
+        self._show_cash()
+        return self._report(A.Result(True, msg), refresh=False)
+
+    def do_set_finance_params(self, values: dict, all_cases: bool = True) -> A.Result:
+        """② 資金の前提：values {key: {value, nature, source, reason}}. The common premises always go to every case of
+        the workspace (the cases drawn together need the same); the lags go to the selected case, or to every case."""
+        n = self._need_selected()
+        if n:
+            return n
+        common = {k for k, _l in A.FINANCE_COMMON}
+        ids = [r["id"] for r in self.table["rows"]]
+        cv = {k: v for k, v in values.items() if k in common}
+        lv = {k: v for k, v in values.items() if k not in common}
+        r = A.Result(True, "", {"changed": []})
+        if cv:
+            r = A.set_finance_params(self.ws, ids, cv)
+        if r.ok and lv:
+            r2 = A.set_finance_params(self.ws, ids if all_cases else [self.selected], lv)
+            r = A.Result(r2.ok, " ／ ".join(x for x in (r.message, r2.message) if x), r2.data)
+        return self._report(r)
+
+    def do_set_payment_week(self, cost_item: str, week: str) -> A.Result:
+        return self._need_selected() or self._report(A.set_payment_week(self.ws, self.selected, cost_item, week))
+
+    def do_cash_many(self, ids: List[str]) -> A.Result:
+        """4 案以上を重ねる：the tool's outputs (fin_cash_overlay.png and the tables) for the cases, written to the
+        workspace's finance/ folder. The figure is shown in its own window."""
+        if len(ids) < 1:
+            return self._report(A.Result(False, "案を選ぶ（最初が基準）"), refresh=False)
+        try:
+            res = V.cash_comparison(self.ws, ids)
+        except Exception as e:      # noqa: BLE001
+            return self._report(A.Result(False, f"{type(e).__name__}: {e}"), refresh=False)
+        png = os.path.join(res["dir"], "fin_cash_overlay.png")
+        why = [f"{r['case']}：{' / '.join(r['reasons'])}" for r in res["results"] if not r["computed"]]
+        return self._report(A.Result(True, f"{len(ids)} 案を重ねた図：{png}" + (f"（計算しない案：{'; '.join(why)}）"
+                                                                               if why else ""),
+                                     {"png": png, "res": res}), refresh=False)
+
+    def _dlg_cash_many(self):
+        if not self.ws:
+            return
+        d = self._dialog("4 案以上を重ねる（道具の図。最初に選んだ案が基準）")
+        ttk.Label(d, text="重ねる案を選ぶ（上から順。済みの案だけ計算する）").grid(row=0, column=0, sticky="w", padx=6, pady=4)
+        lb = tk.Listbox(d, selectmode="multiple", height=12, width=50, exportselection=False)
+        rows = self.table["rows"]
+        for r in rows:
+            lb.insert("end", f"{r['id']}  {r['cells'][1] if len(r['cells']) > 1 else ''}  （{r['state']}）")
+        for i, r in enumerate(rows):
+            if r["id"] in self._cash_ids():
+                lb.selection_set(i)
+        lb.grid(row=1, column=0, padx=6)
+        msg = ttk.Label(d, text="", foreground="#245", wraplength=420)
+        msg.grid(row=3, column=0, sticky="w", padx=6)
+
+        def ok():
+            ids = [rows[i]["id"] for i in lb.curselection()]
+            base = [x for x in ids if x == self.base]
+            ids = base + [x for x in ids if x != self.base]
+            r = self.do_cash_many(ids)
+            msg.configure(text=r.message, foreground="#245" if r.ok else "#b22")
+            if r.ok:
+                self._show_png(r.data["png"])
+        ttk.Button(d, text="重ねる", command=ok).grid(row=2, column=0, sticky="e", padx=6, pady=4)
+
+    def _show_png(self, png: str):
+        w = tk.Toplevel(self)
+        w.title(os.path.basename(os.path.dirname(png)))
+        img = tk.PhotoImage(file=png)
+        lab = ttk.Label(w, image=img)
+        lab.image = img
+        lab.pack()
+        ttk.Label(w, text=png, foreground="#245").pack(anchor="w")
+
+    def _dlg_cash_params(self):
+        if self._need_selected():
+            return
+        from wom.finance.params import key_label
+        d = self._dialog(f"資金の前提（{self.selected}）：資金の区画だけが読む。実行し直さない")
+        cur = {r["key"]: r for r in C.read_finance_params(self.ws, self.selected)}
+        keys = [k for k, _l in A.FINANCE_COMMON]
+        need = V.cash_needed_keys(self.ws, self.selected)
+        keys += [k for k in need if k not in keys] + [k for k in cur if k not in keys and k not in need]
+        ttk.Label(d, text="期首資金〜評価期間の終わりは、重ねる案で同じにするため、作業のすべての案に書く。"
+                          "ラグは週数（0 週も仮定として 0 と書く。空欄は未設定 ＝ その案の資金は計算しない）。",
+                  wraplength=640, foreground="#335").grid(row=0, column=0, columnspan=5, sticky="w", padx=6, pady=4)
+        for j, h in enumerate(["項目", "値", "値の性質", "出典", "理由"]):
+            ttk.Label(d, text=h).grid(row=1, column=j, sticky="w", padx=3)
+        ents = {}
+        for i, k in enumerate(keys, start=2):
+            r = cur.get(k, {})
+            ttk.Label(d, text=key_label(k) + ("" if k in cur else "（未入力）")).grid(row=i, column=0, sticky="w", padx=3)
+            ev = ttk.Entry(d, width=14)
+            ev.insert(0, r.get("value", ""))
+            ev.grid(row=i, column=1, padx=2, pady=1)
+            nv = ttk.Combobox(d, values=A.FINANCE_NATURES, width=6, state="readonly")
+            nv.set(r.get("nature", ""))
+            nv.grid(row=i, column=2, padx=2)
+            sv = ttk.Entry(d, width=22)
+            sv.insert(0, r.get("source", ""))
+            sv.grid(row=i, column=3, padx=2)
+            rv = ttk.Entry(d, width=30)
+            rv.insert(0, r.get("reason", ""))
+            rv.grid(row=i, column=4, padx=2)
+            ents[k] = (ev, nv, sv, rv)
+        allv = tk.BooleanVar(value=True)
+        n = len(keys) + 2
+        ttk.Checkbutton(d, text="ラグも作業のすべての案に書く", variable=allv).grid(row=n, column=0, columnspan=2, sticky="w",
+                                                                         padx=3)
+        msg = ttk.Label(d, text="", foreground="#b22", wraplength=640)
+        msg.grid(row=n + 2, column=0, columnspan=5, sticky="w", padx=6)
+
+        def ok():
+            vals = {}
+            for k, (ev, nv, sv, rv) in ents.items():
+                v, nat = ev.get().strip(), nv.get().strip()
+                if k not in cur and not v and not nat:
+                    continue                     # left blank: stays 未入力
+                if k in cur and not v and k != "credit_line" and not nat:
+                    vals[k] = {"remove": True}
+                    continue
+                vals[k] = {"value": v, "nature": nat, "source": sv.get(), "reason": rv.get()}
+            r = self.do_set_finance_params(vals, all_cases=allv.get())
+            if r.ok:
+                d.destroy()
+            else:
+                msg.configure(text=r.message)
+        ttk.Button(d, text="書く", command=ok).grid(row=n + 1, column=4, sticky="e", padx=6, pady=4)
+
+    def _dlg_payment_week(self):
+        if self._need_selected():
+            return
+        rows = A.payment_week_rows(self.ws, self.selected)
+        d = self._dialog(f"支払週（{self.selected}）：費用の行の総額を一度に払う週。空欄 ＝ 未設定（その案の資金は計算しない）")
+        if not rows:
+            ttk.Label(d, text="この案には費用の行がありません").grid(row=0, column=0, padx=8, pady=8)
+            return
+        for j, h in enumerate(["費目", "発生（損益）", "週額", "総額", "支払週"]):
+            ttk.Label(d, text=h).grid(row=0, column=j, sticky="w", padx=3)
+        ents = {}
+        for i, r in enumerate(rows, start=1):
+            ttk.Label(d, text=r["label"]).grid(row=i, column=0, sticky="w", padx=3)
+            ttk.Label(d, text=f"{r['accrual']}（{r['weeks']} 週）").grid(row=i, column=1, sticky="w", padx=3)
+            ttk.Label(d, text=f"{r['weekly_amount']} {r['currency']}").grid(row=i, column=2, sticky="e", padx=3)
+            ttk.Label(d, text=V.fmt_yen(r["total"]) if r["total"] is not None else "—").grid(row=i, column=3,
+                                                                                         sticky="e", padx=3)
+            e = ttk.Entry(d, width=10)
+            e.insert(0, r.get("payment_week", ""))
+            e.grid(row=i, column=4, padx=3, pady=1)
+            ents[r["cost_item"]] = (e, r.get("payment_week", ""))
+        msg = ttk.Label(d, text="", foreground="#b22", wraplength=560)
+        msg.grid(row=len(rows) + 2, column=0, columnspan=5, sticky="w", padx=6)
+
+        def ok():
+            for item, (e, before) in ents.items():
+                if e.get().strip() != before:
+                    r = self.do_set_payment_week(item, e.get())
+                    if not r.ok:
+                        msg.configure(text=r.message)
+                        return
+            d.destroy()
+        ttk.Button(d, text="書く", command=ok).grid(row=len(rows) + 1, column=4, sticky="e", padx=6, pady=4)
 
     # ── 操作（ボタンとダイアログはこれを呼ぶ。テストもこれを呼ぶ） ─────────────────
     def _report(self, r: A.Result, refresh: bool = True) -> A.Result:
@@ -2554,6 +2933,11 @@ class CompareScreen(ttk.Frame):
                                                  self.assume_band, self.assume_reason, self.assume_total,
                                                  self.assume_cause_msg, self.assume_start, self.assume_early,
                                                  self.assume_notices, self.jump_msg)]}),
+                "cash_table": tv(self.cash_table), "cash_trough": tv(self.cash_trough),
+                "cash_detail": tv(self.cash_detail),
+                "cash_text": pd.DataFrame({"line": self.cash_text.get("1.0", "end").strip().splitlines()}),
+                "cash_message": pd.DataFrame({"message": [self.cash_label.cget("text"), self.cash_msg.cget("text"),
+                                                          self.cash_detail_label.cget("text")]}),
                 "summary": pd.DataFrame({"line": self.summary.get("1.0", "end").strip().splitlines()}),
                 "notes": pd.DataFrame({"note": self.notes.get("1.0", "end").strip().splitlines()}),
                 "inputs": pd.DataFrame({"line": self.inputs.get("1.0", "end").strip().splitlines()}),

@@ -351,10 +351,12 @@ def case_inputs(ws: str, cid: str) -> dict:
                 "weekly_amount": r["weekly_amount"] if r["weekly_amount"].strip() else UNSET,
                 "weekly_amount_raw": r["weekly_amount"].strip(), "currency": r["currency"],
                 "count_outside_report": (r.get(C.COUNT_OUTSIDE_COL, "") or "").strip() == "1",
+                "payment_week": (r.get(C.PAYMENT_WEEK_COL, "") or "").strip(),           # 財務層 第 1 段
                 "note": r.get("note", ""), "linked_measure": (C.promo_cost_tag(r.get("note", "")) or {}).get("measure", "")})
             x = out["fixed_cost"][-1]
             if x["linked_measure"]:                                      # 段 D5
                 x["label"] = f"{linked_cost_label(x['linked_measure'])}（{x['cost_item']}）"
+    out["finance_params"] = C.read_finance_params(ws, cid)              # 財務層 第 1 段（無い案は []）
     out["demand_method"] = case["inputs"].get(C.DEMAND_METHOD)          # 段 U1（無い案は None）
     out["method_base"] = C.method_base(ws, cid)                         # 段 U2（M02 の組が無い案は None）
     return out
@@ -1795,3 +1797,189 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
                + ("、金額の実行の出荷 ＝ 数量配分の結果" if sv["allocation"] else "") + "（道具 2 で確認済み）")
     out.append("どちらの案が上かは、この画面は言わない（差・境目・決められない理由まで）")
     return out
+
+
+# ── 財務層 第 1 段：資金（タイ向け lot に対応付けた取引の資金収支） ─────────────────────────────────
+# 計算は wom/finance（道具 tools/finance_cash.py と同じ関数）。画面の値は、作業の finance/<案>__<案>… に書いた道具の
+# 出力そのもの（依頼書 T15）。資金の区画だけ 3 案まで重ねる（◎・○・＋）。4 案以上は道具の図（4 案以上を重ねる…）。
+CASH_THIRD_MARK = "＋"
+CASH_MAX_ON_SCREEN = 3
+
+
+def cash_dir(ws: str, ids: List[str]) -> str:
+    return os.path.join(ws, "finance", "__".join(ids))
+
+
+def cash_case(ws: str, cid: str) -> dict:
+    """The input of one case for wom.finance.overlay.compare, or {"result": not_computed} with the reason."""
+    from wom.finance import overlay as O
+    case = C.read_case(ws, cid)
+    st = C.status(ws, cid)
+    if st["state"] != C.ST_DONE:
+        why = f"案 {cid} は「{STATE_DISPLAY.get(st['state'], st['state'])}」"
+        if st.get("reason"):
+            why += f"（{st['reason']}）"
+        return {"case": cid, "result": O.not_computed(cid, case.get("name", ""), [why + "。実行して済みにしてから"])}
+    cdir = C.case_dir(ws, cid)
+    mm = os.path.join(cdir, (case.get("run") or {}).get("money_model") or "model")
+    return {"case": cid, "name": case.get("name", ""), "vc_dir": os.path.join(cdir, "run", "vc"),
+            "fixed_cost": C.read_fixed_cost(ws, cid), "params": C.read_finance_params(ws, cid),
+            "hq": C.promo_cost_currency(mm)}
+
+
+def _file_key(p: str):
+    try:
+        st = os.stat(p)
+        return (p, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (p, None, None)
+
+
+def cash_key(ws: str, ids: List[str]) -> tuple:
+    """What the cash comparison of these cases reads (to know whether a cached result is still the current one)."""
+    out = []
+    for cid in ids:
+        cdir = C.case_dir(ws, cid)
+        st = C.status(ws, cid)
+        out.append((cid, st["state"], _file_key(os.path.join(cdir, "run", "vc", "vc_money_lines.csv.gz")),
+                    _file_key(C._fixed_cost_path(ws, cid)), _file_key(C.finance_params_path(ws, cid)),
+                    (C.read_case(ws, cid).get("name") or "")))
+    return tuple(out)
+
+
+def cash_comparison(ws: str, ids: List[str], write: bool = True) -> dict:
+    """The cash comparison of the cases (the first is the base), written to cash_dir (the same files as the tool)."""
+    from wom.finance import FinanceError
+    from wom.finance import overlay as O
+    cases = [cash_case(ws, cid) for cid in ids]
+    hqs = {c["hq"] for c in cases if "hq" in c}
+    if len(hqs) > 1:
+        raise FinanceError(f"案の報告通貨が違います：{sorted(hqs)}")
+    hq = hqs.pop() if hqs else "JPY"
+    res = O.compare(cases, hq)
+    res["key"] = cash_key(ws, ids)
+    res["dir"] = cash_dir(ws, ids)
+    if write:
+        res["paths"] = O.write_outputs(res, res["dir"])
+    return res
+
+
+def _cash_cell(key: str, v) -> str:
+    if v is None or (isinstance(v, float) and math.isnan(v)) or v == "":
+        return "—"
+    if key in ("gross_margin_pct",):
+        return f"{float(v):.1f}%"
+    if key in ("trough_weeks", "below_weeks", "delivered_lots", "delta_delivered_lots"):
+        return f"{int(v):,}"
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return fmt_yen(v)
+    return str(v)
+
+
+def cash_table(res: dict) -> pd.DataFrame:
+    """The comparison table of the cash section: one row per indicator, one column per case (the same values as
+    fin_summary.csv). A case not computed shows its reason in the first row."""
+    from wom.finance import overlay as O
+    s = res["summary"]
+    cols = []
+    for i, r in s.iterrows():
+        mark = "◎" if i == 0 else ("○" if i == 1 else CASH_THIRD_MARK)
+        cols.append(f"{mark} {r['case']} {r['name']}".strip() if r["name"] != r["case"] else f"{mark} {r['case']}")
+    rows = []
+    rows.append(["計算", *[("計算した" if r["computed"] else "計算しない：" + str(r["reasons"])) for _i, r in s.iterrows()]])
+    for key, label in O.TABLE_ROWS:
+        rows.append([label, *[_cash_cell(key, r[key]) if r["computed"] else "—" for _i, r in s.iterrows()]])
+    return pd.DataFrame(rows, columns=["指標", *cols])
+
+
+TROUGH_ROWS = (("min_balance_week", "最低残高の週"), ("max_outflow_week", "最大持出の週"),
+               ("post_payment_trough_week", "販促などの支払の後の谷の週"))
+
+
+def cash_troughs(res: dict) -> List[dict]:
+    """The trough weeks of each computed case (to choose one and see the settlements up to it)."""
+    out = []
+    for r in res["results"]:
+        if not r["computed"]:
+            continue
+        m = r["result"]["metrics"]
+        for key, label in TROUGH_ROWS:
+            if m.get(key):
+                w = r["result"]["weekly"]
+                row = w[w.week == m[key]].iloc[0]
+                out.append({"case": r["case"], "what": label, "week": m[key], "cum_cf": float(row.cum_cf),
+                            "balance": float(row.balance)})
+    return out
+
+
+def cash_trough_detail(res: dict, case: str, week: str) -> dict:
+    """The settlements of `case` from the start of the calculation up to the end of `week`, by kind and family
+    (and the period of the event). The total equals the cumulative cash flow of that week (T15)."""
+    from wom.finance import cash as K
+    from wom.finance.weeks import week_ord
+    r = next(x for x in res["results"] if x["case"] == case)
+    p = r["params"]
+    st = r["result"]["settlements"]
+    s, t = week_ord(p.calc_start), week_ord(week)
+    x = st[(st.settle_ord >= s) & (st.settle_ord <= t)].copy()
+    x["種類"] = x.kind.map(K.KIND_LABEL)
+    x["取引の週"] = [("開始前" if o < s else "期間内") for o in x.event_ord]
+    g = (x.groupby(["種類", "family", "取引の週"], sort=False)
+         .agg(件数=("event_id", "size"), 最初の決済週=("settle_week", "min"), 最後の決済週=("settle_week", "max"),
+              資金=("cash", "sum")).reset_index().rename(columns={"family": "費目"}))
+    g = g.sort_values("資金").reset_index(drop=True)
+    w = r["result"]["weekly"]
+    cum = float(w.loc[w.week == week, "cum_cf"].iloc[0])
+    total = float(x.cash.sum())
+    return {"case": case, "week": week, "table": g, "total": total, "cum_cf": cum, "ok": abs(total - cum) <= 1e-6,
+            "lots": int(x.lot_id.replace("", pd.NA).dropna().nunique())}
+
+
+def cash_notes(res: dict) -> List[str]:
+    """The text of the cash section: premises with their nature, opening state, the end, what is not included,
+    the mandatory notes and the reasons (from fin_scope.csv)."""
+    def t(v) -> str:
+        return v if isinstance(v, str) else ""
+    sc = res["scope"]
+    L = []
+    for x in res["overlay_reasons"]:
+        L.append(f"重ねない：{x}")
+    first = True
+    for cid in res["cases"]:
+        g = sc[sc.case == cid]
+        L.append(f"■ {cid}")
+        for _i, r in g.iterrows():
+            sec, item, value, why = r["section"], r["item"], t(r["value"]), t(r["reason"])
+            if sec == "前提":
+                src = t(r["source"])
+                L.append(f"  前提 {item}：{value or '空欄'}（{t(r['nature'])}{('・' + src) if src else ''}）"
+                         + (f" {why}" if why else ""))
+            elif sec in ("期首状態", "期末", "計算できない理由", "案の追加費用"):
+                amt = "" if pd.isna(r["amount"]) else f" {fmt_yen(r['amount'])}"
+                L.append(f"  {sec} {item}{amt}" + (f"：{value}" if value else "") + (f"（{why}）" if why else ""))
+        if first:
+            first = False
+            ex = g[g.section == "含まれない費目"]
+            if len(ex):
+                L.append("■ 含まれない費目：" + "、".join(f"{a}（{b}）" for a, b in zip(ex["item"], ex["reason"])))
+            for _i, r in g[g.section == "注意書き"].iterrows():
+                L.append(f"※ {r['item']}")
+            for _i, r in g[g.section == "仮定"].iterrows():
+                L.append(f"※ 仮定：{t(r['reason'])}")
+    return L
+
+
+def cash_needed_keys(ws: str, cid: str) -> List[str]:
+    """The lag keys the cash comparison of the case needs (from the case's ledger, the scope only). [] if not run."""
+    from wom.finance import SCOPE_CHANNEL
+    from wom.finance import events as E
+    p = os.path.join(C.case_dir(ws, cid), "run", "vc", "vc_money_lines.csv.gz")
+    if not os.path.exists(p):
+        return []
+    m = pd.read_csv(p, usecols=["lot_id", "kind", "scope", "basis", "family"], low_memory=False)
+    m = m[[E.lot_channel(x) == SCOPE_CHANNEL for x in m.lot_id]]
+    k = E.classify(m)
+    out = [f"collect_lag:{SCOPE_CHANNEL}"] if (k == "revenue").any() else []
+    out += [f"pay_lag:{f}" for f in sorted(set(m.loc[k.isin(["acquisition", "expense"]), "family"]))]
+    return out
+

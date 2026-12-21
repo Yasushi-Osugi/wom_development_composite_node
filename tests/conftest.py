@@ -71,6 +71,8 @@ AREAS = {
     "test_step10_hooks.py": ("plugins",),
     # ppc / Value Chain / money
     "test_money_units.py": ("ppc",),
+    "test_finance_cash.py": ("ppc",),
+    "test_finance_events.py": ("ppc",),
     "test_ppc_bom_qty.py": ("ppc",),
     "test_ppc_multi_supplier.py": ("ppc",),
     "test_ppc_no_silent_fallback.py": ("ppc",),
@@ -126,6 +128,7 @@ AREAS = {
     "test_cockpit_m01_initial_case.py": ("allocation", "gui"),
     "test_cockpit_m02_initial_case.py": ("allocation", "gui"),
     "test_cockpit_method_guide.py": ("allocation", "gui"),
+    "test_cockpit_finance.py": ("allocation", "gui"),
     "test_allocation_equal_quota.py": ("allocation",),
     "test_period_fulfillment.py": ("allocation",),
     "test_strategy_convert.py": ("allocation",),
@@ -187,6 +190,7 @@ SMOKE = (
     "test_ppc_vertical_slice.py",
     "test_valuechain_handcalc.py",
     "test_money_units.py",
+    "test_finance_cash.py",
     "test_merit_order.py",
     "test_allocation_transmission.py",
     "test_allocation_nonconcave.py",
@@ -220,6 +224,7 @@ SLOW = frozenset((
     "test_cockpit_m01_initial_case.py::test_round_trip_o_a_b",   # added 2026-12-15 (3 runs and 2 compares, screen)
     "test_cockpit_m02_initial_case.py::test_round_trip_m01_m02",  # added 2026-12-17 (3 runs and 2 compares, screen)
     "test_demand_step_c.py::test_matches_compare_scenarios_and_diff_weeks",    # added 2026-12-11 (2 cosmetics case runs)
+    "test_cockpit_finance.py::test_t15_t17_three_cases_on_the_screen_equal_the_tool",   # added 2026-12-21 (3 runs, 1 compare, screen)
 ))
 
 

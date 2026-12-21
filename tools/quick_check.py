@@ -61,6 +61,8 @@ PATH_RULES = (
     ("wom/ppc/*",                              ("ppc",)),
     ("wom/valuechain/*",                       ("ppc",)),
     ("tools/valuechain_*",                     ("ppc",)),
+    ("wom/finance/*",                          ("ppc", "allocation")),
+    ("tools/finance_*",                        ("ppc",)),
     ("wom/allocation/*",                       ("allocation",)),
     ("wom/visualization/*",                    ("allocation",)),
     ("tools/*allocation*",                     ("allocation",)),

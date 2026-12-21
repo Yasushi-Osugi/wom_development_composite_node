@@ -264,6 +264,116 @@ def set_fixed_cost(ws: str, cid: str, rows: List[dict]) -> Result:
                  ok_message=f"{cid}：費用の前提を {len(out)} 行にした。案は「済み」のまま、比較は並べ直す")
 
 
+# ── 財務層 第 1 段：資金の前提と支払週（実行し直さない。資金の区画だけが読む） ─────────────────────────
+FINANCE_COMMON = [("opening_cash", "期首資金（円）"), ("min_cash", "最低維持資金（円）"), ("credit_line", "資金枠（円）"),
+                  ("calc_start_week", "計算の開始週"), ("eval_end_week", "評価期間の終わりの週")]
+FINANCE_NATURES = ["観測", "推計", "仮定"]
+
+
+def _finance_rows(values: dict, where: str):
+    """values: {key: {"value", "nature", "source", "reason"}} -> (rows to set, keys to take out) or a Result."""
+    from wom.finance.params import key_label
+    rows, remove = [], []
+    for k, v in values.items():
+        val = str(v.get("value", "") if v.get("value") is not None else "").strip()
+        nat = str(v.get("nature", "") or "").strip()
+        lab = key_label(k)
+        if v.get("remove"):
+            remove.append(k)
+            continue
+        if k in ("calc_start_week", "eval_end_week"):
+            if not _week_ok(val):
+                return _fail(f"{lab} {val!r} は週のラベルではない", where, "2027-W01 の形で入れる")
+        elif k in ("opening_cash", "min_cash", "credit_line"):
+            if val == "" and k != "credit_line":
+                return _fail(f"{lab}が空", where, "数を入れる（0 なら 0）")
+            if val:
+                try:
+                    d = Decimal(val.replace(",", ""))
+                    if d < 0 and k != "opening_cash":
+                        raise InvalidOperation
+                except InvalidOperation:
+                    return _fail(f"{lab} {val!r} は 0 以上の数ではない", where, "円で数を入れる")
+        else:
+            if not re.fullmatch(r"\d+", val):
+                return _fail(f"{lab} {val!r} は 0 以上の整数（週）ではない", where,
+                             "週数を入れる（0 週も仮定として 0 と入れる）")
+        if nat not in FINANCE_NATURES:
+            return _fail(f"{lab}の値の性質が選ばれていない", where, "観測・推計・仮定のどれかを選ぶ")
+        rows.append({"key": k, "value": val, "nature": nat, "source": str(v.get("source", "") or "").strip(),
+                     "reason": str(v.get("reason", "") or "").strip()})
+    return rows, remove
+
+
+def set_finance_params(ws: str, cids: List[str], values: dict) -> Result:
+    """Set premises of the cash comparison in the cases `cids` (the common ones go into every case compared, so the
+    cases drawn together have the same premises). Every case is checked first; nothing is written on an error.
+    Each change is in the case's history."""
+    where = "② 資金の前提"
+    x = _finance_rows(values, where)
+    if isinstance(x, Result):
+        return x
+    rows, remove = x
+    for cid in cids:
+        cur = {r["key"] for r in C.read_finance_params(ws, cid)}
+        rm = [k for k in remove if k in cur]
+        try:
+            from wom.finance import params as FP
+            by = {r["key"]: r for r in C.read_finance_params(ws, cid)}
+            for k in rm:
+                by.pop(k)
+            for r in rows:
+                by[r["key"]] = r
+            FP.check_rows(list(by.values()))
+        except ValueError as e:
+            return Result(False, f"案 {cid}：{e}（{where}）。何も書いていない")
+    done = []
+    for cid in cids:
+        cur = {r["key"] for r in C.read_finance_params(ws, cid)}
+        r = _call(C.set_finance_params, ws, cid, rows, [k for k in remove if k in cur], ok_message="")
+        if not r.ok:
+            return Result(False, f"{r.message}（{', '.join(done)} には書いた）" if done else r.message)
+        if r.data["result"]["changed"]:
+            done.append(cid)
+    if not done:
+        return Result(True, "資金の前提：変わったところはない", {"changed": []})
+    return Result(True, f"資金の前提を {', '.join(done)} に書いた（実行し直さない。資金の区画を計算し直す）",
+                  {"changed": done})
+
+
+def payment_week_rows(ws: str, cid: str) -> List[dict]:
+    """The cost rows of the case with their payment week (for the dialog)."""
+    out = []
+    for r in C.read_fixed_cost(ws, cid):
+        try:
+            n = len(C._week_list(r["paid_start_week"], r["paid_end_week"]))
+        except Exception:      # noqa: BLE001 -- a bad row is shown as it is
+            n = None
+        amt = r["weekly_amount"]
+        total = float(Decimal(amt)) * n if amt and n else None
+        out.append({"cost_item": r["cost_item"], "label": r.get(C.DISPLAY_COL) or r["cost_item"],
+                    "accrual": f"{r['paid_start_week']}〜{r['paid_end_week']}", "weeks": n,
+                    "weekly_amount": amt or "未設定", "currency": r["currency"], "total": total,
+                    "payment_week": r.get(C.PAYMENT_WEEK_COL, ""),
+                    "promo": C.parse_promo_cost_item(r["cost_item"]) is not None})
+    return out
+
+
+def set_payment_week(ws: str, cid: str, cost_item: str, week: str) -> Result:
+    """The week the total of one cost row is paid once (blank = 未設定). Recorded in the history."""
+    week = (week or "").strip()
+    if week and not _week_ok(week):
+        return _fail(f"支払週 {week!r} は週のラベルではない", f"② 支払週（{cost_item}）", "2028-W13 の形で入れるか、空欄にする")
+    r = _call(C.set_payment_week, ws, cid, cost_item, week, ok_message="")
+    if not r.ok:
+        return r
+    d = r.data["result"]
+    if not d["changed"]:
+        return Result(True, f"{cid}：{cost_item} の支払週は変わらない（{week or '未設定'}）", r.data)
+    return Result(True, f"{cid}：{cost_item} の支払週を {d['before'] or '未設定'} → {week or '未設定'} にした"
+                        "（実行し直さない。資金の区画を計算し直す）", r.data)
+
+
 # ── 増産の有償の週の手助け ─────────────────────────────────────────────
 def _planned_values(ws: str, cid: str, engine: bool):
     """{(sku, factory, week): (value, kind)} -- the planned output per week.
