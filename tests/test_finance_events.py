@@ -175,3 +175,114 @@ def test_tool_command_line(tmp_path):
     assert all(os.path.exists(tmp_path / "o" / f) for f in O.OUT_FILES)
     assert T.main(["--case", f"基準={d}", "--hq-currency", "JPY", "--out", str(tmp_path / "o2")]) == 2   # no lags
     assert T.main(["--case", f"基準={d}", "--out", str(tmp_path / "o3")]) == 1                            # no currency
+
+
+# ── 直し その 1（F1〜F5） ─────────────────────────────────────────────────
+FC_B = [{"cost_item": "promo_add:COS_Serum:TH_Distributor:2027-W03", "entity": "E_JP",
+         "paid_start_week": "2027-W03", "paid_end_week": "2027-W04", "weekly_amount": "5", "currency": "JPY",
+         "payment_week": "2027-W02"}]
+
+
+def test_f1_trough_after_payment_from_the_common_week(tmp_path):
+    """Measured from the earliest payment week of the overlaid cases; the base (no cost) gets a value too."""
+    d1 = write_vc(str(tmp_path / "a"), ledger())
+    d2 = write_vc(str(tmp_path / "b"), ledger(extra_th_lots=1))
+    res = O.compare([{"case": "A", "vc_dir": d1, "params": PARAMS},
+                     {"case": "B", "vc_dir": d2, "fixed_cost": FC_B, "params": PARAMS}], "JPY")
+    s = res["summary"].set_index("case")
+    assert (s.loc["A", "first_payment_week"], s.loc["B", "first_payment_week"]) == ("", "2027-W02")
+    for c in ("A", "B"):
+        assert s.loc[c, "post_payment_from_week"] == "2027-W02" and s.loc[c, "post_payment_reason"] == ""
+        w = next(r for r in res["results"] if r["case"] == c)["result"]["weekly"]
+        tail = w[w.week >= "2027-W02"]
+        k = tail.balance.idxmin()
+        assert s.loc[c, "post_payment_trough"] == pytest.approx(tail.balance.min())
+        assert s.loc[c, "post_payment_trough_week"] == w.week[k]
+    # no case with an additional cost: blank and the reason
+    res = O.compare([{"case": "A", "vc_dir": d1, "params": PARAMS}, {"case": "B", "vc_dir": d2, "params": PARAMS}],
+                    "JPY")
+    s = res["summary"].set_index("case")
+    for c in ("A", "B"):
+        assert pd.isna(s.loc[c, "post_payment_trough"]) and s.loc[c, "post_payment_from_week"] == ""
+        assert s.loc[c, "post_payment_reason"] == O.NO_PAYMENT_REASON
+    from wom.cockpit import compare_view_model as V
+    tb = V.cash_table(res).set_index("指標")
+    assert O.NO_PAYMENT_REASON in tb.loc["販促などの支払の後の谷（円）"].iloc[0]
+
+
+def test_f2_unconfirmed_values_are_listed_until_entered(tmp_path):
+    from wom.cockpit import compare_view_model as V
+    d = write_vc(str(tmp_path / "a"), ledger())
+    res = O.compare([{"case": "A", "vc_dir": d, "params": PARAMS}], "JPY")
+    un = res["scope"][res["scope"].section == O.UNCONFIRMED]
+    assert set(un["item"]) == {"期首資金", "最低維持資金", "資金枠", "計算の開始週", "評価期間の終わりの週"}
+    assert (un.nature == "既定").all()
+    lines = V.cash_unconfirmed(res)
+    assert "期首資金：0（A）" in lines
+    assert V.cash_notes(res)[0].startswith("⚠ まだ確認していない値（既定）")
+    entered = PARAMS + [{"key": k, "value": v, "nature": "仮定"} for k, v in
+                        (("opening_cash", "0"), ("min_cash", "0"), ("credit_line", "30"), ("calc_start_week", "2027-W01"),
+                         ("eval_end_week", "2027-W06"))]
+    res = O.compare([{"case": "A", "vc_dir": d, "params": entered}], "JPY")
+    assert not (res["scope"].section == O.UNCONFIRMED).any() and V.cash_unconfirmed(res) == []
+    O.write_outputs(res, str(tmp_path / "o"))
+    sc = pd.read_csv(tmp_path / "o" / "fin_scope.csv")
+    assert O.UNCONFIRMED not in set(sc.section)
+
+
+def test_f3_start_at_a_later_week_moves_the_past_into_the_opening_state(tmp_path):
+    d = write_vc(str(tmp_path / "a"), ledger())
+    res = O.compare([{"case": "A", "vc_dir": d, "params": PARAMS}], "JPY")
+    assert res["results"][0]["params"].calc_start == W[0]                    # default: the first planning week
+    later = PARAMS + [{"key": "calc_start_week", "value": "2027-W03", "nature": "仮定"}]
+    res = O.compare([{"case": "A", "vc_dir": d, "params": later}], "JPY")
+    r = res["results"][0]
+    o = r["result"]["opening"]
+    assert o["events_before_start"] > 0 and o["inventory"] > 0
+    assert res["checks"]["ok"]
+    assert r["result"]["weekly"].check_diff.abs().max() <= 1e-6              # T10 (c)
+
+
+def test_f4_colour_by_case_id():
+    assert O.case_color("C01") == O.COLORS[0] and O.case_color("C03") == O.COLORS[2]
+    assert O.case_color("C09") == O.COLORS[0]
+    assert O.case_color("small") == O.case_color("small")                    # a name: stable
+
+
+def _legend_touches(fig, az, leg):
+    """Rendered check: the legend box against the drawn polylines and horizontal lines of the axes."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    FigureCanvasAgg(fig).draw()
+    r = fig.canvas.get_renderer()
+    bb = leg.get_window_extent(r)
+    for ln in az.get_lines():
+        xy = ln.get_transform().transform(ln.get_xydata()) if ln.get_xydata().size else []
+        if len(xy) == 2 and xy[0][1] == xy[1][1] and ln.get_xdata()[0] == 0 and ln.get_xdata()[-1] == 1:
+            if bb.y0 - 2 <= xy[0][1] <= bb.y1 + 2:                       # axhline
+                return True
+            continue
+        if len(xy) < 2:
+            continue
+        for k in range(len(xy) - 1):
+            for t in [i / 8 for i in range(9)]:
+                x = xy[k][0] + (xy[k + 1][0] - xy[k][0]) * t
+                y = xy[k][1] + (xy[k + 1][1] - xy[k][1]) * t
+                if bb.x0 - 2 <= x <= bb.x1 + 2 and bb.y0 - 2 <= y <= bb.y1 + 2:
+                    return True
+    return False
+
+
+@pytest.mark.parametrize("n", [3, 4])
+def test_f5_lowest_value_notes_touch_no_line(tmp_path, n):
+    from matplotlib.figure import Figure
+    d = [write_vc(str(tmp_path / f"v{i}"), ledger(extra_th_lots=i)) for i in range(n)]
+    p = PARAMS + [{"key": "credit_line", "value": "30", "nature": "仮定"}]
+    res = O.compare([{"case": f"C{i + 1:02d}", "vc_dir": d[i], "params": p,
+                      "fixed_cost": FC_B if i else []} for i in range(n)], "JPY")
+    for footer, size in ((False, (9, 3.6)), (True, (12, 6.8))):
+        fig = Figure(figsize=size, dpi=90)
+        O.draw(fig, res, footer=footer)
+        az = fig.axes[1]
+        leg = az.get_legend()
+        assert leg is not None and len(leg.get_texts()) == n
+        assert not _legend_touches(fig, az, leg), (footer, leg.wom_loc)

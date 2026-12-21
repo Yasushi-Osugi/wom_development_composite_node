@@ -184,6 +184,15 @@ def compute(ev: pd.DataFrame, p: Params, case: str = "", fixed_reasons: Optional
             "checks": checks, "opening": opening}
 
 
+def trough_from(weekly: pd.DataFrame, week: str) -> tuple:
+    """The lowest week-end balance from `week` (inclusive) to the end, and its week."""
+    w = weekly.week.tolist()
+    B = weekly.balance.to_numpy()
+    a = w.index(week)
+    q = a + int(np.argmin(B[a:]))
+    return float(B[q]), w[q]
+
+
 def indicators(weekly: pd.DataFrame, ev: pd.DataFrame, st: pd.DataFrame, p: Params) -> dict:
     """The indicators of the design §4.1 (one case)."""
     w = weekly.week.tolist()
@@ -214,15 +223,10 @@ def indicators(weekly: pd.DataFrame, ev: pd.DataFrame, st: pd.DataFrame, p: Para
     else:
         last = int(np.flatnonzero(below)[-1])
         out["recovery_week"] = w[last + 1] if last + 1 < len(w) else "評価期間内に回復しない"
-    # 販促などの支払の後の谷：期間内の最初の追加費用の支払の週から後の最低残高
+    # この案の期間内の最初の追加費用の支払の週。販促などの支払の後の谷は、重ねた案に共通の週から測る
+    # （直し その 1、F1。overlay.post_payment_troughs）
     pay = st[(st.kind == "fc_payment") & st.status.isin([ST_IN])]
-    if len(pay):
-        a = w.index(pay.settle_week.min())
-        q = a + int(np.argmin(B[a:]))
-        out["post_payment_trough"], out["post_payment_trough_week"] = float(B[q]), w[q]
-        out["first_payment_week"] = w[a]
-    else:
-        out["post_payment_trough"], out["post_payment_trough_week"], out["first_payment_week"] = None, "", ""
+    out["first_payment_week"] = w[w.index(min(pay.settle_week, key=week_ord))] if len(pay) else ""
     out["end_balance"] = float(B[-1])
     pend = st[st.status.isin([ST_PENDING, ST_OPEN_AFTER])]
     out["pending_in"] = 0.0 + float(pend.loc[pend.cash > 0, "cash"].sum())

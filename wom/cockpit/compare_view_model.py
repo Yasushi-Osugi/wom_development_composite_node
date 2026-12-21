@@ -1888,7 +1888,15 @@ def cash_table(res: dict) -> pd.DataFrame:
     rows = []
     rows.append(["計算", *[("計算した" if r["computed"] else "計算しない：" + str(r["reasons"])) for _i, r in s.iterrows()]])
     for key, label in O.TABLE_ROWS:
-        rows.append([label, *[_cash_cell(key, r[key]) if r["computed"] else "—" for _i, r in s.iterrows()]])
+        cells = []
+        for _i, r in s.iterrows():
+            if not r["computed"]:
+                cells.append("—")
+            elif key == "post_payment_trough" and _cash_cell(key, r[key]) == "—" and r["post_payment_reason"]:
+                cells.append(f"— （{r['post_payment_reason']}）")
+            else:
+                cells.append(_cash_cell(key, r[key]))
+        rows.append([label, *cells])
     return pd.DataFrame(rows, columns=["指標", *cols])
 
 
@@ -1899,10 +1907,12 @@ TROUGH_ROWS = (("min_balance_week", "最低残高の週"), ("max_outflow_week", 
 def cash_troughs(res: dict) -> List[dict]:
     """The trough weeks of each computed case (to choose one and see the settlements up to it)."""
     out = []
+    summ = res["summary"].set_index("case")
     for r in res["results"]:
         if not r["computed"]:
             continue
-        m = r["result"]["metrics"]
+        m = dict(r["result"]["metrics"])
+        m["post_payment_trough_week"] = summ.loc[r["case"], "post_payment_trough_week"]   # the common start (F1)
         for key, label in TROUGH_ROWS:
             if m.get(key):
                 w = r["result"]["weekly"]
@@ -1935,6 +1945,19 @@ def cash_trough_detail(res: dict, case: str, week: str) -> dict:
             "lots": int(x.lot_id.replace("", pd.NA).dropna().nunique())}
 
 
+def cash_unconfirmed(res: dict) -> List[str]:
+    """まだ確認していない値（既定）（直し その 1、F2）：the premises no one has entered, one line per item and value with
+    the cases that have it (the same rows as the section of fin_scope.csv)."""
+    from wom.finance import overlay as O
+    sc = res["scope"]
+    g = sc[sc.section == O.UNCONFIRMED]
+    out: Dict[tuple, List[str]] = {}
+    for _i, r in g.iterrows():
+        v = r["value"] if isinstance(r["value"], str) else ""
+        out.setdefault((r["item"], v or "空欄（未入力）"), []).append(r["case"])
+    return [f"{item}：{value}（{'・'.join(cs)}）" for (item, value), cs in out.items()]
+
+
 def cash_notes(res: dict) -> List[str]:
     """The text of the cash section: premises with their nature, opening state, the end, what is not included,
     the mandatory notes and the reasons (from fin_scope.csv)."""
@@ -1942,6 +1965,10 @@ def cash_notes(res: dict) -> List[str]:
         return v if isinstance(v, str) else ""
     sc = res["scope"]
     L = []
+    un = cash_unconfirmed(res)
+    if un:
+        L.append("⚠ まだ確認していない値（既定）：入力されていない前提。資金の前提…で値と性質を入れると消える")
+        L += [f"  ⚠ {x}" for x in un]
     for x in res["overlay_reasons"]:
         L.append(f"重ねない：{x}")
     first = True

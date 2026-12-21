@@ -221,6 +221,10 @@ def test_t15_t17_three_cases_on_the_screen_equal_the_tool(tmp_path, ws):
     assert t.loc["C03", "max_outflow"] == pytest.approx(2_267_040) and t.loc["C03", "max_outflow_week"] == "2028-W07"
     assert t.loc["C03", "post_payment_trough"] == pytest.approx(-422_480)
     assert t.loc["C03", "post_payment_trough_week"] == "2028-W13"
+    # 直し その 1、F1：measured from the common week 2028-W13; the base gets a value too (演技：+399,000)
+    assert (t.post_payment_from_week == "2028-W13").all()
+    assert t.loc["C02", "post_payment_trough"] == pytest.approx(399_000)
+    assert t.loc["C02", "post_payment_trough_week"] == "2028-W13"
     others = ("money_p0", "money_fixed_cost", "money_after_cost", "supply_totals", "factory_weeks", "summary")
     root = _tk_root()
     try:
@@ -267,7 +271,26 @@ def test_t15_t17_three_cases_on_the_screen_equal_the_tool(tmp_path, ws):
         # the other sections: 2 cases only
         heads = list(d["money_p0"].columns)
         assert any("C02" in h for h in heads) and any("C03" in h for h in heads) and not any(big in h for h in heads)
+        # 直し その 1、F4：the colour of a case is fixed by its id, whatever its role
+        def colours():
+            return {ln.get_label().split()[1]: ln.get_color() for ln in s.cash_fig.axes[0].get_lines()
+                    if ln.get_label() and not ln.get_label().startswith(("_", "資金枠", "最低維持"))}
+        assert colours() == {c: O.case_color(c) for c in ids}
+        s.select("C02")
+        s._set_role("alt")
+        s.select("C03")
+        s._set_role("base")
+        s._show_cash()
+        s.wait_cash()
+        assert s.cash_third == big and colours() == {c: O.case_color(c) for c in ids}
+        s.select("C02")
+        s._set_role("base")
+        s.select("C03")
+        s._set_role("alt")
+        s._show_cash()
+        s.wait_cash()
         # taken out: back to the 2 cases
+        s.select(big)
         assert s.do_cash_third().ok and s.cash_third is None
         s._show_cash()
         s.wait_cash()

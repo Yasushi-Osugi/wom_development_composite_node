@@ -43,6 +43,12 @@ WIDE = {"鍵": 210, "費目": 170, "境目の置き方": 330, "評価": 90}
 POLL_MS = 200
 
 
+def O_TABLE_ROWS():
+    """The rows of the cash comparison table (wom.finance.overlay.TABLE_ROWS)."""
+    from wom.finance import overlay as O
+    return O.TABLE_ROWS
+
+
 class CompareScreen(ttk.Frame):
     def __init__(self, master, ws: Optional[str] = None, base: Optional[str] = None, alt: Optional[str] = None):
         super().__init__(master)
@@ -1141,16 +1147,19 @@ class CompareScreen(ttk.Frame):
         ttk.Button(bar, text="4 案以上を重ねる…", command=self._dlg_cash_many).pack(side="right", padx=2)
         self.cash_msg = ttk.Label(area, text="", foreground="#a33", wraplength=740, justify="left")
         self.cash_msg.pack(fill="x", anchor="w")
+        self.cash_unconfirmed = tk.Label(area, text="", foreground="#8a4b00", background="#fff4d6", wraplength=740,
+                                         justify="left", anchor="w")      # 直し その 1、F2（空のときは隠す）
         self.cash_fig = Figure(figsize=(9, 3.6), dpi=90)
         self.cash_canvas = FigureCanvasTkAgg(self.cash_fig, area)
         self.cash_canvas.get_tk_widget().configure(height=320)
         self.cash_canvas.get_tk_widget().pack(fill="x")
         ttk.Label(area, text="比較表（道具 tools/finance_cash.py の fin_summary.csv と同じ値）", foreground="#335").pack(
             anchor="w", padx=4)
-        self.cash_table = self._table(area, ["指標"], height=23)
+        self.cash_table = self._table(area, ["指標"], height=len(O_TABLE_ROWS()) + 1)
         ttk.Label(area, text="谷の週（行を選ぶと、計算の開始からその週の週末までの決済の内訳を下に出す）",
                   foreground="#335").pack(anchor="w", padx=4)
         self.cash_trough = self._table(area, ["案", "谷", "週", "累積 CF", "残高"], height=6)
+        self.cash_trough.column("谷", width=230)
         self.cash_trough.bind("<<TreeviewSelect>>", lambda _e: self._on_cash_trough())
         self.cash_detail_label = ttk.Label(area, text="", foreground="#245", wraplength=740, justify="left")
         self.cash_detail_label.pack(fill="x", anchor="w")
@@ -1173,6 +1182,8 @@ class CompareScreen(ttk.Frame):
         self.cash_label.configure(text=label)
         self.cash_msg.configure(text=msg)
         self.cash_detail_label.configure(text="")
+        self.cash_unconfirmed.configure(text="")
+        self.cash_unconfirmed.pack_forget()
         self._set_text(self.cash_text, "")
 
     def _show_cash(self):
@@ -1256,6 +1267,11 @@ class CompareScreen(ttk.Frame):
         if not res["checks"]["ok"] and not msgs:
             msgs.append("照合が通らない（fin_checks.json を見る）。数字をそのまま使わない")
         self.cash_msg.configure(text="\n".join(msgs))
+        un = V.cash_unconfirmed(res)
+        if un:
+            self.cash_unconfirmed.configure(text="⚠ まだ確認していない値（既定）── ② の「資金の前提…」で入れると消える\n"
+                                                 + "\n".join("・" + x for x in un))
+            self.cash_unconfirmed.pack(fill="x", anchor="w", after=self.cash_msg, pady=2)
         names = {c: f"{marks[c]} {c} {next(r['name'] for r in res['results'] if r['case'] == c)}" for c in ids}
         self.cash_plotted = O.draw(self.cash_fig, res, legend_names=names)   # {case: (weeks, values)} as drawn
         self.cash_canvas.draw_idle()
@@ -2938,6 +2954,8 @@ class CompareScreen(ttk.Frame):
                 "cash_text": pd.DataFrame({"line": self.cash_text.get("1.0", "end").strip().splitlines()}),
                 "cash_message": pd.DataFrame({"message": [self.cash_label.cget("text"), self.cash_msg.cget("text"),
                                                           self.cash_detail_label.cget("text")]}),
+                "cash_unconfirmed": pd.DataFrame({"line": [x for x in self.cash_unconfirmed.cget("text").splitlines()
+                                                           if x]}),
                 "summary": pd.DataFrame({"line": self.summary.get("1.0", "end").strip().splitlines()}),
                 "notes": pd.DataFrame({"note": self.notes.get("1.0", "end").strip().splitlines()}),
                 "inputs": pd.DataFrame({"line": self.inputs.get("1.0", "end").strip().splitlines()}),

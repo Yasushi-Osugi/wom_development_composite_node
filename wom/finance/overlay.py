@@ -31,7 +31,8 @@ SUMMARY_COLS = [
     "case", "name", "role", "computed", "reasons", "calc_start", "eval_end", "opening_cash", "min_cash", "credit_line",
     "lags", "max_outflow", "max_outflow_week", "cum_cf_min", "min_balance", "min_balance_week", "trough_first_week",
     "trough_last_week", "trough_weeks", "below_weeks", "below_first_week", "below_last_week", "recovery_week",
-    "required_funding", "first_payment_week", "post_payment_trough", "post_payment_trough_week", "end_balance",
+    "required_funding", "first_payment_week", "post_payment_from_week", "post_payment_trough",
+    "post_payment_trough_week", "post_payment_reason", "end_balance",
     "pending_in", "pending_out", "balance_after_all_settled", "credit_margin", "credit_judgement", "delivered_lots",
     "delta_delivered_lots", "revenue", "cogs", "gross_profit", "gross_margin_pct", "expense", "additional_cost",
     "profit", "incremental_profit_scope", "p0_report", "delta_p0_report", "additional_cost_report",
@@ -39,6 +40,7 @@ SUMMARY_COLS = [
 # the rows of the comparison table on the screen and their labels (the same values as fin_summary.csv)
 TABLE_ROWS = [
     ("max_outflow", "最大持出額（円）"), ("max_outflow_week", "その週"),
+    ("post_payment_from_week", "支払の後の谷の測り始め（重ねた案の最も早い支払週）"),
     ("post_payment_trough", "販促などの支払の後の谷（円）"), ("post_payment_trough_week", "その週"),
     ("recovery_week", "資金の回復週"), ("required_funding", "追加必要資金 F（円）"),
     ("min_balance", "最低残高（円）"), ("min_balance_week", "最低残高の週"),
@@ -103,10 +105,27 @@ def _lags_text(p: P.Params) -> str:
     return "、".join(a + b)
 
 
+UNCONFIRMED = "まだ確認していない値（既定）"
+NO_PAYMENT_REASON = "重ねた案に追加費用の支払が無い"
+
+
+def post_payment_troughs(results: List[dict]) -> dict:
+    """販促などの支払の後の谷（直し その 1、F1）：the lowest week-end balance of every computed case from one week common
+    to the overlaid cases -- the earliest payment week of an additional cost among them (in the evaluation period).
+    A case without an additional cost (the base) gets a value too. No payment in any case: none, with the reason."""
+    ok = [r for r in results if r["computed"]]
+    weeks = [r["result"]["metrics"]["first_payment_week"] for r in ok if r["result"]["metrics"]["first_payment_week"]]
+    if not weeks:
+        return {"from_week": "", "reason": NO_PAYMENT_REASON if ok else "", "cases": {}}
+    a = min(weeks, key=week_ord)
+    return {"from_week": a, "reason": "", "cases": {r["case"]: K.trough_from(r["result"]["weekly"], a) for r in ok}}
+
+
 def summary_table(results: List[dict]) -> pd.DataFrame:
     """fin_summary.csv: one row per case; the first case is the base (◎)."""
     rows = []
     base = next((r for r in results[:1] if r["computed"]), None)
+    pp = post_payment_troughs(results)
     for i, r in enumerate(results):
         row = {"case": r["case"], "name": r["name"], "role": "base" if i == 0 else f"case{i + 1}",
                "computed": bool(r["computed"]), "reasons": " / ".join(r["reasons"])}
@@ -116,6 +135,8 @@ def summary_table(results: List[dict]) -> pd.DataFrame:
             row["lags"] = _lags_text(r["params"])
             row["p0_report"] = r["vc_info"]["p0_report"]
             row["additional_cost_report"] = r["additional_cost_report"]
+            row["post_payment_from_week"], row["post_payment_reason"] = pp["from_week"], pp["reason"]
+            row["post_payment_trough"], row["post_payment_trough_week"] = pp["cases"].get(r["case"], (None, ""))
             if base is not None:
                 bm = base["result"]["metrics"]
                 row["delta_delivered_lots"] = m["delivered_lots"] - bm["delivered_lots"]
@@ -143,6 +164,10 @@ def scope_table(results: List[dict]) -> pd.DataFrame:
         c = r["case"]
         add(c, "範囲", SCOPE_NAME, value=f"販路 {r.get('summary', {}).get('scope', SCOPE_CHANNEL)}・法人 日本本社（円換算）")
         if "params" in r:
+            for t in r["params"].table:           # 直し その 1、F2：まだ確認していない値（既定）を先に一覧で
+                if t["nature"] == P.DEFAULT_NATURE:
+                    add(c, UNCONFIRMED, t["label"], value=t["value"], nature=t["nature"], source=t.get("source", ""),
+                        reason="前提が入力されていない。資金の前提で値と性質（観測・推計・仮定）を入れると一覧から消える")
             for t in r["params"].table:
                 add(c, "前提", t["label"], value=t["value"], nature=t["nature"], source=t.get("source", ""),
                     reason=t.get("reason", ""))
@@ -359,6 +384,64 @@ def y_label(opening_cash: float) -> str:
     return "累積 CF（万円）" if opening_cash == 0 else "手元資金残高（万円）"
 
 
+def case_color(case: str) -> str:
+    """The colour of a case (直し その 1、F4)：fixed by the case id, the same in the compare screen, the window of 4 cases
+    or more and the tool's PNG, whatever its role or place. Cnn → the n-th colour (C01 the first); another name → a
+    colour from a stable hash of the name."""
+    import re
+    import zlib
+    m = re.fullmatch(r"[A-Za-z]*0*(\d+)", str(case))
+    i = (int(m.group(1)) - 1) if m and int(m.group(1)) > 0 else zlib.crc32(str(case).encode("utf-8"))
+    return COLORS[i % len(COLORS)]
+
+
+LEGEND_LOCS = ("upper left", "lower right", "lower left", "upper right", "center left", "center right",
+               "upper center", "lower center")
+
+
+def _box_hits(box, segs, hlines, pad=0.01) -> bool:
+    """Does an axes-fraction box (x0, y0, x1, y1) touch a polyline (list of (x, y) arrays) or a horizontal line?"""
+    x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
+    for y in hlines:
+        if y0 <= y <= y1:
+            return True
+    for xs, ys in segs:
+        for k in range(len(xs) - 1):
+            xa, xb, ya, yb = xs[k], xs[k + 1], ys[k], ys[k + 1]
+            for t in np.linspace(0.0, 1.0, 9):
+                x, y = xa + (xb - xa) * t, ya + (yb - ya) * t
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    return True
+    return False
+
+
+def place_min_notes(fig, az, handles, labels, segs, hlines):
+    """The lowest values of the cases as a small table (a legend) in a corner of the zoomed axes that touches no curve,
+    no 0 line, no credit line (直し その 1、F5); when every place inside touches something, outside on the right.
+    segs: [(x data, y data)], hlines: [y data]. Returns the legend."""
+    from matplotlib.backends.backend_agg import RendererAgg
+    r = RendererAgg(fig.bbox.width, fig.bbox.height, fig.dpi)
+    xl, yl = az.get_xlim(), az.get_ylim()
+    fx = lambda v: (np.asarray(v, float) - xl[0]) / (xl[1] - xl[0])
+    fy = lambda v: (np.asarray(v, float) - yl[0]) / (yl[1] - yl[0])
+    fsegs = [(fx(x), fy(y)) for x, y in segs]
+    fh = [float(fy(y)) for y in hlines]
+    inv = az.transAxes.inverted()
+    for loc in LEGEND_LOCS:
+        leg = az.legend(handles, labels, loc=loc, fontsize=7.5, frameon=True, framealpha=1.0, edgecolor="#CCCCCC",
+                        title="各案の最低（谷の付近）", title_fontsize=7.5)
+        bb = leg.get_window_extent(renderer=r)
+        (a0, b0), (a1, b1) = inv.transform([(bb.x0, bb.y0), (bb.x1, bb.y1)])
+        if not _box_hits((a0, b0, a1, b1), fsegs, fh):
+            leg.wom_loc = loc
+            return leg
+        leg.remove()
+    leg = az.legend(handles, labels, loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=7.5, frameon=True,
+                    framealpha=1.0, edgecolor="#CCCCCC", title="各案の最低（谷の付近）", title_fontsize=7.5)
+    leg.wom_loc = "outside"
+    return leg
+
+
 def zoom_range(ok: List[dict], margin: int = 6) -> tuple:
     """The weeks around the valley (index range in the weekly table): from a few weeks before the first week below the
     minimum cash (or the lowest week) to a few weeks after the recovery, over every case."""
@@ -403,7 +486,7 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
     weeks = ok[0]["result"]["weekly"].week.tolist()
     a, b = zoom_range(ok)
     plotted = {}
-    mins = []
+    mins, segs = [], []
     fmt = FuncFormatter(lambda v, _p: f"{v / 1e4:,.0f}")
     for i, r in enumerate(rs):
         if not r["computed"]:
@@ -411,14 +494,15 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
         w = r["result"]["weekly"]
         y = _plotted(r)
         x = np.arange(len(w))
-        c = COLORS[i % len(COLORS)]
+        c = case_color(r["case"])
         nm = (legend_names or {}).get(r["case"], r["case"] if r["name"] in ("", r["case"]) else f"{r['case']} {r['name']}")
         ax.plot(x, y, lw=1.8, color=c, label=nm)
         az.plot(x[a:b + 1], y[a:b + 1], lw=2, color=c, marker="o", ms=2.5)
         j = int(np.argmin(y))
         ax.plot([j], [y[j]], "o", color=c, ms=4)
-        az.plot([j], [y[j]], "o", color=c, ms=5)
-        mins.append((f"{r['case']} 最低 {y[j] / 1e4:,.0f} 万円（{weeks[j]}）", c))
+        mk, = az.plot([j], [y[j]], "o", color=c, ms=5)
+        mins.append((mk, f"{r['case']}：{y[j] / 1e4:,.0f} 万円（{weeks[j]}）"))
+        segs.append((x[a:b + 1], y[a:b + 1]))
         plotted[r["case"]] = (list(w.week), y)
     for k, axx in enumerate((ax, az)):
         axx.axhline(0, color="#999999", lw=0.8)
@@ -443,8 +527,6 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
     ax.set_title(f"全期間（週末、{p0.calc_start}〜{p0.eval_end}）", fontsize=9)
     az.set_title(f"谷の付近（{weeks[a]}〜{weeks[b]}、同じ値を拡大）", fontsize=9)
     ax.legend(frameon=False, fontsize=7.5, loc="upper left")
-    for k, (t, c) in enumerate(reversed(mins)):
-        az.text(0.98, 0.04 + 0.075 * k, t, transform=az.transAxes, ha="right", va="bottom", fontsize=7.5, color=c)
     fig.suptitle(SCOPE_NAME, fontsize=10)
     if footer:
         txt = [f"{r['case']}：{_lags_text(r['params'])}" for r in ok]
@@ -456,4 +538,9 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
         fig.subplots_adjust(bottom=0.14 + 0.028 * len(txt), top=0.9, left=0.07, right=0.98)
     else:
         fig.subplots_adjust(bottom=0.2, top=0.86, left=0.08, right=0.98)
+    hl = [0.0] + ([p0.min_cash] if p0.min_cash else []) + \
+        ([p0.min_cash - p0.credit_line] if p0.credit_line is not None else [])
+    leg = place_min_notes(fig, az, [m[0] for m in mins], [m[1] for m in mins], segs, hl)
+    if leg.wom_loc == "outside":
+        fig.subplots_adjust(right=0.84)
     return plotted
