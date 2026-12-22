@@ -189,3 +189,10 @@ python docs/development/WOM_FinancialLayer_Stage1_appendix/build_workspace.py --
   1. 色は 8 色で、9 案目から繰り返す（C09 は C01 と同じ色）。同じ作業で 9 案以上を重ねることがあるなら、色を増やすか、線の種類（破線など）も使うかを決めたい。
   2. 「まだ確認していない値」は、値の性質で判定している（「既定」なら一覧に出る）。値が既定と同じでも、性質を入れれば確認したことになる。
   3. 道具の `--case 名前=…` で付けた名前の色は、名前から決まる。そのため、2 つの名前が同じ色になることがある（4 案の例では起きなかった）。
+
+## 10. 文書の統一（2026-12-22、Claude君）
+
+GPT-MC君の独立確認（`docs/design/drafts/WOM_FinancialLayer_Stage1_GPTMC_IndependentReview_v0.1.md`）の S1 により、本報告の §2.1 と §3 の T10 (c) にある照合の式は、次の意味で読む：
+累積の損益 − 累積 CF ＝ 在庫・売掛・前払費用の**期首からの増減** − 買掛・未払費用の**期首からの増減**。期首の各残高がゼロのときだけ、右辺を期末残高そのものと書ける。実装（`wom/finance/cash.py` の `wc − wc0`）は既にこの式で照合している。
+
+S2（資金枠を「総資金枠（期首資金を含む）」に統一）は、直し その 2 で実装する（`requests/RequestLetter_WOM_FinancialLayer_Stage1_Fix2_to_CodeKun.md`）。
