@@ -3,8 +3,8 @@
 複数の案を重ねる（設計書 §4.5、依頼書 §2.2）：各案に (1) イベント表 → (2) 決済と残高 を当て、比較表・範囲の一覧・
 照合・グラフを作る。画面（wom/cockpit）と道具（tools/finance_cash.py）が同じ関数を使う（同じ値・同じ規則）。
 
-案は互いに排他的な選択肢なので、各案を同じ資金枠と比べる（資金枠を分けたり合算したりしない）。重ねる案の
-共通の前提（期首資金・最低維持資金・資金枠・計算の開始週・評価期間の終わり）が違えば、重ねずに理由を返す。
+案は互いに排他的な選択肢なので、各案を同じ総資金枠（期首資金を含む）と比べる（枠を分けたり合算したりしない）。重ねる案の
+共通の前提（期首資金・最低維持資金・総資金枠・計算の開始週・評価期間の終わり）が違えば、重ねずに理由を返す。
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from wom.finance import (ASSUMPTION_CONVERSION, FinanceError, NOT_INCLUDED, NOTE_BASIS, NOTE_FX, NOTE_SCOPE,
+from wom.finance import (ASSUMPTION_CONVERSION, FinanceError, NOT_INCLUDED, NOTE_BASIS, NOTE_FUND, NOTE_FX, NOTE_SCOPE,
                          SCOPE_CHANNEL, SCOPE_NAME)
 from wom.finance import cash as K
 from wom.finance import events as E
@@ -33,7 +33,7 @@ SUMMARY_COLS = [
     "trough_last_week", "trough_weeks", "below_weeks", "below_first_week", "below_last_week", "recovery_week",
     "required_funding", "first_payment_week", "post_payment_from_week", "post_payment_trough",
     "post_payment_trough_week", "post_payment_reason", "end_balance",
-    "pending_in", "pending_out", "balance_after_all_settled", "credit_margin", "credit_judgement", "delivered_lots",
+    "pending_in", "pending_out", "balance_after_all_settled", "additional_capacity", "credit_margin", "credit_judgement", "delivered_lots",
     "delta_delivered_lots", "revenue", "cogs", "gross_profit", "gross_margin_pct", "expense", "additional_cost",
     "profit", "incremental_profit_scope", "p0_report", "delta_p0_report", "additional_cost_report",
     "incremental_profit_company"]
@@ -47,7 +47,8 @@ TABLE_ROWS = [
     ("trough_weeks", "最低残高が続く週数"), ("below_weeks", "最低維持資金を下回る週数"),
     ("end_balance", "評価期間末の残高（円）"), ("pending_in", "未決済予定 入金（円）"),
     ("pending_out", "未決済予定 支払（円）"), ("balance_after_all_settled", "全決済後の残高（円）"),
-    ("credit_margin", "資金枠との差（円）"), ("credit_judgement", "資金枠"),
+    ("credit_line", "総資金枠（期首資金を含む、円）"), ("additional_capacity", "追加で使える額（総資金枠 − 期首資金、円）"),
+    ("credit_margin", "余裕（追加で使える額 − F、円。負は不足）"), ("credit_judgement", "総資金枠の判定"),
     ("gross_margin_pct", "粗利率（%、範囲内）"), ("delivered_lots", "納品 lot 数（範囲内）"),
     ("delta_delivered_lots", "追加納品量（lot、基準との差）"),
     ("additional_cost", "案の追加費用（円、評価期間の発生）"),
@@ -91,10 +92,10 @@ def overlay_reasons(results: List[dict]) -> List[str]:
     ok = [r for r in results if r["computed"]]
     out = []
     if len({r["params"].common() for r in ok}) > 1:
-        rows = [f"{r['case']}：期首資金 {r['params'].opening_cash:,.0f}・最低維持資金 {r['params'].min_cash:,.0f}・資金枠 "
+        rows = [f"{r['case']}：期首資金 {r['params'].opening_cash:,.0f}・最低維持資金 {r['params'].min_cash:,.0f}・総資金枠 "
                 f"{'未入力' if r['params'].credit_line is None else format(r['params'].credit_line, ',.0f')}・"
                 f"{r['params'].calc_start}〜{r['params'].eval_end}" for r in ok]
-        out.append("重ねる案の共通の前提（期首資金・最低維持資金・資金枠・計算の開始週・評価期間の終わり）が案で違う。"
+        out.append("重ねる案の共通の前提（期首資金・最低維持資金・総資金枠・計算の開始週・評価期間の終わり）が案で違う。"
                    "同じにしてから重ねる：" + " / ".join(rows))
     return out
 
@@ -214,6 +215,11 @@ def scope_table(results: List[dict]) -> pd.DataFrame:
             add(c, "期末", "未決済予定 入金", None, m["pending_in"])
             add(c, "期末", "未決済予定 支払", None, m["pending_out"])
             add(c, "期末", "全決済後の残高", None, m["balance_after_all_settled"])
+            why = "" if m["credit_line"] is None else (f"総資金枠 {m['credit_line']:,.0f} − 期首資金 {m['opening_cash']:,.0f}")
+            add(c, "総資金枠の判定", "追加で使える額", None, m["additional_capacity"], reason=why)
+            add(c, "総資金枠の判定", "追加必要資金 F", None, m["required_funding"])
+            add(c, "総資金枠の判定", "余裕（追加で使える額 − F。負は不足）", None, m["credit_margin"])
+            add(c, "総資金枠の判定", "判定", value=m["credit_judgement"])
             st = r["result"]["settlements"]
             aft = st[st.status == K.ST_AFTER]
             ev = r["events"]
@@ -223,7 +229,7 @@ def scope_table(results: List[dict]) -> pd.DataFrame:
                 float(aft.amount_hq.sum() + after_pl.amount_hq.sum()))
         for k, why in NOT_INCLUDED:
             add(c, "含まれない費目", k, reason=why)
-        for t in (NOTE_BASIS, NOTE_SCOPE, NOTE_FX):
+        for t in (NOTE_BASIS, NOTE_SCOPE, NOTE_FUND, NOTE_FX):
             add(c, "注意書き", t)
     return pd.DataFrame(rows)
 
@@ -297,9 +303,36 @@ def _input_key(r: dict) -> str:
     return h.hexdigest()
 
 
-def _plotted(r: dict) -> np.ndarray:
-    w = r["result"]["weekly"]
-    return (w.cum_cf if r["params"].opening_cash == 0 else w.balance).to_numpy()
+BASES = ("cum_cf", "balance")
+
+
+def plot_basis(p: P.Params) -> str:
+    """What the graph shows: the cumulative cash flow when the opening cash is 0, else the balance (it included)."""
+    return "cum_cf" if p.opening_cash == 0 else "balance"
+
+
+def _plotted(r: dict, basis: Optional[str] = None) -> np.ndarray:
+    return r["result"]["weekly"][basis or plot_basis(r["params"])].to_numpy()
+
+
+def min_cash_level(p: P.Params, basis: str) -> float:
+    """最低維持資金 M on the axis: M for the balance, M − B_open for the cumulative cash flow."""
+    return p.min_cash - (p.opening_cash if basis == "cum_cf" else 0.0)
+
+
+def fund_level(p: P.Params, basis: str) -> Optional[float]:
+    """総資金枠 T on the axis (直し その 2)：M − T for the cumulative cash flow, M − (T − B_open) for the balance.
+    None when T is not entered or is smaller than the opening cash (no judgement, so no line)."""
+    cap = P.additional_capacity(p)
+    if cap is None or cap < -K.TOL:
+        return None
+    return p.min_cash - (p.credit_line if basis == "cum_cf" else cap)
+
+
+def fund_label(p: P.Params, basis: str) -> str:
+    """The legend of the line: what it is and its formula (short lines, so that it stays left of the curves)."""
+    f = "＝ 最低維持資金 − 総資金枠" if basis == "cum_cf" else "＝ 最低維持資金 −\n（総資金枠 − 期首資金）"
+    return f"総資金枠 {p.credit_line / 1e4:,.0f} 万円（期首資金を含む）\nの下限 {fund_level(p, basis) / 1e4:,.0f} 万円\n{f}"
 
 
 def compare(cases: List[dict], hq_currency: str = "JPY", scope: str = SCOPE_CHANNEL) -> dict:
@@ -380,8 +413,8 @@ def _json(o):
     return str(o)
 
 
-def y_label(opening_cash: float) -> str:
-    return "累積 CF（万円）" if opening_cash == 0 else "手元資金残高（万円）"
+def y_label(basis: str) -> str:
+    return "累積 CF（万円）" if basis == "cum_cf" else "手元資金残高（期首資金を含む、万円）"
 
 
 def case_color(case: str) -> str:
@@ -442,28 +475,28 @@ def place_min_notes(fig, az, handles, labels, segs, hlines):
     return leg
 
 
-def zoom_range(ok: List[dict], margin: int = 6) -> tuple:
+def zoom_range(ok: List[dict], margin: int = 6, basis: Optional[str] = None) -> tuple:
     """The weeks around the valley (index range in the weekly table): from a few weeks before the first week below the
     minimum cash (or the lowest week) to a few weeks after the recovery, over every case."""
     lo, hi = None, None
     for r in ok:
-        w = r["result"]["weekly"]
-        y = _plotted(r)
-        below = np.flatnonzero(y < r["params"].min_cash - 1e-6)
+        y = _plotted(r, basis)
+        below = np.flatnonzero(y < min_cash_level(r["params"], basis or plot_basis(r["params"])) - 1e-6)
         j = int(np.argmin(y))
         a = int(below[0]) if len(below) else j
         b = int(below[-1]) + 1 if len(below) else j
         lo = a if lo is None else min(lo, a)
         hi = b if hi is None else max(hi, b)
-        _ = w
     n = len(ok[0]["result"]["weekly"])
     return max(0, lo - margin), min(n - 1, hi + margin)
 
 
-def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False, legend_names: Optional[dict] = None):
+def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False, legend_names: Optional[dict] = None,
+         basis: Optional[str] = None):
     """The overlaid week-end cash of the computed cases on a matplotlib Figure (no pyplot): left, the whole period;
-    right, the weeks around the valley (the same values, zoomed). One line per case, the credit line as a horizontal
-    line (M − 資金枠, never added to the opening cash), the 0 line. Returns {case: (weeks, values)} -- the same values
+    right, the weeks around the valley (the same values, zoomed). One line per case, 総資金枠 as a horizontal
+    line (fund_level: its place depends on what is drawn), the 0 line. basis: "cum_cf" / "balance"; None = the
+    cumulative cash flow when the opening cash is 0, else the balance. Returns {case: (weeks, values)} -- the same values
     as fin_balance_weekly.csv."""
     from matplotlib.ticker import FuncFormatter
     fig.clear()
@@ -484,7 +517,9 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
     ax, az = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     p0 = ok[0]["params"]
     weeks = ok[0]["result"]["weekly"].week.tolist()
-    a, b = zoom_range(ok)
+    basis = basis or plot_basis(p0)
+    a, b = zoom_range(ok, basis=basis)
+    m_level, t_level = min_cash_level(p0, basis), fund_level(p0, basis)
     plotted = {}
     mins, segs = [], []
     fmt = FuncFormatter(lambda v, _p: f"{v / 1e4:,.0f}")
@@ -492,7 +527,7 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
         if not r["computed"]:
             continue
         w = r["result"]["weekly"]
-        y = _plotted(r)
+        y = _plotted(r, basis)
         x = np.arange(len(w))
         c = case_color(r["case"])
         nm = (legend_names or {}).get(r["case"], r["case"] if r["name"] in ("", r["case"]) else f"{r['case']} {r['name']}")
@@ -507,12 +542,10 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
     for k, axx in enumerate((ax, az)):
         axx.axhline(0, color="#999999", lw=0.8)
         if p0.min_cash:
-            axx.axhline(p0.min_cash, color="#999999", lw=0.8, ls=":",
+            axx.axhline(m_level, color="#999999", lw=0.8, ls=":",
                         label=f"最低維持資金 {p0.min_cash / 1e4:,.0f} 万円" if k == 0 else None)
-        if p0.credit_line is not None:
-            yl = p0.min_cash - p0.credit_line
-            axx.axhline(yl, color="#B3261E", lw=1.2, ls="--",
-                        label=f"資金枠 {p0.credit_line / 1e4:,.0f} 万円（線は {yl / 1e4:,.0f} 万円）" if k == 0 else None)
+        if t_level is not None:
+            axx.axhline(t_level, color="#B3261E", lw=1.2, ls="--", label=fund_label(p0, basis) if k == 0 else None)
         axx.yaxis.set_major_formatter(fmt)
         axx.grid(axis="y", color="#E5E5E5")
         for sp in ("top", "right"):
@@ -523,7 +556,7 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
     zs = max(1, (b - a) // 8)
     zt = list(range(a, b + 1, zs))
     az.set_xticks(zt, [weeks[k] for k in zt], fontsize=7.5, rotation=30)
-    ax.set_ylabel(y_label(p0.opening_cash))
+    ax.set_ylabel(y_label(basis))
     ax.set_title(f"全期間（週末、{p0.calc_start}〜{p0.eval_end}）", fontsize=9)
     az.set_title(f"谷の付近（{weeks[a]}〜{weeks[b]}、同じ値を拡大）", fontsize=9)
     ax.legend(frameon=False, fontsize=7.5, loc="upper left")
@@ -532,14 +565,15 @@ def draw(fig, res: dict, cases: Optional[List[str]] = None, footer: bool = False
         txt = [f"{r['case']}：{_lags_text(r['params'])}" for r in ok]
         txt.append(f"期首資金 {p0.opening_cash:,.0f} 円・最低維持資金 {p0.min_cash:,.0f} 円（値の性質は fin_scope.csv）。"
                    + NOTE_BASIS)
+        txt.append(NOTE_FUND + ("。総資金枠が期首資金より小さいので、判定せず線も引かない"
+                                if p0.credit_line is not None and t_level is None else ""))
         txt.append(NOTE_SCOPE + "。含まれない：" + "・".join(k for k, _w in NOT_INCLUDED))
         txt += lines
         fig.text(0.01, 0.01, "\n".join(txt), fontsize=7, va="bottom", ha="left", wrap=True)
         fig.subplots_adjust(bottom=0.14 + 0.028 * len(txt), top=0.9, left=0.07, right=0.98)
     else:
         fig.subplots_adjust(bottom=0.2, top=0.86, left=0.08, right=0.98)
-    hl = [0.0] + ([p0.min_cash] if p0.min_cash else []) + \
-        ([p0.min_cash - p0.credit_line] if p0.credit_line is not None else [])
+    hl = [0.0] + ([m_level] if p0.min_cash else []) + ([t_level] if t_level is not None else [])
     leg = place_min_notes(fig, az, [m[0] for m in mins], [m[1] for m in mins], segs, hl)
     if leg.wom_loc == "outside":
         fig.subplots_adjust(right=0.84)

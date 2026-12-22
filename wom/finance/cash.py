@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from wom.finance.params import Params
+from wom.finance.params import Params, additional_capacity
 from wom.finance.weeks import week_label, week_ord
 
 EVENT_COLS = ["event_id", "case", "week_index", "week", "kind", "family", "amount_hq", "lot_id", "line_id", "src_id",
@@ -232,11 +232,15 @@ def indicators(weekly: pd.DataFrame, ev: pd.DataFrame, st: pd.DataFrame, p: Para
     out["pending_in"] = 0.0 + float(pend.loc[pend.cash > 0, "cash"].sum())
     out["pending_out"] = 0.0 + abs(float(pend.loc[pend.cash < 0, "cash"].sum()))
     out["balance_after_all_settled"] = out["end_balance"] + out["pending_in"] - out["pending_out"]
-    if p.credit_line is None:
-        out["credit_margin"], out["credit_judgement"] = None, "資金枠が未入力（不足額だけを示す）"
+    # 総資金枠 T は期首資金 B_open を含む（直し その 2）：追加で使える額 T − B_open を F と比べる。T と F を直接比べない
+    cap = out["additional_capacity"] = additional_capacity(p)
+    if cap is None:
+        out["credit_margin"], out["credit_judgement"] = None, "総資金枠が未入力（不足額だけを示す）"
+    elif cap < -TOL:
+        out["credit_margin"], out["credit_judgement"] = None, "判定しない：総資金枠が期首資金より小さい"
     else:
-        out["credit_margin"] = p.credit_line - F
-        out["credit_judgement"] = "資金枠の内" if F <= p.credit_line + TOL else "資金枠を超える"
+        out["credit_margin"] = cap - F
+        out["credit_judgement"] = "枠の内" if F <= cap + TOL else "枠を超える"
     # 損益（範囲内・評価期間）
     s, e = week_ord(p.calc_start), week_ord(p.eval_end)
     eo = np.array([week_ord(x) for x in ev.week], dtype=int) if len(ev) else np.zeros(0, dtype=int)

@@ -160,7 +160,7 @@ def test_t16_dialogs_on_the_screen(ws):
         s.select("C03")
         lines = s.displayed_tables()["inputs"].line.tolist()
         assert any("支払週 2028-W13" in x for x in lines)
-        assert any(x.strip() == "資金枠：5000000（仮定）" for x in lines)
+        assert any(x.strip() == "総資金枠（期首資金を含む）：5000000（仮定）" for x in lines)
         assert any(x.strip() == "回収ラグ（TH_Distributor）：8（仮定）" for x in lines)
         for cid in ("C01", "C02"):                    # the common premises go to every case; lags too by default
             keys = {x["key"] for x in C.read_finance_params(ws, cid)}
@@ -258,6 +258,14 @@ def test_t15_t17_three_cases_on_the_screen_equal_the_tool(tmp_path, ws):
                                                      C.read_finance_params(ws, c), "JPY",
                                                      label=C.read_case(ws, c)["name"]) for c in ids]))
         assert tb.values.tolist() == exp.astype(str).values.tolist()
+        # 直し その 2、G6：every cell of the table is the value of the tool's fin_summary.csv
+        for i, (key, _label) in enumerate(O.TABLE_ROWS):
+            for j, c in enumerate(ids):
+                v = t.loc[c, key]
+                assert tb.iloc[i + 1, j + 1] == V._cash_cell(key, v.item() if hasattr(v, "item") else v), (key, c)
+        k = [x for x, _l in O.TABLE_ROWS].index("credit_margin") + 1
+        assert tb.iloc[k, 2] == "2,732,960"                                # G5：5,000,000 − 2,267,040
+        assert (t.additional_capacity == 5_000_000).all()
         # the screen wrote the same files as the tool
         scr = pd.read_csv(os.path.join(V.cash_dir(ws, ids), "fin_summary.csv"))
         pd.testing.assert_frame_equal(scr, tool)
@@ -274,7 +282,7 @@ def test_t15_t17_three_cases_on_the_screen_equal_the_tool(tmp_path, ws):
         # 直し その 1、F4：the colour of a case is fixed by its id, whatever its role
         def colours():
             return {ln.get_label().split()[1]: ln.get_color() for ln in s.cash_fig.axes[0].get_lines()
-                    if ln.get_label() and not ln.get_label().startswith(("_", "資金枠", "最低維持"))}
+                    if ln.get_label() and not ln.get_label().startswith(("_", "総資金枠", "最低維持"))}
         assert colours() == {c: O.case_color(c) for c in ids}
         s.select("C02")
         s._set_role("alt")

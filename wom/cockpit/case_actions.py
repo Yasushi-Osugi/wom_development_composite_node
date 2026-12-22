@@ -265,7 +265,7 @@ def set_fixed_cost(ws: str, cid: str, rows: List[dict]) -> Result:
 
 
 # ── 財務層 第 1 段：資金の前提と支払週（実行し直さない。資金の区画だけが読む） ─────────────────────────
-FINANCE_COMMON = [("opening_cash", "期首資金（円）"), ("min_cash", "最低維持資金（円）"), ("credit_line", "資金枠（円）"),
+FINANCE_COMMON = [("opening_cash", "期首資金（円）"), ("min_cash", "最低維持資金（円）"), ("credit_line", "総資金枠（期首資金を含む、円）"),
                   ("calc_start_week", "計算の開始週"), ("eval_end_week", "評価期間の終わりの週")]
 FINANCE_NATURES = ["観測", "推計", "仮定"]
 

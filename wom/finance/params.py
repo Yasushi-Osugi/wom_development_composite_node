@@ -5,7 +5,8 @@
 key：
     opening_cash        期首資金 B_open（円）。行が無ければ 0（設計書 §4.3 の既定。表示では「既定」）
     min_cash            最低維持資金 M（円）。行が無ければ 0（同上）
-    credit_line         利用可能な資金枠（円）。空なら「足りる／足りない」を言わない
+    credit_line         総資金枠 T（円）：この事業に使える、期首資金 B_open を含む総額（B_open は T の内数）。
+                        空なら「足りる／足りない」を言わない。T < B_open なら計算はするが判定しない（直し その 2）
     calc_start_week     計算の開始週（K2）。行が無ければ Value Chain の計画期間の最初の週（既定）
     eval_end_week       評価期間の終わりの週。行が無ければ計画期間の最後の週（既定）
     collect_lag:<販路>   回収ラグ（週、0 以上の整数）。既定なし：未設定の販路があれば計算しない
@@ -33,8 +34,13 @@ MONEY_KEYS = ("opening_cash", "min_cash", "credit_line")
 WEEK_KEYS = ("calc_start_week", "eval_end_week")
 COMMON_KEYS = MONEY_KEYS + WEEK_KEYS            # the same for every case drawn together (設計書 §4.5)
 COLLECT, PAY = "collect_lag:", "pay_lag:"
-LABEL = {"opening_cash": "期首資金", "min_cash": "最低維持資金", "credit_line": "資金枠",
+LABEL = {"opening_cash": "期首資金", "min_cash": "最低維持資金", "credit_line": "総資金枠（期首資金を含む）",
          "calc_start_week": "計算の開始週", "eval_end_week": "評価期間の終わりの週"}
+
+
+def additional_capacity(p: "Params") -> Optional[float]:
+    """追加で使える額 ＝ T − B_open (None when 総資金枠 is not entered; negative when T < B_open)."""
+    return None if p.credit_line is None else p.credit_line - p.opening_cash
 
 
 def key_label(key: str) -> str:

@@ -1981,7 +1981,7 @@ def cash_notes(res: dict) -> List[str]:
                 src = t(r["source"])
                 L.append(f"  前提 {item}：{value or '空欄'}（{t(r['nature'])}{('・' + src) if src else ''}）"
                          + (f" {why}" if why else ""))
-            elif sec in ("期首状態", "期末", "計算できない理由", "案の追加費用"):
+            elif sec in ("期首状態", "期末", "総資金枠の判定", "計算できない理由", "案の追加費用"):
                 amt = "" if pd.isna(r["amount"]) else f" {fmt_yen(r['amount'])}"
                 L.append(f"  {sec} {item}{amt}" + (f"：{value}" if value else "") + (f"（{why}）" if why else ""))
         if first:

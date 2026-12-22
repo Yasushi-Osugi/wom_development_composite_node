@@ -79,11 +79,33 @@ def test_t03_required_funding_with_opening_cash_and_minimum():
     assert K.compute(t01_events(), params(opening_cash=30))["metrics"]["required_funding"] == pytest.approx(70)
     m = K.compute(t01_events(), params(opening_cash=30, min_cash=20))["metrics"]
     assert m["required_funding"] == pytest.approx(90)
-    # the credit line is compared with F, never added onto the opening cash
+    # 総資金枠 T includes the opening cash: T − B_open is compared with F (直し その 2)
     m = K.compute(t01_events(), params(opening_cash=30, credit_line=80))["metrics"]
-    assert (m["credit_margin"], m["credit_judgement"]) == (pytest.approx(10), "資金枠の内")
+    assert (m["credit_margin"], m["credit_judgement"]) == (pytest.approx(-20), "枠を超える")   # 直し その 2：(80 − 30) − 70
     m = K.compute(t01_events(), params(opening_cash=30, min_cash=20, credit_line=80))["metrics"]
-    assert m["credit_judgement"] == "資金枠を超える"
+    assert m["credit_judgement"] == "枠を超える"
+
+
+def mc03(**kw):
+    """MC03 of the independent review: 1,000 lots of 1,000 yen (D = 1,000,000), opening cash 300,000, M = 0."""
+    ev = t01_events()
+    ev["amount_hq"] *= 10_000
+    return K.compute(ev, params(opening_cash=300_000, **kw))["metrics"]
+
+
+def test_fix2_g1_g3_total_fund_limit_includes_the_opening_cash():
+    m = mc03(credit_line=800_000)                                              # G1：the counter example
+    assert m["max_outflow"] == pytest.approx(1_000_000) and m["required_funding"] == pytest.approx(700_000)
+    assert m["additional_capacity"] == pytest.approx(500_000)
+    assert (m["credit_margin"], m["credit_judgement"]) == (pytest.approx(-200_000), "枠を超える")
+    m = mc03(credit_line=1_000_000)                                            # G2：exactly enough
+    assert m["additional_capacity"] == pytest.approx(700_000)
+    assert (m["credit_margin"], m["credit_judgement"]) == (pytest.approx(0, abs=1e-6), "枠の内")
+    m = mc03(credit_line=200_000)                                              # G3：T < B_open, computed, not judged
+    assert m["required_funding"] == pytest.approx(700_000)
+    assert m["credit_margin"] is None and "総資金枠が期首資金より小さい" in m["credit_judgement"]
+    m = mc03()                                                                 # not entered
+    assert m["additional_capacity"] is None and m["credit_margin"] is None and "未入力" in m["credit_judgement"]
 
 
 FC = [{"cost_item": "promo_add:COS_Serum:TH_Distributor:2028-W14", "entity": "E_JP", "paid_start_week": "2028-W14",

@@ -824,7 +824,7 @@ class CompareScreen(ttk.Frame):
                      + f"、支払週 {f.get('payment_week') or V.UNSET}")
         L += ["", "■ 資金の前提（資金の区画だけが読む）"]
         if not d.get("finance_params"):
-            L.append("  なし（期首資金・最低維持資金は 0、資金枠は未入力、ラグは未設定 → 資金は計算しない）")
+            L.append("  なし（期首資金・最低維持資金は 0、総資金枠は未入力、ラグは未設定 → 資金は計算しない）")
         for r in d.get("finance_params") or []:
             from wom.finance.params import key_label
             L.append(f"  {key_label(r['key'])}：{r['value'] or '空欄'}（{r['nature']}）")
@@ -1281,7 +1281,7 @@ class CompareScreen(ttk.Frame):
         tv.configure(columns=cols)
         for i, c in enumerate(cols):
             tv.heading(c, text=c)
-            tv.column(c, width=330 if i == 0 else 200, anchor="w" if i == 0 else "e", stretch=False)
+            tv.column(c, width=360 if i == 0 else 200, anchor="w" if i == 0 else "e", stretch=False)
         for row in tb.itertuples(index=False):
             tv.insert("", "end", values=list(row))
         self._cash_troughs = V.cash_troughs(res)
@@ -1411,6 +1411,7 @@ class CompareScreen(ttk.Frame):
         need = V.cash_needed_keys(self.ws, self.selected)
         keys += [k for k in need if k not in keys] + [k for k in cur if k not in keys and k not in need]
         ttk.Label(d, text="期首資金〜評価期間の終わりは、重ねる案で同じにするため、作業のすべての案に書く。"
+                          "総資金枠は、この事業に使える、期首資金を含む総額（期首資金より小さいと判定しない）。"
                           "ラグは週数（0 週も仮定として 0 と書く。空欄は未設定 ＝ その案の資金は計算しない）。",
                   wraplength=640, foreground="#335").grid(row=0, column=0, columnspan=5, sticky="w", padx=6, pady=4)
         for j, h in enumerate(["項目", "値", "値の性質", "出典", "理由"]):

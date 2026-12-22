@@ -35,6 +35,8 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+import pandas as pd                                       # noqa: E402
+
 from wom.finance import FinanceError                      # noqa: E402
 from wom.finance import overlay as O                       # noqa: E402
 from wom.finance import params as P                        # noqa: E402
@@ -109,7 +111,9 @@ def main(argv=None) -> int:
         if r["computed"]:
             print(f"{r['case']} {r['name']}：最大持出 {r['max_outflow']:,.0f} 円（{r['max_outflow_week'] or '—'}）・"
                   f"追加必要資金 {r['required_funding']:,.0f} 円・回復 {r['recovery_week']}・"
-                  f"期末 {r['end_balance']:,.0f} 円（未決済 入金 {r['pending_in']:,.0f}・支払 {r['pending_out']:,.0f}）")
+                  f"期末 {r['end_balance']:,.0f} 円（未決済 入金 {r['pending_in']:,.0f}・支払 {r['pending_out']:,.0f}）・"
+                  f"総資金枠：{r['credit_judgement']}"
+                  + ("" if pd.isna(r["credit_margin"]) else f"（余裕 {r['credit_margin']:,.0f} 円）"))
         else:
             print(f"{r['case']} {r['name']}：計算しない — {r['reasons']}")
     for x in res["overlay_reasons"]:

@@ -215,7 +215,7 @@ def test_f2_unconfirmed_values_are_listed_until_entered(tmp_path):
     d = write_vc(str(tmp_path / "a"), ledger())
     res = O.compare([{"case": "A", "vc_dir": d, "params": PARAMS}], "JPY")
     un = res["scope"][res["scope"].section == O.UNCONFIRMED]
-    assert set(un["item"]) == {"期首資金", "最低維持資金", "資金枠", "計算の開始週", "評価期間の終わりの週"}
+    assert set(un["item"]) == {"期首資金", "最低維持資金", "総資金枠（期首資金を含む）", "計算の開始週", "評価期間の終わりの週"}
     assert (un.nature == "既定").all()
     lines = V.cash_unconfirmed(res)
     assert "期首資金：0（A）" in lines
@@ -286,3 +286,56 @@ def test_f5_lowest_value_notes_touch_no_line(tmp_path, n):
         leg = az.get_legend()
         assert leg is not None and len(leg.get_texts()) == n
         assert not _legend_touches(fig, az, leg), (footer, leg.wom_loc)
+
+
+# ── 直し その 2：総資金枠（期首資金を含む） ─────────────────────────────────────
+def _fund_line(fig, k=0):
+    """(the y of the 総資金枠 line, its label) on the k-th axes; None when there is no such line."""
+    for ln in fig.axes[k].get_lines():
+        if ln.get_linestyle() == "--":
+            return ln.get_ydata()[0], ln.get_label()
+    return None
+
+
+@pytest.mark.parametrize("opening, mincash, limit, basis, y, formula", [
+    (0, 0, 800_000, None, -800_000, "最低維持資金 − 総資金枠"),                      # as before
+    (300_000, 0, 800_000, "cum_cf", -800_000, "最低維持資金 − 総資金枠"),
+    (300_000, 0, 800_000, "balance", -500_000, "最低維持資金 −（総資金枠 − 期首資金）"),
+    (300_000, 0, 800_000, None, -500_000, "最低維持資金 −（総資金枠 − 期首資金）"),       # the default shows the balance
+    (300_000, 200_000, 800_000, "cum_cf", -600_000, "最低維持資金 − 総資金枠"),
+    (300_000, 200_000, 800_000, "balance", -300_000, "最低維持資金 −（総資金枠 − 期首資金）")])
+def test_fix2_g4_line_of_the_total_fund_limit(tmp_path, opening, mincash, limit, basis, y, formula):
+    from matplotlib.figure import Figure
+    d = write_vc(str(tmp_path / "a"), ledger())
+    p = PARAMS + [{"key": k, "value": str(v), "nature": "仮定"} for k, v in
+                  (("opening_cash", opening), ("min_cash", mincash), ("credit_line", limit))]
+    res = O.compare([{"case": "C01", "vc_dir": d, "params": p}], "JPY")
+    fig = Figure(figsize=(9, 3.6), dpi=90)
+    plotted = O.draw(fig, res, basis=basis)
+    got, label = _fund_line(fig)
+    assert got == pytest.approx(y) and _fund_line(fig, 1)[0] == pytest.approx(y)
+    assert "期首資金を含む" in label and formula in label.replace("\n", "")
+    w = res["results"][0]["result"]["weekly"]
+    shown = basis or ("cum_cf" if opening == 0 else "balance")
+    assert list(plotted["C01"][1]) == pytest.approx(w[shown].tolist())
+    # the distance from the lowest point to the line is the margin of the table, whichever is drawn
+    m = res["results"][0]["result"]["metrics"]
+    if m["required_funding"] > 0:
+        assert min(plotted["C01"][1]) - got == pytest.approx(m["credit_margin"])
+
+
+def test_fix2_g3_no_line_and_the_reason_when_the_limit_is_below_the_opening_cash(tmp_path):
+    from matplotlib.figure import Figure
+    d = write_vc(str(tmp_path / "a"), ledger())
+    p = PARAMS + [{"key": k, "value": v, "nature": "仮定"} for k, v in
+                  (("opening_cash", "300000"), ("credit_line", "200000"))]
+    res = O.compare([{"case": "C01", "vc_dir": d, "params": p}], "JPY")
+    fig = Figure(figsize=(9, 3.6), dpi=90)
+    O.draw(fig, res)
+    assert _fund_line(fig) is None
+    sc = res["scope"]
+    assert (sc[(sc.section == "総資金枠の判定") & (sc["item"] == "判定")].value.iloc[0]
+            == "判定しない：総資金枠が期首資金より小さい")
+    from wom.cockpit import compare_view_model as V
+    tb = V.cash_table(res).set_index("指標")
+    assert "総資金枠が期首資金より小さい" in tb.loc["総資金枠の判定"].iloc[0]
