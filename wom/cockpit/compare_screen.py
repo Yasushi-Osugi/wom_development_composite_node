@@ -33,6 +33,7 @@ from matplotlib.patches import Patch
 from wom.cockpit import case_actions as A
 from wom.cockpit import cases as C
 from wom.cockpit import compare_view_model as V
+from wom.cockpit.wheel_guard import guard_combobox_wheel
 
 TITLE = "どの製品を、どの市場に、いつ投入し、生産量をどう整えるか"
 CAT_COLORS = ["#ffffff", "#9fd49f", "#f2d16b", "#f4a259", "#d9534f"]
@@ -52,6 +53,7 @@ def O_TABLE_ROWS():
 class CompareScreen(ttk.Frame):
     def __init__(self, master, ws: Optional[str] = None, base: Optional[str] = None, alt: Optional[str] = None):
         super().__init__(master)
+        guard_combobox_wheel(self)      # ホイールで選択欄の値を変えない（この画面と、ここから開く窓のすべて）
         self.master = master
         self.ws = ws
         self.base, self.alt = base, alt
