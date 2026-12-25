@@ -22,7 +22,7 @@ handoff:
 
 # Request Letter：U4 人の試行の前の直し — M01 の小数の週販、エラーの文、画面の分かりにくさ
 
-- 宛先：Code君（Claude Code、Windows）／依頼者：大杉（WOM Project Owner）／起草：Claude君（2026-12-25）／版：v0.1
+- 宛先：Code君（Claude Code、Windows）／依頼者：大杉（WOM Project Owner）／起草：Claude君（2026-12-25）／版：v0.2（アーキテクトGPT君のコメントを §7 に追補）
 - 作業フォルダ：`C:\Users\ohsug\WOM_V0R2M1_new_cockpit\wom-v1r6m0_BS-SEAF`
 - 範囲：`wom/cockpit/`（`cases.py`・`case_actions.py`・`compare_view_model.py`・`compare_screen.py`・`method_guide.py` など）、需要の作り方の M01（施策の記録から需要を作る経路）、テスト、報告
 - **保護対象のコア（`backward_planner.py`・`forward_planner.py`・`plan_copy.py`・`plan_node.py`・`sc_tree.py`・`push_pull.py`）は触らない。** 触る必要が分かったら §4 で止める
@@ -92,3 +92,11 @@ handoff:
 ## 6. 報告
 
 `docs/development/WOM_U4_PreHumanFixes_Report.md`。§1 の調査の結果、直した場所、P1〜P6 の結果、止める理由と申し送り。コミットはしない。
+
+## 7. 追補（v0.2、2026-12-25。アーキテクトGPT君のコメント）
+
+v0.1 で着手済みの場合も、この節を受入に含める。
+
+1. **小数の入力と、最後の lot の丸めを分ける。** 定常の週販に 4.2917 を保持できても、最後の計画は整数の lot なので、通常週は 4 lot（96 個）になり、103 個との差は残る。確かめの結果と ② の文に、**丸め前（lot・個）・丸め後（lot・個）・差**を並べて出す。
+2. **丸めは最後に一度だけ。** 立ち上がり・販促・反動減を掛けた後に、一度だけ丸める。途中で丸めない。受入に次を加える（P7）：定常の週販 2.5 lot・立ち上がり係数 0.5 の週は、2.5 × 0.5 ＝ 1.25 → **1 lot**（先に 2.5 を 3 や 2 に丸めてから掛けない）。整数の入力の既存の結果が変わらないこと（P2）と両立するかを、S2 の調査で確かめる。両立しない場合は止めて報告する。
+3. **対象外の組の一括の引き継ぎ（C1-5）では、方式だけでなく、複製元の数値・値の性質・出典の種類・根拠の一言をそのまま保持する。** 受入 P5 に、7 組のこれらの値が複製元と同じであることを加える。
