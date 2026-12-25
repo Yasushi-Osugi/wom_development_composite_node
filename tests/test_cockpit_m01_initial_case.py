@@ -246,7 +246,7 @@ def test_parent_stops(ws, tmp_path):
 # ── 6：入力の検査 ───────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("over, want", [
     ({("COS_Serum", "SG_EC"): {"steady": ""}}, "未入力"),
-    ({("COS_Serum", "SG_EC"): {"steady": "2.5"}}, "整数"),
+    ({("COS_Serum", "SG_EC"): {"ramp_weeks": "2.5"}}, "整数"),          # 定常の週販は小数も可（U4 の直し）。週数は整数
     ({("COS_Serum", "SG_EC"): {"steady": "-1"}}, "SG_EC"),
     ({("COS_Serum", "SG_EC"): {"launch_week": "2027-W60"}}, "start_week"),
     ({("COS_Serum", "SG_EC"): {"launch_week": "2031-W01"}}, "期間"),

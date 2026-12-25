@@ -110,7 +110,7 @@ def _hash_dir(d: str) -> Dict[str, str]:
 
 
 # ── 段 ─────────────────────────────────────────────────────────────────
-METHOD_TRACE_KEYS = ("method_inputs_sha256", "method_base")
+METHOD_TRACE_KEYS = ("method_inputs_sha256", "method_base", "steady_base")
 
 
 def _stage_demand_measure(ctx) -> dict:
@@ -141,7 +141,8 @@ def _stage_demand_measure(ctx) -> dict:
                         "直し方：cases.regenerate_demand で作り直す")
     for k in METHOD_TRACE_KEYS:      # 段 U2：方式の入力の hash と基本量の計算記録（無い案は両方とも無い）
         if t.get(k) != json.loads(json.dumps(log.get(k), ensure_ascii=False)):
-            raise StageStop(C.ST_STOPPED, f"{tp} の {k} が、今の方式の入力（{C.METHOD_INPUTS}）から作ったトレースと違います"
+            src = C.MEASURE_LOG if k == "steady_base" else C.METHOD_INPUTS
+            raise StageStop(C.ST_STOPPED, f"{tp} の {k} が、今の方式の入力（{src}）から作ったトレースと違います"
                             "（古い根拠のトレース）。直し方：cases.regenerate_demand で作り直す")
     return {"source": C.SRC_MEASURE_LOG, "total_lots": log["total_lots"], "rows": log["rows_written"],
             "measure_log_sha256": log["measure_log_sha256"]}

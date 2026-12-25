@@ -130,6 +130,7 @@ AREAS = {
     "test_cockpit_method_guide.py": ("allocation", "gui"),
     "test_cockpit_finance.py": ("allocation", "gui"),
     "test_cockpit_wheel_guard.py": ("allocation", "gui"),
+    "test_cockpit_u4_prehuman_fixes.py": ("allocation", "gui"),
     "test_allocation_equal_quota.py": ("allocation",),
     "test_period_fulfillment.py": ("allocation",),
     "test_strategy_convert.py": ("allocation",),

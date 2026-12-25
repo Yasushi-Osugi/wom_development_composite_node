@@ -27,6 +27,7 @@ STATES: Tuple[Tuple[str, str], ...] = (
     ("none", "資料も仮定値も未準備"),
 )
 STATE_LABELS = dict(STATES)
+UNANSWERED = "（未回答）"            # 問い 1・データの項目・問 2 の選択肢の先頭（選ぶと答えを未回答に戻す）
 # 案内の回答から入れる値の性質の初期値。「実績・観測資料がある」は観測と自動で認定しない（利用者が選ぶ）
 STATE_NATURE = {"estimated": "推計", "assumed": "仮定"}
 
@@ -156,6 +157,10 @@ TEXT = {
     "confirm_common_note": "組ごとの理由を空欄にするときだけ要る。確かめは、この組・採用した方式・理由の本文に結び付く（どれかを"
                            "変えたら確かめ直す）",
     "reason_from_common": "事業の記録の「選んだ理由」",
+    "reason_or_confirm": "理由（空欄なら下のチェックが要る）",
+    # 今回の検討の対象外の組を、複製元のまま引き継ぐ（組ごとの理由の初期の文。利用者が書き換えられる）
+    "carry_reason": "複製元の方式と値をそのまま引き継ぐ（今回の検討の対象外）",
+    "carry_changed": "引き継ぐと指定した後に、方式か値を変えた組（引き継ぎの扱いから外した）",
 }
 
 
@@ -291,7 +296,9 @@ def judge_pair(ans: dict, cpu_size: Optional[int], cards=CARDS) -> dict:
     assumed = [a for r in methods.values() for a in r["assumed"]]
     if assumed:
         notes.append(f"仮定値で置く項目：{'・'.join(assumed)}（値の性質の初期値は仮定。仮定であることを記録に残す）")
-    return {"methods": methods, "candidates": cand, "guide_method": cand[0] if len(cand) == 1 else "",
+    full = [f"{QUESTIONS[q]}：{labels[a]}" for q, labels, a in (("q2", ROUTE_LABELS, route), ("q3", STRUCTURE_LABELS, st))
+            if a in labels and a]
+    return {"answers_text": full, "methods": methods, "candidates": cand, "guide_method": cand[0] if len(cand) == 1 else "",
             "guide_scope": scope, "guide_natures": natures, "notes": [n for n in notes if n]}
 
 
@@ -305,6 +312,8 @@ def result_lines(pk: str, r: dict) -> List[str]:
     cand = r["candidates"]
     L = [f"■ {pk}　候補：{'・'.join(cand) if cand else 'なし'}"
          + ("（両方が候補。一つを選ぶ）" if len(cand) > 1 else "")]
+    for s in r.get("answers_text") or []:                # 選んだ答えの全文（欄の幅では切れるので）
+        L.append("  答え：" + s)
     for m, x in r["methods"].items():
         L.append(f"  {m}：{STATUS_LABELS[x['status']]}")
         if x["reasons"]:
@@ -346,10 +355,25 @@ def _entry(e: dict, c: str) -> str:
     return str((e or {}).get(c) or "").strip()
 
 
-def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict]) -> List[dict]:
+def carry_state(guide: dict, entries: Dict[tuple, dict], parent_initial: Dict[tuple, dict]) -> Tuple[List[str], List[str]]:
+    """The pairs marked 「複製元の方式と値のまま引き継ぐ」 (guide["carry"]): (those whose method and values are still the
+    parent's, those changed since). Only the first are treated as carried over."""
+    same, changed = [], []
+    for pk in guide.get("carry") or []:
+        e, p = entries.get(_split(pk)), parent_initial.get(_split(pk))
+        ok = bool(e and p) and all(_entry(e, c) == _entry(p, c) for c in C.M01_ENTRY_COLS)
+        (same if ok else changed).append(pk)
+    return same, changed
+
+
+def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict],
+               parent_initial: Optional[Dict[tuple, dict]] = None) -> List[dict]:
     """Where the final inputs differ from the guide: a method that is not a candidate, a scope other than question 2's
-    answer, a value's nature other than the one the answer implies. Each with the fields its record needs."""
+    answer, a value's nature other than the one the answer implies. Each with the fields its record needs.
+    A pair carried over from the parent has one record instead (kind "carry": its reason): its method and values are the
+    parent's, not a choice made against the guide. "unanswered": the method's questions were not answered."""
     out = []
+    carried = carry_state(guide, entries, parent_initial or {})[0]
     for pk in guide["pairs"]:
         k = _split(pk)
         e = entries.get(k) or {}
@@ -357,9 +381,14 @@ def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict]
         fm = _entry(e, "method")
         if not fm:
             continue
+        if pk in carried:
+            out.append({"id": f"carry:{pk}", "kind": "carry", "pair": pk, "guide": "・".join(r["candidates"]) or "候補なし",
+                        "final": fm, "fields": ("reason",), "required": ("reason",)})
+            continue
         if fm not in r["candidates"]:
             out.append({"id": f"method:{pk}", "kind": "method", "pair": pk, "guide": "・".join(r["candidates"]) or "候補なし",
-                        "final": fm, "fields": ("reason",), "required": (), "confirm_common": True})
+                        "final": fm, "fields": ("reason",), "required": (), "confirm_common": True,
+                        "unanswered": (r["methods"].get(fm) or {}).get("status") == "unanswered"})
         if fm == "M02" and r["guide_scope"] and _entry(e, "scope") and _entry(e, "scope") != r["guide_scope"]:
             out.append({"id": f"scope:{pk}", "kind": "scope", "pair": pk, "guide": r["guide_scope"],
                         "final": _entry(e, "scope"), "fields": ("reason",), "required": ("reason",)})
@@ -376,7 +405,7 @@ def deviations(guide: dict, results: Dict[str, dict], entries: Dict[tuple, dict]
 
 
 DEVIATION_FIELDS = {"reason": "理由", "source": "出所", "calc": "算出方法", "period": "対象期間"}
-DEVIATION_KINDS = {"method": "方式", "scope": "範囲", "nature": "値の性質"}
+DEVIATION_KINDS = {"method": "方式", "scope": "範囲", "nature": "値の性質", "carry": "引き継ぎ"}
 
 
 def common_reason_binding(pair: str, method: str, common_reason: str) -> dict:
@@ -392,19 +421,24 @@ def common_reason_confirmed(rec: Optional[dict], pair: str, method: str, common_
 
 
 def deviation_label(d: dict) -> str:
+    if d["kind"] == "carry":
+        return f"{d['pair']}：複製元のまま引き継ぐ（方式 {d['final']}）"
+    if d.get("unanswered"):
+        return f"{d['pair']}：案内に答えていない組（方式は {d['final']} を選んだ）"
     what = DEVIATION_KINDS[d["kind"]] + (f"（{ITEM_BY_ID[d['item']]['short']}）" if d.get("item") else "")
     g = C.SCOPE_SHORT.get(d["guide"], d["guide"])
     f = C.SCOPE_SHORT.get(d["final"], d["final"])
     return f"{d['pair']} の{what}：案内 {g} → 入力 {f}"
 
 
-def parent_notices(guide: dict, results: Dict[str, dict], parent_initial: Dict[tuple, dict]) -> List[dict]:
+def parent_notices(guide: dict, results: Dict[str, dict], parent_initial: Dict[tuple, dict],
+                   carried: Tuple[str, ...] = ()) -> List[dict]:
     """Where the parent's record differs from the guide's answers (its scope, its values' natures): shown, and the
     user confirms that the guide's value is the first value."""
     out = []
     for pk in guide["pairs"]:
         pe = parent_initial.get(_split(pk))
-        if not pe:
+        if not pe or pk in carried:                     # 引き継ぐ組の値は複製元のまま（案内の答えを初期値にしない）
             continue
         r = results[pk]
         if _entry(pe, "method") == "M02" and r["guide_scope"] and _entry(pe, "scope") and \
@@ -427,6 +461,34 @@ def initial_values(r: dict) -> dict:
     return {"method": r["guide_method"], "scope": r["guide_scope"], **r["guide_natures"]}
 
 
+def _record_gaps(devs: List[dict], recs: dict, method_reason: str) -> Tuple[List[str], List[str]]:
+    """(records with a required field still blank, methods whose reason is blank and the common reason not confirmed)"""
+    lack, unconf = [], []
+    for d in devs:
+        rec = recs.get(d["id"]) or {}
+        miss = [DEVIATION_FIELDS[f] for f in d["required"] if not str(rec.get(f) or "").strip()]
+        if miss:
+            lack.append(f"{deviation_label(d)}（{'・'.join(miss)}）")
+        # 段 U4a（H2）：共通の理由を代用する組は、組ごとに確かめる
+        if d.get("confirm_common") and not str(rec.get("reason") or "").strip() and \
+                not common_reason_confirmed(rec, d["pair"], d["final"], method_reason):
+            unconf.append(deviation_label(d))
+    return lack, unconf
+
+
+def open_records(guide: dict, entries: Dict[tuple, dict], method_reason: str,
+                 parent_initial: Dict[tuple, dict]) -> List[str]:
+    """What the guide's records still need, for the list shown before 「需要を確かめる」 (the same rules as check_selection)."""
+    results = judge_guide(guide)
+    lack, unconf = _record_gaps(deviations(guide, results, entries, parent_initial), guide.get("records") or {},
+                                method_reason)
+    out = [f"{s} の理由（または、その下のチェック）" for s in unconf] + lack
+    carried = tuple(carry_state(guide, entries, parent_initial)[0])
+    if parent_notices(guide, results, parent_initial, carried) and not guide.get("ack_parent"):
+        out.append("「複製元との違いを確かめた」のチェック")
+    return out
+
+
 def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[tuple, dict],
                     cpu_size: Optional[int], parent_initial: Dict[tuple, dict], method_reason: str) -> dict:
     """The record to keep in inputs.demand_method.selection, or GuideError with every reason: the guide no longer
@@ -443,17 +505,8 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
         problems.append(f"方式が未選択の組があります {unsel}（案内から入った案は、全組の方式を選ぶまで確かめ・保存に"
                         "進めない）。直し方：組ごとに M01 か M02 を選ぶ")
     recs = guide.get("records") or {}
-    devs = deviations(guide, results, entries)
-    lack = []
-    for d in devs:
-        miss = [DEVIATION_FIELDS[f] for f in d["required"] if not str((recs.get(d["id"]) or {}).get(f) or "").strip()]
-        if miss:
-            lack.append(f"{deviation_label(d)}（{'・'.join(miss)}）")
-    unconf = []                                    # 段 U4a（H2）：共通の理由を代用する組は、組ごとに確かめる
-    for d in devs:
-        if d.get("confirm_common") and not str((recs.get(d["id"]) or {}).get("reason") or "").strip() and \
-                not common_reason_confirmed(recs.get(d["id"]), d["pair"], d["final"], method_reason):
-            unconf.append(deviation_label(d))
+    devs = deviations(guide, results, entries, parent_initial)
+    lack, unconf = _record_gaps(devs, recs, method_reason)
     if unconf:
         problems.append(f"組ごとの方式の理由が空欄で、{TEXT['reason_from_common']}がこの組にも当てはまることを確かめていません："
                         f"{'、'.join(unconf)}（確かめは、この組・採用した方式・理由の本文に結び付く。どれかを変えたら確かめ直す）。"
@@ -462,7 +515,7 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
     if lack:
         problems.append(f"案内と違う選択の記録が足りません：{'、'.join(lack)}。直し方：「案内と違う選択」の欄に書く（値の性質を"
                         "案内と変えるときは出所・算出方法・対象期間・変更理由。確かめる操作だけで仮定値が観測値になることは無い）")
-    notices = parent_notices(guide, results, parent_initial)
+    notices = parent_notices(guide, results, parent_initial, tuple(d["pair"] for d in devs if d["kind"] == "carry"))
     if notices and not guide.get("ack_parent"):
         problems.append("複製元と案内の違いを確かめていません（" + "、".join(n["text"] for n in notices) + "）。直し方：「複製元との"
                         "違いを確かめた」にチェックする")
@@ -474,7 +527,7 @@ def check_selection(guide: dict, parent: str, order: List[tuple], entries: Dict[
         r = results[pk]
         e = entries.get(k) or {}
         fm = _entry(e, "method")
-        md = next((d for d in devs if d["id"] == f"method:{pk}"), None)
+        md = next((d for d in devs if d["id"] in (f"method:{pk}", f"carry:{pk}")), None)
         reason = ""
         if md:
             reason = str((recs.get(md["id"]) or {}).get("reason") or "").strip() or (method_reason or "").strip()
@@ -518,11 +571,14 @@ def selection_lines(dm: dict) -> List[str]:
         scope = b.get("scope") if adopted == "M02" else ""
         L.append(f"    {p['sku_id']}:{p['region']}　候補 {'・'.join(p['candidates']) or 'なし'}／採用 {adopted}"
                  + (f"（{C.SCOPE_SHORT.get(scope, scope)}）" if scope else ""))
+    status = {f"{p['sku_id']}:{p['region']}": p.get("status") or {} for p in sel.get("pairs") or []}
     for d in sel.get("deviations") or []:
+        un = d["kind"] == "method" and status.get(d["pair"], {}).get(d["final"]) == "unanswered"
         rec = "・".join(f"{DEVIATION_FIELDS[f]} {d[f]}" for f in ("source", "calc", "period", "reason") if d.get(f))
         if d.get("reason_from"):
             rec += f"。理由は{d['reason_from']}" + ("で、この組にも当てはまると確かめた" if d.get("reason_confirmed") else "")
-        L.append(f"    案内と違う選択：{deviation_label(d)}（{rec}）")
+        head = "" if un or d["kind"] == "carry" else "案内と違う選択："
+        L.append(f"    {head}{deviation_label({**d, 'unanswered': un})}（{rec}）")
     for n in sel.get("parent_notices") or []:
         L.append(f"    複製元との違い（確かめた）：{n}")
     return L

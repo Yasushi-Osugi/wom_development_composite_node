@@ -1216,11 +1216,11 @@ def can_compare(ws: str, base: Optional[str], alt: Optional[str]) -> Result:
 # ── 需要の最初の案（需要計画 段 U1：M01 定常週販型） ────────────────────────────────────────
 # 組立・検査・保存は cases（build_m01_case・create_m01_case）。値の検査は道具 B。ここは、画面の表の行を入力に直すこと、
 # 書かない確認の文と、保存を許す印（入力・複製元・引き継ぐ入力・期間が確認のときと同じ）だけ。
-M01_FIELDS = [("launch_week", "開店週", "週"), ("steady", "定常の週販", "lot／週"),
+M01_FIELDS = [("launch_week", "開店週", "週"), ("steady", "定常の週販", "lot／週・小数可"),
               ("ramp_weeks", "立ち上がり週数", "週・任意"), ("ramp_ratio", "立ち上がり係数", "割合・任意"),
               ("steady_nature", "値の性質（定常）", "観測／推計／仮定"),
               ("ramp_nature", "値の性質（立ち上がり）", "観測／推計／仮定"),
-              ("evidence_class", "出典の種類", "既存の 5 区分"), ("note", "根拠の一言", "任意")]
+              ("evidence_class", "出典の種類", "5 区分"), ("note", "根拠の一言", "M02 は必須")]
 # 段 U2：方式（M01／M02）と M02 の入力の列（表の 2 行目）
 M02_FIELDS = [("visits_per_week", "来店件数", "件／週"), ("trial_rate", "試用実施率", "0〜1"),
               ("purchase_rate_after_trial", "試用後購入率", "0〜1"), ("units_per_purchase_visit", "1 件当たり個数", "個"),
@@ -1235,6 +1235,12 @@ M01_STALE = ("確認の後に、入力・複製元・引き継ぐ入力（能力
              "「需要を確かめる（書かない）」を押してください")
 M01_STEADY_NOTE = ("定常の週販：追加施策の前の、通常時の週販（卸出荷・店舗補充・初期陳列を含めない）。欠品で抑えられた"
                    "実績は、補正の前後を根拠の一言に分けて書く。需要を 0 にする組は 0 と入れる（空欄は未入力）")
+M01_ROUND_NOTE = ("定常の週販は小数も入れられる（例：週 103 個、1 lot＝24 個なら 4.2917）。lot への丸めは M01・M02 とも同じ：週ごとに、"
+                  "立ち上がり・販促を掛けた後に一度だけ四捨五入（0.5 は切り上げ）")
+M01_RAMP_NOTE = ("立ち上がり係数：開店週から「立ち上がり週数」のあいだ、毎週の定常の週販に掛ける割合（少しずつ増えるのではなく、"
+                 "期間中ずっと同じ割合）。例：13 週・0.5 なら、13 週とも定常の半分。その次の週から定常の週販になる")
+EVIDENCE_NOTE = ("出典の種類（数値の根拠がどこから来たか）：" + "、".join(f"{k}：{v}＝{C.EVIDENCE_NOTES[k]}" for k, v in C.EVIDENCE_LABELS.items())
+                 + "。「値の性質」（観測・推計・仮定＝その数値をどう得たか）とは別に選ぶ")
 M01_DEMAND_ONLY_NOTE = ("複製元は施策の記録を持ちません（需要 CSV だけ）。この 2 案を並べると、需要と計画は比べられますが、"
                         "施策の比較は対象外になり、その理由が出ます（複製元は施策の記録の案に変えません）")
 
@@ -1333,6 +1339,7 @@ def _m01_text(ws: str, parent: str, b: dict) -> str:
         L.append(f"保存する方式の入力（{C.METHOD_INPUTS}）：{nm} 行（M02 の組）。入力 ID は M02:製品:販路、版 v1")
     if b.get("method_rows"):
         L += m02_preview_lines(b.get("method_base") or {})
+    L += m01_preview_lines(b.get("steady_base") or {})
     if b.get("dropped"):
         L.append(f"複製元の施策の記録のうち、新しい案に引き継がない行：{'、'.join(b['dropped'])}")
     if b.get("parent_source") == C.SRC_DEMAND_ONLY:
@@ -1356,6 +1363,51 @@ def m02_preview_lines(mb: dict) -> List[str]:
     if big:
         L.append(f"  ⚠ {V.ROUNDING_LARGE}：{'、'.join(big)}。{V.ROUNDING_HOLD}")
     return L
+
+
+def m01_preview_lines(sb: dict) -> List[str]:
+    """The M01 pairs whose steady lots are not integers: the rounding gap, as for the M02 pairs."""
+    from wom.cockpit import compare_view_model as V
+    if not sb:
+        return []
+    L = ["■ 定常の週販が小数の M01 の組（丸め前＝立ち上がり・販促を掛けた後、丸めの直前。整数の組は定常週の丸め差なし）"]
+    for key, x in sorted(sb.items()):
+        L += ["  " + s for s in V.m01_pair_lines(key, x)]
+    big = [k for k, x in sorted(sb.items()) if x["rounding"]["large"]]
+    if big:
+        L.append(f"  ⚠ {V.ROUNDING_LARGE}：{'、'.join(big)}。{V.ROUNDING_HOLD}")
+    return L
+
+
+def m01_readiness(ws: str, parent: str, order: List[tuple], name: str, rows: List[dict], method: dict,
+                  guide: Optional[dict] = None, initial: Optional[dict] = None) -> dict:
+    """What is still to fill in or to correct before 「需要を確かめる」 (nothing is made or written), and the notes in
+    full (the note's cell is narrow): {"missing": [...], "errors": [m01_field_errors], "records": [...], "notes": [...]}."""
+    from wom.cockpit import method_guide as G
+    e = m01_entries(rows)
+    ent = e.data["entries"] if e.ok else {}
+    period = C.open_workspace(ws).get("demand_period")
+    out = {"missing": C.m01_missing(order, ent, name, method, guide is not None),
+           "errors": C.m01_field_errors(order, ent, period), "records": [],
+           "notes": [f"{k[0]}:{k[1]}：{(ent.get(k) or {}).get('note') or '（空欄）'}" for k in order]}
+    if guide is not None:
+        out["records"] = G.open_records(guide, ent, str((method or {}).get("reason") or ""), initial or {})
+    return out
+
+
+def readiness_text(r: dict) -> str:
+    L = []
+    L.append(f"未入力の欄（{len(r['missing'])} 件）：" + ("" if r["missing"] else "なし"))
+    L += ["  ・" + s for s in r["missing"]]
+    if r["errors"]:
+        L.append(f"直す欄（{len(r['errors'])} 件）：")
+        L += ["  ⚠ " + x["message"] for x in r["errors"]]
+    if r["records"]:
+        L.append(f"方式の案内の記録で、まだ書いていない・確かめていないもの（{len(r['records'])} 件）：")
+        L += ["  ・" + s for s in r["records"]]
+    L.append("根拠の一言の全文：")
+    L += ["  " + s for s in r["notes"]]
+    return "\n".join(L)
 
 
 def preview_m01(ws: str, parent: str, name: str, rows: List[dict], method: dict, guide: Optional[dict] = None) -> Result:

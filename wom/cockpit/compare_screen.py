@@ -98,6 +98,8 @@ class CompareScreen(ttk.Frame):
         sx = ttk.Scrollbar(f1, orient="horizontal", command=self.tree.xview)
         self.tree.configure(xscrollcommand=sx.set)
         sx.pack(side="bottom", fill="x")
+        self.red_note = ttk.Label(f1, text=self.RED_NOTE, foreground="#b22")
+        self.red_note.pack(side="bottom", anchor="w", padx=2)
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         ttk.Button(b, text="基準にする ◎", command=lambda: self._set_role("base")).pack(side="left", padx=2, pady=2)
@@ -199,6 +201,8 @@ class CompareScreen(ttk.Frame):
         self.master.protocol("WM_DELETE_WINDOW", self._on_close)
 
     NOTES_MIN_HEIGHT = 90
+    RED_NOTE = ("赤い字の行：状態が「済み」でない案（未実行・入力が変わった・止まった など）。計画の結果がまだ無いか、今の入力の結果では"
+                "ない。「実行」して「済み」になると黒い字になる")
 
     def _keep_notes_visible(self) -> None:
         vp = self._vp
@@ -797,7 +801,7 @@ class CompareScreen(ttk.Frame):
         method_lines = None
         if d.get("demand_method"):                                            # 段 U1
             L += ["", "■ 需要の作り方（方式）"]
-            ml = V.demand_method_lines(d["demand_method"], d.get("method_base"))
+            ml = V.demand_method_lines(d["demand_method"], d.get("method_base"), d.get("steady_base"))
             method_lines = (len(L) + 1, len(L) + len(ml))                     # Text lines (1-based) of the record
             L += ml
         L += ["", "■ 投入の表（需要の仮説）"]
@@ -1927,9 +1931,12 @@ class CompareScreen(ttk.Frame):
         pc = ttk.Combobox(top, state="readonly", width=10, values=ids)
         pc.set(parent if parent in ids else self.selected if self.selected in ids else ids[0])
         pc.pack(side="left", padx=4)
-        ttk.Label(top, text="新しい案の名前").pack(side="left", padx=(12, 0))
+        ttk.Label(top, text="新しい案の名前（必須）").pack(side="left", padx=(12, 0))
         ne = ttk.Entry(top, width=30)
         ne.pack(side="left", padx=4)
+        ttk.Button(top, text="対象外の組を複製元のまま引き継ぐ…", command=lambda: self._dlg_carry(h)).pack(side="left", padx=(12, 0))
+        carry_l = ttk.Label(top, text="", foreground="#1f4e79")
+        carry_l.pack(side="left", padx=6)
         cf = ttk.LabelFrame(body, text="複製元の条件（作る前に確かめる。需要だけを作り直し、ほかは引き継ぐ）")
         cf.grid(row=1, column=0, sticky="we", padx=6, pady=2)
         cond = tk.Text(cf, height=11, width=120, wrap="word", font=("Yu Gothic UI", 9))
@@ -1939,8 +1946,8 @@ class CompareScreen(ttk.Frame):
         tf = ttk.LabelFrame(body, text="製品 × 販路（需要計画の対象の全組に入れる。表示は製品・販路の順。組ごとに方式を選ぶ："
                                     "M01 は上の行、M02 は下の行に入れる。選んでいない方式の欄は入力できない）")
         tf.grid(row=4, column=0, sticky="we", padx=6, pady=2)              # 段 U3：案内の欄（行 3）を表の上に置く
-        ttk.Label(body, text=A.M01_STEADY_NOTE + "\n" + A.M02_NOTE, foreground="#555", wraplength=900,
-                  justify="left").grid(row=5, column=0, sticky="w", padx=6)
+        self._note_text(body, "\n".join([A.M01_STEADY_NOTE, A.M01_ROUND_NOTE, A.M01_RAMP_NOTE, A.EVIDENCE_NOTE, A.M02_NOTE])).grid(
+            row=5, column=0, sticky="w", padx=6)
         mf = ttk.LabelFrame(body, text=f"事業の記録（方式：{C.M01_LABEL}・{C.M01_METHOD['version']}／{C.M02_LABEL}・"
                                     f"{C.M02_METHOD['version']}。組ごとに選ぶ）")
         mf.grid(row=6, column=0, sticky="we", padx=6, pady=2)
@@ -1948,14 +1955,16 @@ class CompareScreen(ttk.Frame):
                                     "を確かめる）")
         gf.grid(row=3, column=0, sticky="we", padx=6, pady=2)
         h = {"dialog": d, "parent": pc, "name": ne, "conditions": cond, "message": msg, "cells": {}, "method": {},
-             "guide": None, "guide_frame": gf, "method_vars": {}}
+             "guide": None, "guide_frame": gf, "method_vars": {}, "carry_label": carry_l, "marks": {}, "carry_seen": None}
         for i, k in enumerate(C.METHOD_TEXT_COLS):
-            ttk.Label(mf, text=C.METHOD_TEXT_LABELS[k]).grid(row=i, column=0, sticky="w", padx=4, pady=1)
+            ttk.Label(mf, text=C.METHOD_TEXT_LABELS[k] + "（必須）").grid(row=i, column=0, sticky="w", padx=4, pady=1)
             en = ttk.Entry(mf, width=110)
             en.grid(row=i, column=1, sticky="w", padx=4)
             en.bind("<KeyRelease>", lambda _e: h["invalidate"]())
             h["method"][k] = en
-        evid = A.m01_evidence_choices()
+        evid_text = {k: f"{k}：{C.EVIDENCE_LABELS.get(k, k)}" for k in A.m01_evidence_choices()}   # code -> shown text
+        evid = list(evid_text.values())
+        evid_code = {v: k for k, v in evid_text.items()}
         only_m01 = ("steady", "steady_nature")                     # 段 U3（N9）：M01 だけが使う欄
         only_m02 = C.M02_ENTRY_COLS                                  # M02 だけが使う欄
 
@@ -1987,7 +1996,8 @@ class CompareScreen(ttk.Frame):
             msg.configure(text="" if f.ok else f"この案は複製元にできません：{f.message}")
             for w in tf.winfo_children():
                 w.destroy()
-            h["cells"], h["m02_cells"], h["method_vars"], h["unused_labels"] = {}, {}, {}, {}
+            h["cells"], h["m02_cells"], h["method_vars"], h["unused_labels"], h["marks"] = {}, {}, {}, {}, {}
+            carry_l.configure(text="")
             first = [("key", "製品 × 販路", ""), ("method", "方式", "M01／M02")] + A.M01_FIELDS
             for j, (col, lab, unit) in enumerate(first):
                 ttk.Label(tf, text=lab + (f"\n（{unit}）" if unit else ""), justify="center").grid(row=0, column=j, padx=2)
@@ -2001,7 +2011,22 @@ class CompareScreen(ttk.Frame):
                 if isinstance(w, ttk.Combobox):
                     w.set(v)
                 else:
+                    w.delete(0, "end")
                     w.insert(0, v)
+
+            def shown(col, v):
+                return C.SCOPE_LABELS.get(v, v) if col == "scope" else evid_text.get(v, v) if col == "evidence_class" else v
+
+            def put_entry(k, e):
+                """one pair's cells from an entry (every column; the method last: it locks the unused cells)"""
+                cells = {**h["cells"][k], **h["m02_cells"][k]}
+                for w in cells.values():
+                    w.state(["!disabled"])
+                for col, w in cells.items():
+                    if col != "method":
+                        put(w, shown(col, e.get(col, "")))
+                h["method_vars"][k].set(e.get("method") or "M01")
+            h["put_entry"], h["initial"] = put_entry, init
             for i, k in enumerate(f.data.get("targets", [])):
                 r0 = 2 + 3 * i                                   # 段 U3（N11）：組ごとに 2 行＋区切りの線
                 ttk.Label(tf, text=f"{k[0]}:{k[1]}", font=("Yu Gothic UI", 9, "bold")).grid(row=r0, column=0, sticky="w",
@@ -2020,7 +2045,8 @@ class CompareScreen(ttk.Frame):
                         vals = (list(C.METHOD_CHOICES) if col == "method" else evid if col == "evidence_class"
                                 else list(C.SCOPE_LABELS.values()) if col == "scope" else list(C.VALUE_NATURES))
                         w = ttk.Combobox(tf, state="readonly", values=vals,
-                                         width=44 if col == "scope" else 6 if col == "method" else 11,
+                                         width=44 if col == "scope" else 6 if col == "method" else
+                                         17 if col == "evidence_class" else 11,
                                          **({"textvariable": mv} if col == "method" else {}))
                         w.bind("<<ComboboxSelected>>", choice)
                     else:
@@ -2038,7 +2064,7 @@ class CompareScreen(ttk.Frame):
                     v = e0.get(col, "")
                     if col == "method" or not v:
                         continue
-                    put(w, C.SCOPE_LABELS.get(v, v) if col == "scope" else v)
+                    put(w, shown(col, v))
                 put(cells["method"], e0.get("method") or "M01")
                 lock(allc, mv.get(), unused)
                 h.setdefault("unused_labels", {})[k] = unused
@@ -2058,16 +2084,25 @@ class CompareScreen(ttk.Frame):
             def val(c, w):
                 if w.instate(["disabled"]):
                     return ""
-                return st.get(w.get(), w.get()) if c == "scope" else w.get()
+                v = w.get()
+                return st.get(v, v) if c == "scope" else evid_code.get(v, v) if c == "evidence_class" else v
             return [{"sku_id": k[0], "region": k[1],
                      **{c: val(c, w) for c, w in {**cells, **h["m02_cells"].get(k, {})}.items()}}
                     for k, cells in h["cells"].items()]
 
         def method():
             return {k: w.get() for k, w in h["method"].items()}
+        # 確かめの前に：未入力・直す欄の一覧と、根拠の一言の全文（入力のたびに書き直す。何も書かない）
+        rf = ttk.LabelFrame(body, text="「需要を確かめる」の前に：未入力の欄・直す欄と、根拠の一言の全文（中は上下に動かせる）")
+        rf.grid(row=7, column=0, sticky="we", padx=6, pady=2)
+        ready = tk.Text(rf, height=8, width=150, wrap="char", font=("Yu Gothic UI", 9))
+        rv = ttk.Scrollbar(rf, orient="vertical", command=ready.yview)
+        ready.configure(yscrollcommand=rv.set, state="disabled")
+        rv.pack(side="right", fill="y")
+        ready.pack(fill="both", expand=True)
         pv = tk.StringVar(value="")
         ttk.Label(body, textvariable=pv, wraplength=900, foreground="#1f4e79", justify="left").grid(
-            row=7, column=0, sticky="w", padx=6, pady=4)
+            row=8, column=0, sticky="w", padx=6, pady=4)
         state = {"token": None}
         b = ttk.Frame(d)
         b.grid(row=2, column=0, columnspan=2, sticky="e", padx=6, pady=6)
@@ -2078,6 +2113,36 @@ class CompareScreen(ttk.Frame):
                 pv.set(self.M01_AGAIN)
             state["token"] = None
             save_b.state(["disabled"])
+            check()
+
+        def check():
+            """the blanks, the values that cannot be used (marked in the table), the records still open"""
+            order = (h.get("form") or {}) and h["form"].data.get("targets") or []
+            r = A.m01_readiness(self.ws, pc.get(), order, ne.get(), rows(), method(), h["guide"], h.get("initial"))
+            h["readiness"] = r
+            ready.configure(state="normal")
+            ready.delete("1.0", "end")
+            ready.insert("1.0", A.readiness_text(r))
+            ready.configure(state="disabled")
+            n, m = len(r["missing"]) + len(r["records"]), len(r["errors"])
+            count_l.configure(text=f"未入力・未確認 {n} 件、直す欄 {m} 件" if n or m else "未入力・直す欄なし",
+                              foreground="#b22" if n or m else "#1f4e79")
+            bad = {(x["key"], x["col"]): x["message"] for x in r["errors"]}
+            for at in [a for a in h["marks"] if a not in bad]:
+                h["marks"].pop(at).destroy()
+            for (k, c), _why in bad.items():
+                w = h["cells"].get(k, {}).get(c) or h["m02_cells"].get(k, {}).get(c)
+                if w is not None and (k, c) not in h["marks"]:
+                    mk = tk.Label(tf, text="⚠", foreground="white", background="#c22", font=("Yu Gothic UI", 8))
+                    mk.place(in_=w, relx=1.0, rely=0.5, anchor="e")
+                    h["marks"][(k, c)] = mk
+            g = h["guide"]                                    # a carried pair was changed (or put back): draw its record
+            if g is not None and g.get("carry"):
+                from wom.cockpit import method_guide as G
+                now = G.carry_state(g, self._m01_entries_now(h), h.get("initial") or {})
+                if now != h["carry_seen"]:
+                    h["carry_seen"] = now
+                    self._draw_guide_state(h)
 
         def preview():
             r = self.do_preview_m01(pc.get(), ne.get(), rows(), method(), h["guide"])
@@ -2105,17 +2170,87 @@ class CompareScreen(ttk.Frame):
 
         def refresh_guide():
             self._draw_guide_state(h)
+        count_l = ttk.Label(b, text="")
+        count_l.pack(side="left", padx=8)
         ttk.Button(b, text="需要を確かめる（書かない）", command=preview).pack(side="left", padx=4)
         save_b = ttk.Button(b, text="保存する（案を作る）", command=save)
         save_b.pack(side="left", padx=4)
         ttk.Button(b, text="取消", command=d.destroy).pack(side="left", padx=4)
         h.update({"invalidate": invalidate, "fill": fill, "preview_fn": preview, "save_fn": save, "rows": rows,
                   "method_values": method, "preview": pv, "state": state, "save_button": save_b,
-                  "refresh_guide": refresh_guide, "drop_guide": drop_guide, "choice": choice})
+                  "refresh_guide": refresh_guide, "drop_guide": drop_guide, "choice": choice,
+                  "ready_text": ready, "count_label": count_l})
         pc.bind("<<ComboboxSelected>>", fill)
         ne.bind("<KeyRelease>", invalidate)
         fill()
         self._m01_dialog = h
+
+    def _dlg_carry(self, h: dict) -> None:
+        """「対象外の組を複製元のまま引き継ぐ…」: choose the pairs at once. Checked first: the pairs that the guide has no
+        answer for (without the guide: none)."""
+        from wom.cockpit import method_guide as G
+        d = self._dialog("対象外の組を複製元のまま引き継ぐ")
+        ttk.Label(d, text=f"チェックした組の方式と値を、複製元 {h['parent'].get()} と同じにする（入力済みの値は置き換わる）。\n"
+                          f"方式の案内を使っているときは、組ごとの理由に「{G.TEXT['carry_reason']}」が入る（書き換えられる）。\n"
+                          "今回の検討の対象の組は、チェックを外す。", justify="left").pack(anchor="w", padx=8, pady=6)
+        g, pairs = h.get("guide"), h["form"].data.get("targets", [])
+        blank = G.blank_answers()
+        vs = {}
+        for k in pairs:
+            pk = G.pair_key(k)
+            vs[k] = tk.BooleanVar(value=g is not None and (g["answers"].get(pk) or blank) == blank)
+            ttk.Checkbutton(d, text=pk, variable=vs[k]).pack(anchor="w", padx=20)
+        bar = ttk.Frame(d)
+        bar.pack(fill="x", padx=8, pady=6)
+        msg = ttk.Label(d, text="", foreground="#b22", wraplength=640, justify="left")
+        msg.pack(anchor="w", padx=8, pady=(0, 6))
+
+        def every(on: bool):
+            for v in vs.values():
+                v.set(on)
+
+        def ok():
+            r = self.carry_pairs(h, [k for k, v in vs.items() if v.get()])
+            if r.ok:
+                d.destroy()
+            else:
+                msg.configure(text=r.message)
+            return r
+        ttk.Button(bar, text="全部にチェック", command=lambda: every(True)).pack(side="left", padx=2)
+        ttk.Button(bar, text="全部外す", command=lambda: every(False)).pack(side="left", padx=2)
+        ttk.Button(bar, text="チェックした組を引き継ぐ", command=ok).pack(side="right", padx=2)
+        ttk.Button(bar, text="取消", command=d.destroy).pack(side="right", padx=2)
+        self._carry_dialog = {"dialog": d, "vars": vs, "ok": ok, "every": every}
+
+    def carry_pairs(self, h: dict, pairs: List[tuple]) -> A.Result:
+        """Put the parent's method and values in the rows of `pairs` and (with the guide) their reason. All or nothing."""
+        from wom.cockpit import method_guide as G
+        par, init = h["parent"].get(), h.get("initial") or {}
+        if not pairs:
+            return A.Result(False, "組が選ばれていません。直し方：引き継ぐ組にチェックする")
+        if not init:
+            return A.Result(False, f"複製元 {par} には、組ごとの方式と値の記録がありません（需要 CSV だけ、または「需要の最初の案を作る…」で"
+                                   "作っていない案）。直し方：記録のある案を複製元に選ぶか、組ごとに入れる")
+        stop = {k: v for k, v in C.carry_blocked(self.ws, par).items() if k in pairs}
+        lack = [k for k in pairs if k not in init]
+        if stop or lack:
+            return A.Result(False, "引き継げない組があります：" + "、".join(
+                [f"{G.pair_key(k)}（複製元の施策 {'・'.join(v)} は新しい案に写らないので、需要が同じにならない）" for k, v in stop.items()]
+                + [f"{G.pair_key(k)}（複製元に記録が無い）" for k in lack]) + "。直し方：その組のチェックを外し、値を確かめて入れる")
+        for k in pairs:
+            h["put_entry"](k, init[k])
+        g = h.get("guide")
+        if g is not None:
+            g["carry"] = sorted(set(g.get("carry") or []) | {G.pair_key(k) for k in pairs})
+            for k in pairs:
+                rec = g.setdefault("records", {}).setdefault(f"carry:{G.pair_key(k)}", {})
+                if not str(rec.get("reason") or "").strip():
+                    rec["reason"] = G.TEXT["carry_reason"]
+            h["carry_seen"] = G.carry_state(g, self._m01_entries_now(h), init)
+        h["choice"]()
+        h["carry_label"].configure(text=f"{len(pairs)} 組を複製元 {par} のまま引き継いだ"
+                                        + ("" if g is not None else "（案内を使っていないので、組ごとの理由の欄は無い）"))
+        return A.Result(True, h["carry_label"].cget("text"))
 
     def do_preview_m01(self, parent: str, name: str, rows: List[dict], method: dict,
                        guide: Optional[dict] = None) -> A.Result:
@@ -2176,11 +2311,17 @@ class CompareScreen(ttk.Frame):
             ttk.Label(gf, text=f"未選択の組（方式を選ぶまで確かめ・保存に進めない）：{'、'.join(view['unselected'])}",
                       foreground="#b22", wraplength=1100, justify="left").grid(row=row, column=0, sticky="w")
             row += 1
-        devs = G.deviations(g, res, ent)
+        init = h.get("initial") or {}
+        devs = G.deviations(g, res, ent, init)
         view["deviations"] = devs
+        same, changed = G.carry_state(g, ent, init)
+        if changed:
+            ttk.Label(gf, text=f"{G.TEXT['carry_changed']}：{'、'.join(changed)}", foreground="#8a4b00", wraplength=1100,
+                      justify="left").grid(row=row, column=0, sticky="w")
+            row += 1
         recs = g.setdefault("records", {})
         if devs:
-            ttk.Label(gf, text="案内と違う選択（記録に残す。値の性質を変えるときは出所・算出方法・対象期間・変更理由。確かめる操作"
+            ttk.Label(gf, text="組ごとの記録：案内と違う選択・案内に答えていない組・複製元のまま引き継ぐ組（値の性質を変えるときは出所・算出方法・対象期間・変更理由。確かめる操作"
                                "だけで仮定値が観測値になることは無い。方式の理由を空欄にすると事業の記録の「選んだ理由」を記録する。そのときは、"
                                "その理由がこの組にも当てはまるかを組ごとに確かめる）：",
                       wraplength=1100, justify="left").grid(row=row, column=0, sticky="w")
@@ -2192,10 +2333,10 @@ class CompareScreen(ttk.Frame):
                 row += 1
                 ttk.Label(fr, text=G.deviation_label(dv)).pack(side="left")
                 for f in dv["fields"]:
-                    ttk.Label(fr, text=G.DEVIATION_FIELDS[f] + ("" if f in dv["required"] else "（任意）")).pack(
+                    ttk.Label(fr, text=G.DEVIATION_FIELDS[f] if f in dv["required"] else G.TEXT["reason_or_confirm"]).pack(
                         side="left", padx=(8, 2))
                     sv = tk.StringVar(value=str((recs.get(dv["id"]) or {}).get(f) or ""))
-                    en = ttk.Entry(fr, width=26 if f == "reason" else 16, textvariable=sv)
+                    en = ttk.Entry(fr, width=60 if dv["kind"] == "carry" else 26 if f == "reason" else 16, textvariable=sv)
                     en.pack(side="left")
 
                     def typed(*_a, did=dv["id"], f=f, sv=sv):
@@ -2231,7 +2372,7 @@ class CompareScreen(ttk.Frame):
                 if bool(var.get()) != ok:
                     var.set(ok)
         h["sync_confirms"] = sync_confirms
-        notices = G.parent_notices(g, res, C.initial_entries(self.ws, par) if order else {})
+        notices = G.parent_notices(g, res, init if order else {}, tuple(same))
         view["notices"] = notices
         if notices:
             ttk.Label(gf, text="複製元と案内の違い：" + "、".join(n["text"] for n in notices), wraplength=1100,
@@ -2354,8 +2495,8 @@ class CompareScreen(ttk.Frame):
         ov.pack(side="right", fill="y")
         out.pack(fill="both", expand=True)
         h = {"dialog": d, "parent": pc, "cells": {}, "result_text": out, "cpu_label": cpu_l}
-        st_lab, st_code = [lab for _c, lab in G.STATES], {lab: c for c, lab in G.STATES}
-        rt_lab, rt_code = [lab for _c, lab in G.ROUTES], {lab: c for c, lab in G.ROUTES}
+        st_lab, st_code = [G.UNANSWERED] + [lab for _c, lab in G.STATES], {lab: c for c, lab in G.STATES}   # R7
+        rt_lab, rt_code = [G.UNANSWERED] + [lab for _c, lab in G.ROUTES], {lab: c for c, lab in G.ROUTES}
         su_lab, su_code = [lab for _c, lab in G.STRUCTURES], {lab: c for c, lab in G.STRUCTURES}
         cols = [("steady", G.QUESTIONS["q1"] + "\n（M01）", st_lab, 18)] + \
                [(x["id"], f"{x['short']}\n（M02）", st_lab, 18) for x in G.ITEMS if x["method"] == "M02"] + \
@@ -2376,11 +2517,11 @@ class CompareScreen(ttk.Frame):
         def show_answers(cells: dict, a: dict) -> None:
             for c, w in cells.items():
                 if c == "route":
-                    w.set(G.ROUTE_LABELS.get(a.get("route", ""), ""))
+                    w.set(G.ROUTE_LABELS.get(a.get("route", ""), G.UNANSWERED))
                 elif c == "structure":
                     w.set(G.STRUCTURE_LABELS.get(a.get("structure", ""), ""))
                 else:
-                    w.set(G.STATE_LABELS.get((a.get("data") or {}).get(c, ""), ""))
+                    w.set(G.STATE_LABELS.get((a.get("data") or {}).get(c, ""), G.UNANSWERED))
 
         def judge(_e=None):
             g = h["guide"]
@@ -2440,6 +2581,11 @@ class CompareScreen(ttk.Frame):
                     cells[c] = w
                 show_answers(cells, g["answers"][pk])
                 h["cells"][pk] = cells
+            rl = [lab for _c, lab in G.ROUTES]                 # C1-14：問 2 の選択肢の全文（欄の幅では切れる）
+            leg = self._note_text(qf, "問 2 の選択肢の全文　" + "　".join(rl[:2]) + "\n　" + "　".join(rl[2:])
+                                  + "　／　答えを戻すときは「" + G.UNANSWERED + "」を選ぶ")
+            leg.grid(row=3 + len(g["pairs"]), column=0, columnspan=len(cols) + 1, sticky="w", padx=2, pady=(2, 0))
+            h["route_legend"] = leg
             h.update({"all_cells": allc, "align": align})
             judge()
 

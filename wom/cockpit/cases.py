@@ -1736,6 +1736,11 @@ M01_LABEL = "M01 定常週販型"
 METHOD_TEXT_COLS = ("business", "reason", "assumptions")   # 後から直せるのはこの 3 つだけ（方式 ID・版は固定）
 METHOD_TEXT_LABELS = {"business": "対象事業の説明", "reason": "選んだ理由", "assumptions": "根拠と仮定"}
 VALUE_NATURES = ("観測", "推計", "仮定")       # 値の性質（施策の記録の evidence_class＝出典の種類とは別の軸）
+# 出典の種類（施策の記録の evidence_class。区分は段 B の設計書 §3：一次・当事者・vendor・二次・仮定）の短い説明
+EVIDENCE_LABELS = {"primary": "一次", "party": "当事者", "vendor": "業者", "secondary": "二次", "assumption": "仮定"}
+EVIDENCE_NOTES = {"primary": "自分たちが直接取った記録・調査", "party": "取引先など、当事者の申告・資料",
+                  "vendor": "売り手・調査会社などの業者の資料", "secondary": "ほかの資料からの引用・公表の統計",
+                  "assumption": "資料が無く、仮に置いた値"}
 # 段 U2：表の行の列（方式・M01・M02 の全列。確認印と入力の取り込みはこの全部を見る）
 M02_VALUE_COLS = ("visits_per_week", "trial_rate", "purchase_rate_after_trial", "units_per_purchase_visit")
 M02_NATURE_COLS = ("visits_nature", "trial_nature", "purchase_nature", "units_nature")
@@ -1865,6 +1870,14 @@ def method_base(ws_dir: str, cid: str) -> Optional[dict]:
     return _read_json(p).get("method_base")
 
 
+def steady_base(ws_dir: str, cid: str) -> Optional[dict]:
+    """The M01 pairs whose steady lots / week are not integers: their rounding from the case's trace, or None."""
+    p = os.path.join(case_dir(ws_dir, cid), "model", MEASURE_TRACE)
+    if not os.path.exists(p):
+        return None
+    return _read_json(p).get("steady_base")
+
+
 def initial_entries(ws_dir: str, parent: str) -> Dict[tuple, dict]:
     """段 U2: the table's first values from a parent made by U1 or later (inputs.demand_method): per product x market
     the method, the open week and ramp (channel_launch・launch_ramp of the measure log), the steady lots (M01) or the
@@ -1948,10 +1961,110 @@ def m01_parent_check(ws_dir: str, parent: str) -> dict:
     return {"demand_source": src, "dropped": dropped}
 
 
-def m01_check_inputs(order: List[tuple], entries: Dict[tuple, dict], method: dict) -> None:
+M01_FIELD_LABELS = {"launch_week": "開店週", "steady": "定常の週販", "ramp_weeks": "立ち上がり週数",
+                    "ramp_ratio": "立ち上がり係数", "steady_nature": "値の性質（定常）",
+                    "ramp_nature": "値の性質（立ち上がり）", "evidence_class": "出典の種類", "note": "根拠の一言",
+                    "visits_per_week": "来店件数", "trial_rate": "試用実施率", "purchase_rate_after_trial": "試用後購入率",
+                    "units_per_purchase_visit": "1 件当たり個数", "visits_nature": "性質（来店）",
+                    "trial_nature": "性質（試用）", "purchase_nature": "性質（購入）", "units_nature": "性質（個数）",
+                    "scope": "範囲", "method": "方式"}
+_FIELD_AT = {"launch_week": "start_week", "steady": "param_1", "ramp_weeks": "param_1", "ramp_ratio": "param_2"}
+
+
+def m01_field_errors(order: List[tuple], entries: Dict[tuple, dict], period: dict = None) -> List[dict]:
+    """The values of the table that are given but cannot be used, each with its pair and field: [{"key", "col", "label",
+    "message"}]. Only the fields that the pair's method uses. A blank field is not here (m01_missing). The rules are
+    tool B's (which still checks what it reads); here only so that the message names the field and the screen marks it."""
+    out = []
+
+    def add(k, col, why, at=None):
+        if at is None:
+            role = "RAMP" if col.startswith("ramp") else "LAUNCH"
+            at = (f"{METHOD_INPUTS} の {col}" if col in M02_ENTRY_COLS else
+                  f"{MEASURE_LOG} の {m01_measure_id(role, k)} の {_FIELD_AT.get(col, col)}")
+        label = M01_FIELD_LABELS[col]
+        out.append({"key": k, "col": col, "label": label, "message": f"{k[0]}:{k[1]} の{label}：{why}（詳細：{at}）"})
+
+    def number(k, col, v, integer=False, top=None, hint=""):
+        try:
+            d = Decimal(v)
+        except InvalidOperation:
+            return add(k, col, f"{v!r} は数値ではありません。{hint}")
+        if not d.is_finite() or d < 0 or (integer and d != d.to_integral_value()) or (top is not None and d > top):
+            add(k, col, f"{v!r} は使えません。{hint}")
+
+    for k in order:
+        e = {c: str((entries.get(k) or {}).get(c) or "").strip() for c in M01_ENTRY_COLS}
+        w = e["launch_week"]
+        if w:
+            try:
+                _check_week(w, "開店週")
+                if period and not period["start"] <= w <= period["end"]:
+                    add(k, "launch_week", f"{w!r} は需要の期間 {period['start']}〜{period['end']} の外です")
+            except CaseError:
+                add(k, "launch_week", f"{w!r} は週の書き方ではありません。2027-W14 のように入れてください")
+        if entry_method(e) == "M02":
+            for c in M02_VALUE_COLS:
+                if e[c]:
+                    rate = c in ("trial_rate", "purchase_rate_after_trial")
+                    number(k, c, e[c], top=1 if rate else None, hint="0 以上 1 以下の数で入れてください（25% は 0.25）" if rate
+                           else "0 以上の数で入れてください")
+        elif e["steady"]:
+            number(k, "steady", e["steady"], hint="0 以上の数（lot／週。小数も可、例 4.2917）で入れてください")
+        if e["ramp_weeks"]:
+            number(k, "ramp_weeks", e["ramp_weeks"], integer=True, hint="0 以上の整数（週）で入れてください")
+        if e["ramp_ratio"]:
+            number(k, "ramp_ratio", e["ramp_ratio"], hint="0 以上の数（割合。半分は 0.5）で入れてください")
+        for c, o in (("ramp_weeks", "ramp_ratio"), ("ramp_ratio", "ramp_weeks")):
+            if e[o] and not e[c]:
+                add(k, c, f"空欄です。{M01_FIELD_LABELS[o]}を入れるときは両方入れてください（立ち上がりを置かないなら両方空欄）")
+        if e["evidence_class"] and e["evidence_class"] not in EVIDENCE_LABELS:
+            add(k, "evidence_class", f"{e['evidence_class']!r} は未知の値です。{list(EVIDENCE_LABELS)} のどれかを選んでください")
+    return out
+
+
+def m01_missing(order: List[tuple], entries: Dict[tuple, dict], name: str, method: dict,
+                need_method: bool = False) -> List[str]:
+    """The required fields that are still blank, by the names on the screen (the list shown before 「需要を確かめる」).
+    need_method: the case is made from the guide (a blank method is not taken as M01)."""
+    out = [] if str(name or "").strip() else ["新しい案の名前"]
+    out += [f"事業の記録の「{METHOD_TEXT_LABELS[c]}」" for c in METHOD_TEXT_COLS if not str((method or {}).get(c) or "").strip()]
+    for k in order:
+        e = {c: str((entries.get(k) or {}).get(c) or "").strip() for c in M01_ENTRY_COLS}
+        if need_method and not e["method"]:
+            out.append(f"{k[0]}:{k[1]} の方式")
+            continue
+        cols = ["launch_week"] + (list(M02_ENTRY_COLS) + ["evidence_class", "note"] if entry_method(e) == "M02"
+                                  else ["steady", "steady_nature", "evidence_class"])
+        if e["ramp_weeks"] or e["ramp_ratio"]:
+            cols.append("ramp_nature")
+        lack = [M01_FIELD_LABELS[c] for c in cols if not e[c]]
+        if lack:
+            out.append(f"{k[0]}:{k[1]} の{'・'.join(lack)}")
+    return out
+
+
+def carry_blocked(ws_dir: str, parent: str) -> Dict[tuple, List[str]]:
+    """The pairs that cannot be carried over 'as in the parent': the parent has measures on them (a later steady level,
+    a promotion, a shift) that a new M01／M02 case does not carry. {pair: [measure ids]}"""
+    if demand_source(ws_dir, parent) != SRC_MEASURE_LOG:
+        return {}
+    _f, rows, _p = read_measure_log(ws_dir, parent)
+    out: Dict[tuple, List[str]] = {}
+    for r in rows:
+        kind, sku = (r.get("measure_kind") or "").strip(), (r.get("sku_id") or "").strip()
+        if kind in ("channel_launch", "launch_ramp"):
+            continue
+        for g in [(r.get("region") or "").strip()] + ([(r.get("param_2") or "").strip()] if kind == "channel_shift" else []):
+            out.setdefault((sku, g), []).append((r.get("measure_id") or "").strip())
+    return out
+
+
+def m01_check_inputs(order: List[tuple], entries: Dict[tuple, dict], method: dict, period: dict = None) -> None:
     """The checks of U1 that are not tool B's: every target has its base quantity (the steady lots / week; 0 is a value,
     blank is not entered), no product x market outside the targets, the value's nature of each value given, the three
-    texts of the business record. The values themselves (integers, weeks, ramp pairs, source kinds) are tool B's."""
+    texts of the business record. A wrong value is reported with the pair and the field's name (m01_field_errors);
+    tool B still checks everything it reads."""
     extra = [f"{k[0]}:{k[1]}" for k in entries if k not in order]
     if extra:
         raise CaseError(f"需要計画の対象に無い製品 × 販路 {extra}。対象は複製元の需要の組 "
@@ -1979,6 +2092,14 @@ def m01_check_inputs(order: List[tuple], entries: Dict[tuple, dict], method: dic
     if missing:
         raise CaseError(f"定常の週販が未入力の組があります {missing}（未入力は 0 とも対象外ともみなしません。複製元の需要からも"
                         "補いません）。直し方：各組に値を入れる（需要を 0 にする組は 0 と入れる）")
+    open_f = [f"{k[0]}:{k[1]} の{'・'.join(M01_FIELD_LABELS[c] for c in ('launch_week', 'evidence_class') if not str(entries[k].get(c) or '').strip())}"
+              for k in order if not all(str(entries[k].get(c) or "").strip() for c in ("launch_week", "evidence_class"))]
+    if open_f:
+        raise CaseError(f"未入力の欄があります：{'、'.join(open_f)}。直し方：値を入れる（詳細：{MEASURE_LOG} の start_week・"
+                        "evidence_class）")
+    wrong = m01_field_errors(order, entries, period)
+    if wrong:
+        raise CaseError("入力に直すところがあります：" + "。".join(x["message"] for x in wrong))
     bad = []
     for k in order:
         e = {c: str(entries[k].get(c) or "").strip() for c in M01_ENTRY_COLS}
@@ -2031,7 +2152,7 @@ def build_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, dic
         cpu, _why = G.case_cpu_size(ws_dir, parent)
         sel = G.check_selection(guide, parent, order, entries, cpu, initial_entries(ws_dir, parent),
                                 str((method or {}).get("reason") or ""))
-    m01_check_inputs(order, entries, method)
+    m01_check_inputs(order, entries, method, open_workspace(ws_dir)["demand_period"])
     rows = m01_log_rows(order, entries)
     mrows = m02_input_rows(order, entries)
     cid = copy_case(ws_dir, parent, name.strip())
@@ -2123,6 +2244,7 @@ def preview_m01_case(ws_dir: str, parent: str, name: str, entries: Dict[tuple, d
     try:
         b = _in_temp(tmp, ws_dir, build_m01_case, parent, name, entries, method, guide)
         b["method_base"] = method_base(tmp, b["id"])                 # 段 U2：丸め前後（M02 の組だけ。無ければ None）
+        b["steady_base"] = steady_base(tmp, b["id"])                 # 定常の週販が小数の M01 の組（無ければ None）
         b["demand_bytes"] = open(os.path.join(tmp, b["id"], "model", DEMAND), "rb").read()
         b["parent_demand_bytes"] = open(os.path.join(case_dir(ws_dir, parent), "model", DEMAND), "rb").read()
         b["id"] = None
@@ -2242,7 +2364,7 @@ def set_selection_texts(ws_dir: str, cid: str, texts: Dict[str, Dict[str, str]])
             if f == "reason":
                 devs[did].pop("reason_from", None)
                 devs[did].pop("reason_confirmed", None)             # 段 U4a：組ごとの理由を書いたら代用の確かめは要らない
-                if devs[did].get("kind") == "method":                   # 組ごとの「選んだ理由」もそろえる
+                if devs[did].get("kind") in ("method", "carry"):                   # 組ごとの「選んだ理由」もそろえる
                     for p in sel.get("pairs") or []:
                         if f"{p['sku_id']}:{p['region']}" == devs[did].get("pair"):
                             p["reason"] = b

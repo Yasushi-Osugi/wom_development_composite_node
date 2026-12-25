@@ -359,6 +359,7 @@ def case_inputs(ws: str, cid: str) -> dict:
     out["finance_params"] = C.read_finance_params(ws, cid)              # 財務層 第 1 段（無い案は []）
     out["demand_method"] = case["inputs"].get(C.DEMAND_METHOD)          # 段 U1（無い案は None）
     out["method_base"] = C.method_base(ws, cid)                         # 段 U2（M02 の組が無い案は None）
+    out["steady_base"] = C.steady_base(ws, cid)                         # 定常の週販が小数の M01 の組（無い案は None）
     return out
 
 
@@ -449,12 +450,30 @@ ROUTE_CHECK = ("経路の確認：M01（定常の週販）は購入経路を区�
                "含めた購入経路が同じかを確かめる（自動では検査しない）")
 
 
+def rounding_line(r: dict) -> str:
+    """The rounding gap of one pair (M02, or M01 with fractional steady lots): the same words for both methods."""
+    from decimal import Decimal
+    rel = r.get("max_steady_relative_gap")
+    return (f"  丸め差（丸め後−丸め前）：累計 {Decimal(r['cumulative_gap']).normalize():+f} lot、定常週 {r['steady_weeks']} 週の最大の"
+            f"相対差 {'—' if rel is None else f'{Decimal(rel) * 100:.1f}%'}" + (f"　⚠ {ROUNDING_LARGE}" if r["large"] else ""))
+
+
+def m01_pair_lines(key: str, x: dict) -> List[str]:
+    """One M01 pair whose steady lots are not integers (the trace's steady_base entry): before and after the rounding."""
+    st = x["steady"]
+    r = x["rounding"]
+    after = sorted({w["rounded"] for w in r["weeks"] if w["steady_week"]})
+    pre = "→".join(f"{s['lots_pre_round']}" + (f"（{s['start_week']}〜）" if len(st) > 1 else "") for s in st)
+    return [f"{key}　{C.M01_LABEL}（{'、'.join(s['measure_id'] + '@' + s['version'] for s in st)}、出典の種類 "
+            f"{'・'.join(dict.fromkeys(s['evidence_class'] for s in st))}）",
+            f"  定常の週販：丸め前 {pre} lot／週（定常週の丸め後 {'・'.join(map(str, after)) or '—'} lot）", rounding_line(r)]
+
+
 def m02_pair_lines(key: str, x: dict) -> List[str]:
     """One M02 pair (the trace's method_base entry): the heading and scope, the values with their natures, the base
     lots before rounding, the rounding gap (cumulative and the largest relative gap in the steady weeks)."""
     from decimal import Decimal
     r = x["rounding"]
-    rel = r.get("max_steady_relative_gap")
     nat = {c: x.get(n, "") for c, n in zip(C.M02_VALUE_COLS, C.M02_NATURE_COLS)}
     vals = "・".join(f"{C.M02_VALUE_LABELS[c]} {x[c]}（{nat[c]}）" for c in C.M02_VALUE_COLS)
     lots = Decimal(x["lots_pre_round"])
@@ -463,18 +482,17 @@ def m02_pair_lines(key: str, x: dict) -> List[str]:
          f"  {vals}",
          f"  基本数量：{Decimal(x['units_per_week']).normalize():f} 個／週 ÷ cpu_size {x['cpu_size']} ＝ "
          f"丸め前 {lots.normalize():f} lot／週（定常週の丸め後 {min((w['rounded'] for w in r['weeks'] if w['steady_week']), default='—')}"
-         f" lot）",
-         f"  丸め差（丸め後−丸め前）：累計 {Decimal(r['cumulative_gap']).normalize():+f} lot、定常週 {r['steady_weeks']} 週の最大の"
-         f"相対差 {'—' if rel is None else f'{Decimal(rel) * 100:.1f}%'}" + (f"　⚠ {ROUNDING_LARGE}" if r["large"] else "")]
+         f" lot）", rounding_line(r)]
     return L
 
 
 def method_notes(ws: str, base: str, alt: str) -> List[str]:
     """段 U2: what a comparison including M02 pairs shows: the partial evaluation (trial route), the route check when a
     pair is M01 in one case and M02 in the other (or the scope differs), and the hold when a pair's rounding gap is
-    large. [] when neither case has M02 pairs."""
+    large (M02, or M01 with fractional steady lots). [] when neither case has such pairs."""
     mb = {c: (C.method_base(ws, c) or {}) for c in (base, alt)}
-    if not any(mb.values()):
+    sb = {c: (C.steady_base(ws, c) or {}) for c in (base, alt)}
+    if not any(mb.values()) and not any(sb.values()):
         return []
     out = []
     for c in (base, alt):
@@ -486,7 +504,7 @@ def method_notes(ws: str, base: str, alt: str) -> List[str]:
                   {k for k in set(mb[base]) & set(mb[alt]) if mb[base][k]["scope"] != mb[alt][k]["scope"]})
     if diff:
         out.append(f"{ROUTE_CHECK}：{'、'.join(diff)}")
-    big = sorted({k for c in (base, alt) for k, x in mb[c].items() if x["rounding"]["large"]})
+    big = sorted({k for c in (base, alt) for k, x in {**mb[c], **sb[c]}.items() if x["rounding"]["large"]})
     if big:
         out.append(f"⚠ {ROUNDING_HOLD}：{'、'.join(big)}")
     import sys
@@ -497,9 +515,9 @@ def method_notes(ws: str, base: str, alt: str) -> List[str]:
     return out
 
 
-def demand_method_lines(dm: Optional[dict], mb: Optional[dict] = None) -> List[str]:
+def demand_method_lines(dm: Optional[dict], mb: Optional[dict] = None, sb: Optional[dict] = None) -> List[str]:
     """The business record of the case's demand (段 U1) for ②. 段 U2: mb = the trace's method_base (the M02 pairs'
-    scope, values and rounding)."""
+    scope, values and rounding). sb = the trace's steady_base (the M01 pairs whose steady lots are not integers)."""
     if not dm:
         return []
     L = [f"  方式：{dm.get('label') or dm.get('method_id')}（{dm.get('method_id')}・{dm.get('version')}。固定）"]
@@ -523,6 +541,10 @@ def demand_method_lines(dm: Optional[dict], mb: Optional[dict] = None) -> List[s
         L.append(f"  {C.M02_HEADING}（M02 の組の入力値と丸め前後）：")
         for k, x in sorted(mb.items()):                  # the table's order (product x channel)
             L += ["    " + s for s in m02_pair_lines(k, x)]
+    if sb:
+        L.append("  定常の週販が小数の M01 の組（丸め前後）：")
+        for k, x in sorted(sb.items()):
+            L += ["    " + s for s in m01_pair_lines(k, x)]
     if dm.get("selection"):                              # 段 U3：方式の案内の要約と版（採用の方式は最終の入力から）
         from wom.cockpit import method_guide as G
         L += G.selection_lines(dm)

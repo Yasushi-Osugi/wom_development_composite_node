@@ -187,7 +187,7 @@ RAMP = ("R", "launch_ramp", "2027-W10", "4", "0.5")
     ([("L", "channel_launch", "2027-W30", "5", "")], "期間"),                                    # start outside period
     ([("L", "channel_launch", "2027-W10", "-1", "")], "0 以上"),                                 # negative
     ([("L", "channel_launch", "2027-W10", "x", "")], "数値ではありません"),                       # not a number
-    ([("L", "channel_launch", "2027-W10", "2.5", "")], "整数"),                                  # lots not integer
+    ([LAUNCH, ("R", "launch_ramp", "2027-W10", "2.5", "0.5")], "整数"),                          # weeks not integer (lots may be: U4 の直し)
     ([("L", "channel_launch", "2027-W10", "", "")], "空欄"),                                     # blank number
     ([LAUNCH, ("R", "launch_ramp", "2027-W10", "4", "")], "param_2 が空欄"),                     # ramp ratio blank
     ([("L", "channel_launch", "2027-W10", "5", "0.5")], "param_2 を使いません"),                  # unused param_2

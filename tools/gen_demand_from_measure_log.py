@@ -13,9 +13,9 @@ requests/WOM_DemandPlanning_StepB_MeasureLog_to_WeeklyDemand_v0.1.md。
     measure_id, version, p_type, measure_kind, sku_id, region, start_week, end_week,
     param_1, param_2, evidence_class, basis_note
 
-    channel_launch（place）     param_1 ＝ 定常の週あたり lot。開始週より前は 0
+    channel_launch（place）     param_1 ＝ 定常の週あたり lot（0 以上。小数も可、例 4.2917）。開始週より前は 0
     launch_ramp   （promotion） param_1 ＝ 立ち上げの週数、param_2 ＝ 割合。start_week は channel_launch と同じ
-    steady_level  （promotion） param_1 ＝ 新しい定常の週あたり lot。start_week 以降の定常を差し替える
+    steady_level  （promotion） param_1 ＝ 新しい定常の週あたり lot（小数も可）。start_week 以降の定常を差し替える
     channel_shift （place）     段 C（RequestLetter_DemandPlanning_StepC）。region ＝ 移り先 B、param_1 ＝ 移る割合 f
                                 （0〜1）、param_2 ＝ 移り元 A の販路（同じ製品）。start_week・end_week は空欄。
                                 週ごとに T ＝ 四捨五入(f × B0)、A ＝ A0 − T、B ＝ B0（段 B の量 A0・B0 が基準）。
@@ -32,13 +32,15 @@ requests/WOM_DemandPlanning_StepB_MeasureLog_to_WeeklyDemand_v0.1.md。
     demand_forecast.csv（既定はモデルの demand_forecast.csv。既存と同じ形：4 列、LF。並びは助走の正規形：
         最初の非ゼロ需要週より前は週ごとに sku_id・region の昇順、それ以降は channel_launch の行の順に週の昇順）
     demand_measure_trace.json（出力と同じフォルダ。既存の道具の demand_generation_log.json とは別の名前）：
-        入力の記録の内容と sha256、期間、製品 × 販路ごとの合計、各週の量がどの施策の行から出たか
+        入力の記録の内容と sha256、期間、製品 × 販路ごとの合計、各週の量がどの施策の行から出たか。
+        定常の lot が小数の組だけ、週ごとの丸め前（pre_round）・丸め後（rounded）と steady_base（丸め差のまとめ。
+        M02 の method_base と同じ計算）を足す。整数だけの記録の出力は前と同じ（バイトで）
 
 止める条件（ファイル・行・値と直し方を出す。黙った既定値を作らない）：
     列の不足、measure_id・version の空欄、鍵（measure_id・version）の重複、同じ measure_id の複数の版、
     p_type・measure_kind の未対応（price・product を含む）と組み合わせの違い、sku_id・region の空欄、
     販路が計画の木（sc_tree_master.csv の leaf_out の region）に無い、週のラベルが不正、end_week が空でない、
-    数値が不正・負・整数でない（lot・週数）、使わない param_2 に値がある、evidence_class が空・未知の値、
+    数値が不正・負・整数でない（週数。定常の lot は小数も可）、使わない param_2 に値がある、evidence_class が空・未知の値、
     channel_launch が無い／重複、launch_ramp が複数、launch_ramp の start_week が channel_launch と違う、
     steady_level の開始週が channel_launch より前、同じ開始週の steady_level の重複、start_week が期間の外。
 
@@ -70,6 +72,7 @@ REQUIRED_COLS = ["measure_id", "version", "p_type", "measure_kind", "sku_id", "r
                  "end_week", "param_1", "param_2", "evidence_class", "basis_note"]
 KINDS = {"channel_launch": "place", "launch_ramp": "promotion", "steady_level": "promotion",
          "channel_shift": "place", "promo_uplift": "promotion", "promo_rebound": "promotion"}
+STEADY_KINDS = ("channel_launch", "steady_level")        # param_1 ＝ 定常の週あたり lot（小数も可）
 P_TYPES = ("place", "promotion")
 P_TYPES_LATER = ("price", "product")
 EVIDENCE = ("primary", "party", "vendor", "secondary", "assumption")
@@ -339,8 +342,8 @@ def read_log(model_dir: str, log_path: str = None, method_keys=None
                                       "（1 より小さい販促は段 C2 では扱いません）")
         elif kind == "channel_launch" and r["param_1"] == "" and (r["sku_id"], r["region"]) in method_keys:
             p1 = None                                   # 段 U2：基本数量は方式の入力から
-        else:
-            p1 = _num(where, "param_1", r["param_1"], integer=True)
+        else:       # 定常の lot（channel_launch・steady_level）は小数も可。丸めは週ごとに最後の一度だけ（M02 と同じ）
+            p1 = _num(where, "param_1", r["param_1"], integer=kind not in STEADY_KINDS)
         if kind == "promo_rebound" and p1 < 1:
             raise MeasureLogError(f"{where}: param_1（落ち込みの週数）={r['param_1']!r} は 1 以上の整数にしてください")
         if kind in ("launch_ramp", "promo_rebound"):
@@ -355,7 +358,8 @@ def read_log(model_dir: str, log_path: str = None, method_keys=None
         rows.append({"row": i, "measure_id": r["measure_id"], "version": r["version"], "p_type": pt,
                      "measure_kind": kind, "sku_id": r["sku_id"], "region": r["region"],
                      "start_week": r["start_week"], "end_week": r["end_week"],
-                     "param_1": p1 if kind == "promo_uplift" or p1 is None else int(p1), "param_2": p2, "raw": r})
+                     "param_1": p1 if kind == "promo_uplift" or p1 is None or p1 != p1.to_integral_value() else int(p1),
+                     "param_2": p2, "raw": r})
     if not rows:
         raise MeasureLogError(f"{path}: 行がありません")
     keys: Dict[Tuple[str, str], dict] = {}
@@ -475,6 +479,12 @@ def _link_rebounds(path: str, k, e: dict) -> None:
                 f"{rb['row']} 行目）で、{kind}（自動で掛け合わせません）。直し方：期間をずらすか、1 つの販促にまとめる")
 
 
+def fractional_steady(e: dict) -> bool:
+    """The pair's steady lots / week come from the log (M01) and one of them is not an integer."""
+    return not e.get("method") and any(r["param_1"] is not None and not isinstance(r["param_1"], int)
+                                       for r in [e["launch"]] + e["steady"])
+
+
 def _src(r: Optional[dict]) -> Optional[dict]:
     return None if r is None else {"measure_id": r["measure_id"], "version": r["version"], "row": r["row"]}
 
@@ -498,6 +508,7 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
     for k, e in keys.items():
         L = e["launch"]
         li = pos[L["start_week"]]
+        frac = fractional_steady(e)
         tr = []
         for wi, w in enumerate(weeks):
             if wi < li:
@@ -529,6 +540,8 @@ def generate(keys: Dict[Tuple[str, str], dict], weeks: List[str], log_path: str 
             if m:   # 段 U2：M02 の組の週だけ。base ＝ 方式の入力の行、丸め直前（Decimal）と丸め直後（移動前）の数量
                 extra.update(base={"input_id": m["input_id"], "version": m["version"], "row": m["row"]},
                              pre_round=str(val), rounded=qty)
+            elif frac:   # 定常の lot が小数の M01 の組だけ（整数の組のトレースは前と同じ）
+                extra.update(pre_round=str(val), rounded=qty)
             tr.append({"week": w, "quantity": qty, "launch": _src(L), "steady": _src(steady_row),
                        "ramp": _src(ramp) if in_ramp else None, **extra})
         trace[f"{k[0]}:{k[1]}"] = tr
@@ -630,7 +643,7 @@ def _rebound_truncation(keys, weeks) -> List[dict]:
 
 
 def rounding_summary(entries: List[dict]) -> dict:
-    """段 U2: one M02 pair's rounding gap from its trace entries (weeks with pre_round). gap = rounded − pre-round
+    """段 U2: one pair's rounding gap (M02, or M01 with fractional steady lots) from its trace entries (weeks with pre_round). gap = rounded − pre-round
     (rounded = before any channel_shift); relative = |gap| ÷ pre-round (weeks with pre-round 0 are not judged).
     Steady weeks = no ramp, promotion or rebound. large = a steady week's relative gap >= ROUNDING_GAP_WARN."""
     weeks, cum, max_rel, n_steady = [], Decimal(0), None, 0
@@ -650,6 +663,18 @@ def rounding_summary(entries: List[dict]) -> dict:
     return {"weeks": weeks, "cumulative_gap": str(cum), "steady_weeks": n_steady,
             "max_steady_relative_gap": None if max_rel is None else str(max_rel),
             "large": max_rel is not None and max_rel >= ROUNDING_GAP_WARN}
+
+
+def steady_trace(keys: Dict[Tuple[str, str], dict], trace: Dict[str, List[dict]]) -> dict:
+    """The M01 pairs whose steady lots / week are not integers: {"steady_base": {pair: ...}}, or {} (no key added)."""
+    base = {}
+    for k, e in keys.items():
+        if fractional_steady(e):
+            base[f"{k[0]}:{k[1]}"] = {
+                "steady": [{**_src(r), "start_week": r["start_week"], "lots_pre_round": r["raw"]["param_1"],
+                            "evidence_class": r["raw"]["evidence_class"]} for r in [e["launch"]] + e["steady"]],
+                "rounding": rounding_summary(trace[f"{k[0]}:{k[1]}"])}
+    return {"steady_base": base, "rounding_gap_warn": str(ROUNDING_GAP_WARN)} if base else {}
 
 
 def method_trace(keys: Dict[Tuple[str, str], dict], mi, trace: Dict[str, List[dict]]) -> dict:
@@ -725,6 +750,7 @@ def run(model_dir: str, plan_start: str, plan_end: str, out: str = None, log_pat
                       "launch level, ramp = launch_ramp when the week is in the ramp; row = line in the log)",
         "trace": trace,
     }
+    log.update(steady_trace(keys, trace))       # 定常の lot が小数の組があるときだけ
     if mi:      # 段 U2：方式の入力があるときだけ（無いモデルのトレースは段 B〜D のまま。キーも増やさない）
         log.update(method_trace(keys, mi, trace))
     with open(os.path.join(os.path.dirname(os.path.abspath(out)), TRACE_FILE), "w", encoding="utf-8",
