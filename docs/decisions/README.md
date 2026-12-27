@@ -18,7 +18,7 @@
 
 | ファイル | 中身 |
 |---|---|
-| `decisions.csv` | 判断 24 件。J は[判断カード](../design/WOM_Management_Judgment_Principles_v1.0.md)、N は過去の文書から拾ったもの。N は判断カードへの採用を意味しない |
+| `decisions.csv` | 判断 25 件。J は[判断カード](../design/WOM_Management_Judgment_Principles_v1.0.md)、N は過去の文書から拾ったもの。N は判断カードへの採用を意味しない |
 | `premises.csv`・`premise_states.csv` | 前提 12 件と、状態が変わった日。行は消さずに足す |
 | `links.csv` | 線 29 本。`basis` が「原文」は出典に書かれている関係、「採用」は大杉さんが確認した関係、「案」は Claude君の読み取りで確認前 |
 | `reviews.csv` | 見直した記録。見直した日を書くと、それより前の変化への警告が消える |
