@@ -38,3 +38,7 @@
 ## 5. 判定
 
 設計書 `requests/WOM_FinancialLayer_Stage2_and_JudgmentTrial_Design_v0.1.md` §6 の条件 3 は、**満たしていない**。案を選ぶ機能は「試行」のままとし、機械の役割は「外れる条件と、答えが割れる境目を見せる」までとする。
+
+## 6. 決定（大杉さん、2026-12-27）
+
+§3 の 4 つを仮に採用（J8〜J11）。J6 は案を外さず、警告に変更。機械の役割は「決める」から「問う」に変え、事業計画の案は人が選ぶ。実装の設計は `requests/WOM_DecisionQuestions_Design_v0.1.md`。

@@ -1,4 +1,4 @@
 ﻿decision_id,reviewed_on,result,source
-N06,2026-12-27,運ぶ自動化（受け渡しと記録）だけ、U4 の人の試行の後に再開。決める自動化は、財務層の第 2 段と判断の試行をすぐに進め、その結果で決める（大杉さん）,requests/WOM_FinancialLayer_Stage2_and_JudgmentTrial_Design_v0.1.md
+N06,2026-12-27,運ぶ自動化（受け渡しと記録）だけ、U4 の人の試行の後に再開。決める自動化は、財務層の第 2 段と判断の試行をすぐに進め、その結果で決める（大杉さん）。同日、選び方の照合の結果を受け、事業計画の案は人が選び、機械は問う役割とした（大杉さん）,requests/WOM_FinancialLayer_Stage2_and_JudgmentTrial_Design_v0.1.md
 N07,2026-12-27,運ぶ自動化と同じ時期に合わせる（大杉さん）,requests/WOM_FinancialLayer_Stage2_and_JudgmentTrial_Design_v0.1.md
 N11,2026-12-27,今の計算規則で比べ直し、中の水準では結論は同じ。資金は未計算（J5、Claude君）,requests/WOM_FinancialLayer_Stage2_and_JudgmentTrial_Design_v0.1.md

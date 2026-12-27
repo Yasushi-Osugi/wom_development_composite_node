@@ -47,8 +47,14 @@
 | J3 | 迷ったら、身軽なほう（固定費が軽く、引き返しやすい案） |
 | J4 | 下振れは、需要 2 割減で見る（仮の値） |
 | J5 | 検算できて戻せるなら、AI が決める |
-| J6（仮） | 失う額が得より大きい案は、選ばない |
+| J6（仮） | 失う額が得より大きければ、警告する（外さない） |
 | J7（仮） | 見積もりの幅で順位が入れ替わるなら、引き分け |
+| J8（仮） | 続く長さより、長い投資はしない |
+| J9（仮） | ブランドと品質を守れない案は、儲かっても外す |
+| J10（仮） | 小さく確かめてから、広げる |
+| J11（仮） | 数字に無い条件を聞くまで、決めない |
+
+**事業計画の案は、人が選ぶ。機械は問う。**
 
 依頼書・判断票・報告書には、使った番号を書く。どれにも当てはまらない判断は、人に戻す。使った結果は、原則の §11 に 1 行で残す。
 
@@ -125,7 +131,7 @@ OutBound（売る側）:                         dad（DC・倉庫） → leaf_o
 | R24 | **PPC の原価の持ち方と、引かれなかった規則の行**：原価は既定では部材の供給元（leaf_in）の仕入値から積み上げる。完成品の仕入値で持つ製品は `ppc_cost_basis.csv`（`product_id`・`cost_basis` = `parts`／`finished_goods`・`purchase_node` ＝ 最後の工場）に明示する（無ければ今まで通り。黙って切り替えない）。`finished_goods` の製品は最後の工場で仕入値を 1 回計上し、部材の積み上げとその工場のノードの費用を計上しない（行が無ければ止まる）。実行の後、一度も計上されなかった規則の行は `ppc_warnings.csv` に `unused_rule_row`（理由つき）として出る。止めず、`trust_event_count` にも数えない | `docs/development/WOM_MoneyBase_Smartx_CostFix_Report.md`、`docs/development/WOM_MoneyBase_UnappliedRules_Survey_Report.md` |
 | R25 | **能力を超えた週の押し戻し方の既定は `proportional_week`**（その週の市場ごとの lot の数に比例し、端数は累積の丸め誤差の大きい市場へ。2026-11 段 3 から）。`tail`（並びの末尾から＝木の CSV の行の順で決まる、段 2 までの既定）・`balance_cut_ratio`（累積押戻負担率をそろえる）は `planning_config.csv` の `overflow_policy` で選べる。知らない値は止まる。既定以外を選んだときだけ headless の snapshot の `config.overflow_policy` に記録される。製品の年齢の検査も行の順に依らない（同じ所・同じ週の出庫は行き先のノード名 → Lot_ID の順に古い札を渡す） | `docs/development/WOM_M6_RowOrder_Stage1_OverflowPolicy_Report.md`・`_Stage2_PolicyTrial_Report.md`・`_Stage3_DefaultProportional_Report.md`、`wom/engine/overflow_policy.py` の `DEFAULT_POLICY` |
 | R26 | **経営施策の変換（`tools/strategy_convert.py`、`wom/strategy`）**：打ち手のシート（`campaign_id` で結ぶ）から案の入力を書く。販促の型（需要の差・費用）は投入の表の無い案だけ、Product の投入週の型（投入週・一時の立ち上げ費・販路の維持費）は投入の表（`market_entry_plan.csv`）のある案だけに書く。投入の表のある案では需要の正本は投入の表で、道具は `launch_week` と費用の前提（`inputs/fixed_cost.csv`）だけを書き、対象の外の需要が凍結した元のモデルと一致しなければ止まる。変更の記録 `strategy_change_log.csv` の週別の `quantity` の行から、比較の道具が需要の差を数える | `docs/development/WOM_Promo_Convert_Slice1_Report.md`〜`_Slice4b_RaiseOnlyControls_Report.md`・`WOM_Launch_Convert_Slice1_Report.md`、`wom/strategy/measure_type_catalog.csv` |
-| R27 | **計画の選び方と、AI に任せる範囲**：経営判断の原則 J1〜J7 に従う（J6・J7 は仮）。判断を書く文書には、使った番号を添える。§0.2 | [経営判断の原則 v1.0](design/WOM_Management_Judgment_Principles_v1.0.md)（大杉さん、2026-12-27 採用） |
+| R27 | **計画の選び方と、AI に任せる範囲**：経営判断の原則 J1〜J11 に従う（J6〜J11 は仮）。事業計画の案は人が選び、機械は問う。判断を書く文書には、使った番号を添える。§0.2 | [経営判断の原則 v1.0](design/WOM_Management_Judgment_Principles_v1.0.md)（大杉さん、2026-12-27 採用） |
 
 ---
 
