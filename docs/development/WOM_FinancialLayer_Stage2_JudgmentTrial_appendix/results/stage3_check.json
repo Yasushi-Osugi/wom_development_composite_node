@@ -1,0 +1,152 @@
+{
+  "C1_rows": 15,
+  "C1_ok": true,
+  "C1": [
+    {
+      "level": "100",
+      "case": "C01",
+      "ok": true,
+      "P0_ref": "600719196",
+      "P0": "600719196",
+      "deliveries_ref": "COS_Cream=1680 COS_Serum=2184",
+      "deliveries": "COS_Cream=1680 COS_Serum=2184"
+    },
+    {
+      "level": "100",
+      "case": "C02",
+      "ok": true,
+      "P0_ref": "612962964",
+      "P0": "612962964",
+      "deliveries_ref": "COS_Cream=1768 COS_Serum=2184",
+      "deliveries": "COS_Cream=1768 COS_Serum=2184"
+    },
+    {
+      "level": "100",
+      "case": "C03",
+      "ok": true,
+      "P0_ref": "612962964",
+      "P0": "612962964",
+      "deliveries_ref": "COS_Cream=1768 COS_Serum=2184",
+      "deliveries": "COS_Cream=1768 COS_Serum=2184"
+    },
+    {
+      "level": "80",
+      "case": "C01",
+      "ok": true,
+      "P0_ref": "505035858",
+      "P0": "505035858",
+      "deliveries_ref": "COS_Cream=1414 COS_Serum=1831",
+      "deliveries": "COS_Cream=1414 COS_Serum=1831"
+    },
+    {
+      "level": "80",
+      "case": "C02",
+      "ok": true,
+      "P0_ref": "505035858",
+      "P0": "505035858",
+      "deliveries_ref": "COS_Cream=1414 COS_Serum=1831",
+      "deliveries": "COS_Cream=1414 COS_Serum=1831"
+    },
+    {
+      "level": "80",
+      "case": "C03",
+      "ok": true,
+      "P0_ref": "505035858",
+      "P0": "505035858",
+      "deliveries_ref": "COS_Cream=1414 COS_Serum=1831",
+      "deliveries": "COS_Cream=1414 COS_Serum=1831"
+    },
+    {
+      "level": "90",
+      "case": "C01",
+      "ok": true,
+      "P0_ref": "567883218",
+      "P0": "567883218",
+      "deliveries_ref": "COS_Cream=1591 COS_Serum=2059",
+      "deliveries": "COS_Cream=1591 COS_Serum=2059"
+    },
+    {
+      "level": "90",
+      "case": "C02",
+      "ok": true,
+      "P0_ref": "567883218",
+      "P0": "567883218",
+      "deliveries_ref": "COS_Cream=1591 COS_Serum=2059",
+      "deliveries": "COS_Cream=1591 COS_Serum=2059"
+    },
+    {
+      "level": "90",
+      "case": "C03",
+      "ok": true,
+      "P0_ref": "567883218",
+      "P0": "567883218",
+      "deliveries_ref": "COS_Cream=1591 COS_Serum=2059",
+      "deliveries": "COS_Cream=1591 COS_Serum=2059"
+    },
+    {
+      "level": "95",
+      "case": "C01",
+      "ok": true,
+      "P0_ref": "599492514",
+      "P0": "599492514",
+      "deliveries_ref": "COS_Cream=1679 COS_Serum=2174",
+      "deliveries": "COS_Cream=1679 COS_Serum=2174"
+    },
+    {
+      "level": "95",
+      "case": "C02",
+      "ok": true,
+      "P0_ref": "599492514",
+      "P0": "599492514",
+      "deliveries_ref": "COS_Cream=1679 COS_Serum=2174",
+      "deliveries": "COS_Cream=1679 COS_Serum=2174"
+    },
+    {
+      "level": "95",
+      "case": "C03",
+      "ok": true,
+      "P0_ref": "599492514",
+      "P0": "599492514",
+      "deliveries_ref": "COS_Cream=1679 COS_Serum=2174",
+      "deliveries": "COS_Cream=1679 COS_Serum=2174"
+    },
+    {
+      "level": "97",
+      "case": "C01",
+      "ok": true,
+      "P0_ref": "600592548",
+      "P0": "600592548",
+      "deliveries_ref": "COS_Cream=1679 COS_Serum=2182",
+      "deliveries": "COS_Cream=1679 COS_Serum=2182"
+    },
+    {
+      "level": "97",
+      "case": "C02",
+      "ok": true,
+      "P0_ref": "605616552",
+      "P0": "605616552",
+      "deliveries_ref": "COS_Cream=1715 COS_Serum=2182",
+      "deliveries": "COS_Cream=1715 COS_Serum=2182"
+    },
+    {
+      "level": "97",
+      "case": "C03",
+      "ok": true,
+      "P0_ref": "605616552",
+      "P0": "605616552",
+      "deliveries_ref": "COS_Cream=1715 COS_Serum=2182",
+      "deliveries": "COS_Cream=1715 COS_Serum=2182"
+    }
+  ],
+  "C2_demand_lots": {
+    "80": 3245,
+    "85": 3448,
+    "90": 3650,
+    "95": 3853,
+    "97": 3934
+  },
+  "C2_negative": [],
+  "C3_source_workspace_unchanged": true,
+  "C3_source_files": 243,
+  "C3_original_model_unchanged_in_git": true
+}

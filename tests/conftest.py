@@ -73,6 +73,10 @@ AREAS = {
     "test_money_units.py": ("ppc",),
     "test_finance_cash.py": ("ppc",),
     "test_finance_events.py": ("ppc",),
+    "test_finance_increment.py": ("ppc",),
+    "test_finance_commitments.py": ("ppc",),
+    "test_finance_choose.py": ("ppc",),
+    "test_finance_shock.py": ("ppc",),
     "test_ppc_bom_qty.py": ("ppc",),
     "test_ppc_multi_supplier.py": ("ppc",),
     "test_ppc_no_silent_fallback.py": ("ppc",),
@@ -149,6 +153,7 @@ AREAS = {
     "test_golden.py": ("golden",),
     # public
     "test_no_real_names.py": ("public",),
+    "test_decision_network.py": ("public",),
     "test_public_readiness.py": ("public", "plugins"),
     "test_smartx_evidence_ranges.py": ("public",),
     # the tiers themselves

@@ -1,0 +1,3 @@
+case,case_name,gain_expected,gain_at_rate,loss_at_rate,rate,bracket,bracket_upper,bracket_lower
+C02,全期間,4285768,-7958000,7958000,20,見込みどおりと5% 減の間,100,95
+C03,88週,8195768,-4048000,4048000,20,見込みどおりと5% 減の間,100,95
