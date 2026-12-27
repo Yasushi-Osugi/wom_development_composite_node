@@ -13,6 +13,7 @@
 |---|---|---|
 | 1 | この文書 | 全体の地図、今有効な規則、新しいモデルの作り方 |
 | — | `docs/design/drafts/WOM_Founding_Principles.md`（設立理念・基本原則。v0.1 草案）、`docs/design/drafts/WOM_TOBE_Vision_v0.1.md`（将来構想） | **何を守り、何を問い直すか**（7 つの原則、人と AI の分担、引継ぎの最初の一歩）と、WOM の将来像（4 つの開発方向）。個別の規則ではなく、判断のよりどころ。開発に参加する人・AI は、この文書と並べて読む |
+| — | **[経営判断の原則](design/WOM_Management_Judgment_Principles_v1.0.md)**（v1.0、採用 2026-12-27） | **どの計画を選ぶか、AI がどこまで決めてよいか**。採用した判断を J1〜J5 の判断カードで示す。§0.2 に一覧。判断を伴う設計・比較・実装の前に読む |
 | 2 | `docs/design/WOM_Forward_LotID_Decision_Record_2026-09-29.md` | **計画の正典**：Lot_ID の基本ルール、状態の呼び方、例外と決定 D1〜D7a |
 | 3 | `docs/design/wom_canonical_concepts.md`、`demand_anchored_lot.md` | WOM の考え方（設計の憲法）、Demand Anchored Lot |
 | 4 | `AGENTS.md` | 保護対象のコアと 3 層のテスト（コードを変えるとき必須） |
@@ -34,6 +35,20 @@
 市場優先・チャネル優先・Global HQの需給調整（親心）・Demand Allocation・Supply Allocation・Capacity Envelopeを扱うときは、[生産配分と優先供給の三層設計MD](design/WOM_Production_Allocation_ThreeLayer_BSSEAF_Design_v0.2.md)を先に読む。**Managementの配分判断、Backwardの需要・生産配置、Forwardの制約下の供給計算は、WOMの既存機能群である。** 配分を需要CSVへ渡す`wom/allocation/handoff.py`、三層を一巡する`tools/run_planning_loop.py`、計画案を残す`wom/planning_state/`にも辿る。
 
 機能の存在、対象モデルでの有効化、層間の接続、結果の検証を分けて確かめる。通常のBackwardが常に利益順で配分するとは仮定しない。「WOMに機能が無い」「Coreの新規実装が必要」と判断する前に、既存経路と適用条件を調べる。
+
+### 0.2 判断に迷ったとき
+
+採用済みの経営判断の原則。理由・使う場面・見直すときは[判断カード](design/WOM_Management_Judgment_Principles_v1.0.md)を見る。
+
+| 番号 | 一言で |
+|---|---|
+| J1 | 利益は、続けるための条件 |
+| J2 | 守れない案は、儲かっても外す |
+| J3 | 迷ったら、身軽なほう（固定費が軽く、引き返しやすい案） |
+| J4 | 下振れは、需要 2 割減で見る（仮の値） |
+| J5 | 検算できて戻せるなら、AI が決める |
+
+依頼書・判断票・報告書には、使った番号を書く。どれにも当てはまらない判断は、人に戻す。使った結果は、原則の §11 に 1 行で残す。
 
 ---
 
@@ -106,6 +121,7 @@ OutBound（売る側）:                         dad（DC・倉庫） → leaf_o
 | R24 | **PPC の原価の持ち方と、引かれなかった規則の行**：原価は既定では部材の供給元（leaf_in）の仕入値から積み上げる。完成品の仕入値で持つ製品は `ppc_cost_basis.csv`（`product_id`・`cost_basis` = `parts`／`finished_goods`・`purchase_node` ＝ 最後の工場）に明示する（無ければ今まで通り。黙って切り替えない）。`finished_goods` の製品は最後の工場で仕入値を 1 回計上し、部材の積み上げとその工場のノードの費用を計上しない（行が無ければ止まる）。実行の後、一度も計上されなかった規則の行は `ppc_warnings.csv` に `unused_rule_row`（理由つき）として出る。止めず、`trust_event_count` にも数えない | `docs/development/WOM_MoneyBase_Smartx_CostFix_Report.md`、`docs/development/WOM_MoneyBase_UnappliedRules_Survey_Report.md` |
 | R25 | **能力を超えた週の押し戻し方の既定は `proportional_week`**（その週の市場ごとの lot の数に比例し、端数は累積の丸め誤差の大きい市場へ。2026-11 段 3 から）。`tail`（並びの末尾から＝木の CSV の行の順で決まる、段 2 までの既定）・`balance_cut_ratio`（累積押戻負担率をそろえる）は `planning_config.csv` の `overflow_policy` で選べる。知らない値は止まる。既定以外を選んだときだけ headless の snapshot の `config.overflow_policy` に記録される。製品の年齢の検査も行の順に依らない（同じ所・同じ週の出庫は行き先のノード名 → Lot_ID の順に古い札を渡す） | `docs/development/WOM_M6_RowOrder_Stage1_OverflowPolicy_Report.md`・`_Stage2_PolicyTrial_Report.md`・`_Stage3_DefaultProportional_Report.md`、`wom/engine/overflow_policy.py` の `DEFAULT_POLICY` |
 | R26 | **経営施策の変換（`tools/strategy_convert.py`、`wom/strategy`）**：打ち手のシート（`campaign_id` で結ぶ）から案の入力を書く。販促の型（需要の差・費用）は投入の表の無い案だけ、Product の投入週の型（投入週・一時の立ち上げ費・販路の維持費）は投入の表（`market_entry_plan.csv`）のある案だけに書く。投入の表のある案では需要の正本は投入の表で、道具は `launch_week` と費用の前提（`inputs/fixed_cost.csv`）だけを書き、対象の外の需要が凍結した元のモデルと一致しなければ止まる。変更の記録 `strategy_change_log.csv` の週別の `quantity` の行から、比較の道具が需要の差を数える | `docs/development/WOM_Promo_Convert_Slice1_Report.md`〜`_Slice4b_RaiseOnlyControls_Report.md`・`WOM_Launch_Convert_Slice1_Report.md`、`wom/strategy/measure_type_catalog.csv` |
+| R27 | **計画の選び方と、AI に任せる範囲**：経営判断の原則 J1〜J5 に従う。判断を書く文書には、使った番号を添える。§0.2 | [経営判断の原則 v1.0](design/WOM_Management_Judgment_Principles_v1.0.md)（大杉さん、2026-12-27 採用） |
 
 ---
 
