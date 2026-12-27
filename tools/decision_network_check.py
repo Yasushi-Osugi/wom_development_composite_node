@@ -102,7 +102,8 @@ def check(net, as_of):
                 st = states.get(to)
                 if st and st["state"] == l["expected_state"]:
                     continue
-                if st and st["since"] > last:
+                # 見直しと同じ日の変化は、見直しの前か後か分からないので、安全側で「見直す」に出す
+                if st and st["since"] > dec[src]["decided_on"] and st["since"] >= last:
                     out["見直す"].append((src, l["link_id"], st["since"],
                                        f"{name[to]} → {st['state']}（{st['since']}）"))
                 elif not (st and st["since"] > dec[src]["decided_on"]):   # 変化の後に見直し済みなら出さない

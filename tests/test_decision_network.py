@@ -22,7 +22,7 @@ def test_tables_and_quotes_are_sound():
     ("2026-11-12", set()), ("2026-11-16", set()),
     ("2026-11-17", {"N07"}), ("2026-11-23", {"N07", "N11"}),
     ("2026-12-19", {"N07", "N11"}), ("2026-12-20", {"N06", "N07", "N11"}),
-    ("2026-12-27", set()),
+    ("2026-12-27", {"N11"}),
 ])
 def test_missed_reviews_appear_on_the_day_the_premise_changed(day, expected):
     assert ids(day) == expected
@@ -77,5 +77,12 @@ def test_raise_decision_is_flagged_when_it_exceeds_the_funds():
     assert "N11" not in ids("2026-12-28", net=net)
 
 
-def test_unknown_funds_stay_on_the_list_until_computed():
-    assert ("N11", "L17") in {x[:2] for x in dn.check(NET, "2026-12-27")["確かめる"]}
+def test_funds_were_unknown_until_computed():
+    assert ("N11", "L17") in {x[:2] for x in dn.check(NET, "2026-12-27")["見直す"]}
+
+
+def test_change_on_the_day_of_a_review_is_not_hidden():
+    net = copy.deepcopy(NET)
+    net["reviews"].append({"decision_id": "N06", "reviewed_on": "2026-12-20", "result": "", "source": ""})
+    net["reviews"] = [r for r in net["reviews"] if r["reviewed_on"] <= "2026-12-20"]
+    assert "N06" in ids("2026-12-20", net=net)
