@@ -1,0 +1,11 @@
+﻿premise_id,since,state,source,quote
+P01,2026-11-12,未定,requests/BSSEAF_Roadmap_Loop_Ledger_v0.1.md,TOBE イメージと開発ロードマップが未定義
+P01,2026-12-20,決定,docs/design/drafts/WOM_Living_Business_Plan_Chatlog_20261220.md,WOMの目指すべき姿、到達点を
+P02,2026-11-15,未通過,docs/design/drafts/WOM_Team_Bootstrap_and_Coordinator_Role_Model_v0.1.md,段 3（画面からの操作）が通った時点
+P02,2026-11-17,通過,docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.4.md,**到達点 1〜4 を通過。
+P03,2026-12-21,まだ,docs/design/WOM_Management_Judgment_Principles_v1.0.md,財務層の第 2 段（固定費・投資・償却）
+P04,2026-11-18,未確認,docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.6.md,応援を長く出せるか
+P05,2026-12-27,未確認,docs/design/WOM_Management_Judgment_Principles_v1.0.md,2 割という大きさの根拠は、まだ無い
+P06,2026-10-31,架空だけ,docs/design/WOM_BSSEAF_MultiAI_Loop_Design_v0.1.md,架空の事例（化粧品など）では問題ない
+P07,2026-09-30,まだ,docs/design/drafts/WOM_Actuals_DataDefinition_v0.2.md,例外とする案を置く
+P08,2026-12-10,未確認,requests/WOM_DemandPlanning_StageA_Quantities_and_DemandFate_v0.1.md,顧客行動の観測結果ではない

@@ -1,0 +1,16 @@
+﻿decision_id,decided_on,kind,one_line,source,quote,stale_phrase
+J1,2026-12-27,有効,利益は、続けるための条件,docs/design/WOM_Management_Judgment_Principles_v1.0.md,利益の最大化を目的に置かない,
+J2,2026-12-27,有効,守れない案は、儲かっても外す,docs/design/WOM_Management_Judgment_Principles_v1.0.md,点数で補わせない,
+J3,2026-12-27,有効,迷ったら、身軽なほう,docs/design/WOM_Management_Judgment_Principles_v1.0.md,固定費が軽く、引き返しやすい案を選ぶ,
+J4,2026-12-27,有効,下振れは、需要2割減で見る（仮の値）,docs/design/WOM_Management_Judgment_Principles_v1.0.md,全部の案に、需要 2 割減を当てて比べる,
+J5,2026-12-27,有効,検算できて戻せるなら、AIが決める,docs/design/WOM_Management_Judgment_Principles_v1.0.md,の三つがそろう判断は AI に任せる,
+N06,2026-11-12,中断,目指す姿が決まるまで、AIどうしの自動化は止める,requests/BSSEAF_Roadmap_Loop_Ledger_v0.1.md,経営コックピットの TOBE を固めた後に再開を判断する,
+N07,2026-11-15,保留,画面の操作が通るまで、開発チームの復元と進行役は始めない,docs/design/drafts/WOM_Team_Bootstrap_and_Coordinator_Role_Model_v0.1.md,段 3（画面からの操作）が通った時点で再開を判断する,
+N08,2026-12-09,有効,資金は、後の段に回す,requests/WOM_DemandPlanning_4P_Definition_v0.1.md,資金は「将来の段」に切り出す,"資金[^。|]{0,30}対象外"
+N09,2026-12-21,有効,資金と財務は、WOMの中で見る,requests/WOM_Financial_Layer_Design_Request_v0.2.md,財務指標は WOM の内側に置く,
+N10,2026-11-18,有効,表の行の順で、供給の優先を決めない,docs/development/WOM_M6_R0_R1_GlobalAllocation_Report.md,CSV の行の順を供給の優先の根拠にしない,
+N11,2026-11-18,有効,増産は、今の要員の応援でこなす,docs/design/drafts/Roadmap_WOM_Management_Cockpit_Product_Market_v0.6.md,今の要員の応援でこなす,
+N12,2026-09-30,有効,最初の在庫は、外から置かず計画の中で作る,docs/design/WOM_Forward_LotID_Decision_Record_2026-09-29.md,期首在庫は warmup,
+N13,2026-12-10,有効,届かない需要は、失うと仮定する,requests/WOM_DemandPlanning_StageA_Quantities_and_DemandFate_v0.1.md,既定の「失う」は**計画上の仮定**,
+N14,2026-12-27,有効,作ったAIと、確かめるAIは分ける,docs/design/WOM_Management_Judgment_Principles_v1.0.md,作った AI と確かめる AI は分ける,
+N15,2026-11-08,有効,機密を扱うので、1台のPCの中で動かす,docs/WOM_Start_Here.md,Stand Alone の Windows PC で動かす,
