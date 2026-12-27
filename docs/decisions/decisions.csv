@@ -14,3 +14,5 @@ N12,2026-09-30,有効,最初の在庫は、外から置かず計画の中で作�
 N13,2026-12-10,有効,届かない需要は、失うと仮定する,requests/WOM_DemandPlanning_StageA_Quantities_and_DemandFate_v0.1.md,既定の「失う」は**計画上の仮定**,
 N14,2026-12-27,有効,作ったAIと、確かめるAIは分ける,docs/design/WOM_Management_Judgment_Principles_v1.0.md,作った AI と確かめる AI は分ける,
 N15,2026-11-08,有効,機密を扱うので、1台のPCの中で動かす,docs/WOM_Start_Here.md,Stand Alone の Windows PC で動かす,
+J6,2026-12-27,有効,失う額が得より大きい案は、選ばない（仮）,docs/design/WOM_Management_Judgment_Principles_v1.0.md,見込みどおりのときの得を超える案は外す,
+J7,2026-12-27,有効,見積もりの幅で順位が入れ替わるなら、引き分け（仮）,docs/design/WOM_Management_Judgment_Principles_v1.0.md,任意の割合を決めずに判定するため,
