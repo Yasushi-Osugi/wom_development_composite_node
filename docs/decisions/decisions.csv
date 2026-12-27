@@ -21,3 +21,5 @@ J9,2026-12-27,有効,ブランドと品質を守れない案は、儲かって�
 J10,2026-12-27,有効,小さく確かめてから、広げる（仮）,docs/design/WOM_Management_Judgment_Principles_v1.0.md,一つの場所で確かめ、分かったことを条件に次へ進む,
 J11,2026-12-27,有効,数字に無い条件を聞くまで、決めない（仮）,docs/design/WOM_Management_Judgment_Principles_v1.0.md,機械は、自分の知らない条件があることに気づけない,
 N16,2026-12-27,有効,事業計画の案は人が選び、機械は問う,docs/design/WOM_Management_Judgment_Principles_v1.0.md,**事業計画の案は、人が選ぶ**,
+N17,2026-12-28,有効,画面は5つ、計画は1つ,requests/WOM_ManagementCockpit_FiveScreens_Design_v0.1.md,5 画面は同じ計算結果の 1 つの入れ物を読む,
+N18,2026-12-28,有効,AIの比率は、仕事の量で数える,requests/WOM_ManagementCockpit_FiveScreens_Design_v0.1.md,**AI の比率は、人数ではなく仕事の量で数える。**,
