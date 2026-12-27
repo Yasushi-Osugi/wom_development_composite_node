@@ -76,6 +76,7 @@ AREAS = {
     "test_finance_increment.py": ("ppc",),
     "test_finance_commitments.py": ("ppc",),
     "test_finance_choose.py": ("ppc",),
+    "test_finance_ask.py": ("ppc",),
     "test_finance_shock.py": ("ppc",),
     "test_ppc_bom_qty.py": ("ppc",),
     "test_ppc_multi_supplier.py": ("ppc",),
