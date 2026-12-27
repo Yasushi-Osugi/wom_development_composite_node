@@ -1,0 +1,2 @@
+cost_item,entity,paid_start_week,paid_end_week,weekly_amount,currency,note,display_name
+planned_output_raise,E_JP,2028-W11,2029-W46,46000,JPY,中・割増 15%（週 46000 円）。仮置き（GPT-MC 見積もり v0.1）,増産の確保費

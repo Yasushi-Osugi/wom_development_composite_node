@@ -1,0 +1,8 @@
+decision_id,value,op,threshold,new_state,reason
+S1,raise_required_funding,gt,premise:raise_fund,見直す,必要な資金{raise_required_funding}が、使える{premise:raise_fund}を超える
+S1,premise:raise_support,eq,no,見直す,増産の応援を続けられない
+S1,base_undelivered,eq,0,見直す,需要が減ると、増産しなくても計画の期間は全部届き、増産の費用{raise_cost}がそのまま損になる
+S2,undelivered_sku:COS_Serum,eq,0,今は不要,この需要なら、計画の期間は全部届く
+H1,premise:ai_ratio,ne,ramp,見直す,AIの比率の前提が「{premise:ai_ratio}」で、計画の「2割から5割へ」と違う
+M1,undelivered,eq,0,見直す,この需要なら全部届く。今の能力でも、発売を早められるかもしれない
+M4,undelivered,eq,0,見直す,この需要なら全部届く。販促を足すと、売上が増えるかもしれない

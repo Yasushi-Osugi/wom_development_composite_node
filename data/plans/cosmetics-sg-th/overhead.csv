@@ -1,0 +1,19 @@
+kind,name,year,value,unit,nature,note
+workload,本社の企画,,4,人分,仮定,人が全部やれば何人分か。期間中は変わらない
+workload,工場の間接,,3,人分,仮定,
+workload,営業の企画,,3,人分,仮定,本部スタッフの企画。販社の管理費（P0 に入っている）とは別
+human_annual_cost,,,8000000,円／人・年,仮定,
+ai_annual_cost,,,2000000,円／1 人分の仕事・年,仮定,
+review_share,,,0.1,割合,仮定,AI の仕事を人が確認する時間の割合
+ai_ratio,ramp,2026,0.2,割合,仮定,
+ai_ratio,ramp,2027,0.3,割合,仮定,
+ai_ratio,ramp,2028,0.4,割合,仮定,
+ai_ratio,ramp,2029,0.5,割合,仮定,
+ai_ratio,keep20,2026,0.2,割合,仮定,
+ai_ratio,keep20,2027,0.2,割合,仮定,
+ai_ratio,keep20,2028,0.2,割合,仮定,
+ai_ratio,keep20,2029,0.2,割合,仮定,
+ai_ratio,none,2026,0,割合,仮定,
+ai_ratio,none,2027,0,割合,仮定,
+ai_ratio,none,2028,0,割合,仮定,
+ai_ratio,none,2029,0,割合,仮定,

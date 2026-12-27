@@ -1,0 +1,11 @@
+premise,premise_label,role,option,option_label,value,default
+demand,需要,results,expected,見込みどおり,,1
+demand,需要,results,minus5,5%減,,
+demand,需要,results,minus20,2割減,,
+ai_ratio,間接部門のAIの比率,ai_ratio,ramp,2割から5割へ,,1
+ai_ratio,間接部門のAIの比率,ai_ratio,keep20,2割のまま,,
+ai_ratio,間接部門のAIの比率,ai_ratio,none,使わない,,
+raise_fund,増産に使える資金,value,5m,500万円,5000000,1
+raise_fund,増産に使える資金,value,6m,600万円,6000000,
+raise_support,増産の応援,value,yes,続けられる,,1
+raise_support,増産の応援,value,no,続けられない,,

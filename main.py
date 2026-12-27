@@ -155,6 +155,17 @@ def run_cockpit_compare(ws=None, base=None, alt=None) -> None:
         sys.exit(1)
 
 
+def run_cockpit_plan(plan=None) -> None:
+    """事業計画の 5 画面（全体・資金・人員とAI・需要・供給。`wom/plan_cockpit/screen.py`）を起動する。"""
+    try:
+        from wom.plan_cockpit.screen import launch
+        launch(plan)
+    except ImportError as e:
+        print(f"Plan cockpit could not start: {e}")
+        print("Install requirements: pip install -r requirements.txt")
+        sys.exit(1)
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Argument parser
 # ──────────────────────────────────────────────────────────────────────
@@ -175,6 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                  "(default: choose a folder)")
     cmp_.add_argument("--base", default=None, help="base case id, e.g. C05")
     cmp_.add_argument("--alt", default=None, help="case id to compare with, e.g. C06")
+    p.add_argument("--cockpit-plan", action="store_true",
+                   help="Open the five-screen cockpit of one business plan (wom/plan_cockpit/screen.py)")
+    p.add_argument("--plan", default=None, help="plan folder for --cockpit-plan, e.g. data/plans/cosmetics-sg-th")
 
     # CLI-only options
     cli = p.add_argument_group("CLI options (only used with --cli)")
@@ -220,6 +234,8 @@ def main():
         run_cockpit()
     elif args.cockpit_compare:
         run_cockpit_compare(args.ws, args.base, args.alt)
+    elif args.cockpit_plan:
+        run_cockpit_plan(args.plan)
     else:
         # Default: GUI
         run_gui()

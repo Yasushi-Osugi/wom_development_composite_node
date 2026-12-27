@@ -1,0 +1,14 @@
+key,value,note
+title,シンガポール・タイの化粧品事業,
+subtitle,事業計画,
+period_start,2026-W37,計画の最初の週（資金の計算の開始週と同じ）
+period_end,2029-W52,計画の最後の週
+currency,JPY,報告通貨
+case,C03,この計画の案（クリームを 88 週だけ増産する）
+base_case,C01,比べる基準の案（増産しない）
+results_premise,demand,計算結果のフォルダを選ぶ前提
+ai_premise,ai_ratio,間接部門の AI の比率を選ぶ前提
+overview_chart_end,2028-W26,全体の画面の資金の線を描く最後の週（最初の約 2 年）
+sku_name:COS_Serum,美容液,
+sku_name:COS_Cream,クリーム,
+footer,架空の会社とデータ。売上・利益・納品・資金は、WOM で計算した値（クリームを 88 週だけ増産する計画。回収 8 週、仕入の支払 4 週の仮定。在庫を持つ費用と税は入れていない）。決める人も仮の割り当て。,
