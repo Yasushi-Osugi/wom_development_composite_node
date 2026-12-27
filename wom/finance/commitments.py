@@ -7,7 +7,7 @@
 入力（案のフォルダの inputs/。どちらも実行の hash・比較の hash に入らない。無ければ何もしない）：
 
   finance_commitments.csv   費用の約束。1 行 ＝ 1 つの費目（cost_item）
-      列：cost_item, kind, start_week, end_week, weekly_amount, currency, stop_weeks, sunk_amount, category,
+      列：cost_item, kind, start_week, end_week, weekly_amount, currency, stop_weeks, cancel_fee, category,
           nature, source, note
       kind = 追加費用   inputs/fixed_cost.csv の行（同じ cost_item）に、やめるときの条件だけを足す。金額・週は
                          fixed_cost.csv が持つので、この行の start_week・end_week・weekly_amount・currency は空にする
@@ -16,7 +16,7 @@
                          category：P0 との関係。台帳の費用の費目名（例 warehouse_cost）なら「P0 に既にある」ので
                          二重として止める。P0 に無いと確かめた費用は not_in_p0 と書く（空欄は止める）
       支払ラグ：前提 pay_lag:<cost_item>（第 1 段の前提の表。ラグは 1 か所）。未設定なら計算しない
-      stop_weeks（やめると決めてから費用が止まるまでの週数）・sunk_amount（戻らない金額。解約金など）：
+      stop_weeks（やめると決めてから費用が止まるまでの週数）・cancel_fee（途中でやめたときだけ追加に払う金額。解約金など。既に払った金額は入れない）：
           空欄は「未設定」。0 としない（やめたときの費用を出さない）
 
   finance_investments.csv   投資。1 行 ＝ 1 件
@@ -25,8 +25,9 @@
       償却は、使用開始週から use_weeks 週で (amount − residual) を均等に割る。損益には償却、資金には支払額
       （支払週に一度）。固定資産の残高 ＝ 支払った額 − 償却の累計。residual が空欄なら「未設定」で計算しない
 
-やめたときの費用 ＝ 週額 ×（気づくまでの週数 ＋ 止まるまでの週数）＋ 戻らない金額。
-上限は、最後まで続けた額 ＋ 戻らない金額（残り週数が短いとき）。気づくまでの週数は入力。
+やめたときの費用 ＝ 週額 ×（気づくまでの週数 ＋ 止まるまでの週数）＋ 解約の追加払い。
+上限は、最後まで続けた額（週額 × 残り週数）。最後まで続ければ解約の追加払いは無いので、上限に足さない
+（GPT-MC君の独立確認 2026-12-27）。気づくまでの週数は入力。
 """
 from __future__ import annotations
 
@@ -45,7 +46,7 @@ from wom.finance.weeks import is_week, week_label, week_ord, week_range
 
 COMMIT_FILE = "finance_commitments.csv"
 INVEST_FILE = "finance_investments.csv"
-COMMIT_COLS = ["cost_item", "kind", "start_week", "end_week", "weekly_amount", "currency", "stop_weeks", "sunk_amount",
+COMMIT_COLS = ["cost_item", "kind", "start_week", "end_week", "weekly_amount", "currency", "stop_weeks", "cancel_fee",
                "category", "nature", "source", "note"]
 INVEST_COLS = ["investment_id", "decide_week", "payment_week", "use_start_week", "use_weeks", "amount", "residual",
                "currency", "nature", "source", "note"]
@@ -101,7 +102,7 @@ def check_commitments(rows: List[dict], fc_rows: List[dict], hq_currency: str,
                       p0_families) -> List[dict]:
     """The commitment rows checked against the case's additional cost rows (fixed_cost.csv) and the families of the
     ledger expense lines already in P0. Raises FinanceError (what / where / how to fix). Each returned row has
-    weekly (float), start, end, stop_weeks / sunk (float or None = 未設定)."""
+    weekly (float), start, end, stop_weeks / cancel fee (float or None = 未設定)."""
     fc = {(r.get("cost_item") or "").strip(): r for r in fc_rows or []}
     out, seen = [], set()
     for i, r in enumerate(rows, start=1):
@@ -116,7 +117,7 @@ def check_commitments(rows: List[dict], fc_rows: List[dict], hq_currency: str,
             raise FinanceError(f"{at}：値の性質 {r['nature']!r} は {list(NATURES)} のどれかにしてください")
         x = dict(r)
         x["stop_weeks_v"] = _num(r["stop_weeks"], f"{at}：stop_weeks", integer=True, allow_blank=True)
-        x["sunk_v"] = _num(r["sunk_amount"], f"{at}：sunk_amount", allow_blank=True)
+        x["cancel_fee_v"] = _num(r["cancel_fee"], f"{at}：cancel_fee", allow_blank=True)
         if r["kind"] == KIND_ADD:
             if item not in fc:
                 raise FinanceError(f"{at}：kind={KIND_ADD} だが、案の追加費用（fixed_cost.csv）に {item} の行がない")
@@ -171,16 +172,17 @@ def fixed_cost_events(rows: List[dict], case: str, horizon_start: str) -> pd.Dat
     return pd.DataFrame(evs, columns=[c for c in EVENT_COLS if c != "event_id"])
 
 
-def stop_cost(weekly: float, notice_weeks: int, stop_weeks: Optional[float], sunk: Optional[float],
+def stop_cost(weekly: float, notice_weeks: int, stop_weeks: Optional[float], fee: Optional[float],
               remaining_weeks: int) -> dict:
-    """やめたときの費用 ＝ 週額 ×（気づくまで ＋ 止まるまで）＋ 戻らない金額。上限は 週額 × 残り週数 ＋ 戻らない金額
-    （最後まで続けた額で頭打ち）。止まるまでの週数・戻らない金額が未設定なら値を出さない（0 としない）。"""
-    if stop_weeks is None or sunk is None:
-        miss = [n for n, v in (("止まるまでの週数", stop_weeks), ("戻らない金額", sunk)) if v is None]
+    """やめたときの費用 ＝ 週額 ×（気づくまで ＋ 止まるまで）＋ 解約の追加払い。上限は 週額 × 残り週数
+    （最後まで続けた額で頭打ち。解約しないので追加払いは無い）。止まるまでの週数・解約の追加払いが未設定なら値を出さない（0 としない）。"""
+    if stop_weeks is None or fee is None:
+        miss = [n for n, v in (("止まるまでの週数", stop_weeks), ("解約の追加払い", fee)) if v is None]
         return {"value": None, "status": UNSET, "missing": miss}
-    run = min(notice_weeks + int(stop_weeks), int(remaining_weeks))
-    return {"value": weekly * run + sunk, "status": "計算した", "missing": [], "weeks_paid": run,
-            "capped": notice_weeks + int(stop_weeks) > remaining_weeks}
+    run, to_end = notice_weeks + int(stop_weeks), weekly * int(remaining_weeks)
+    capped = run >= remaining_weeks or weekly * run + fee > to_end        # やめるより、最後まで続けるほうが安いか同じ
+    return {"value": to_end if capped else weekly * run + fee, "status": "計算した", "missing": [],
+            "weeks_paid": int(remaining_weeks) if capped else run, "capped": capped}
 
 
 def commitment_table(rows: List[dict], notice_weeks: Optional[int]) -> pd.DataFrame:
@@ -191,12 +193,12 @@ def commitment_table(rows: List[dict], notice_weeks: Optional[int]) -> pd.DataFr
         r = {"cost_item": x["cost_item"], "kind": x["kind"], "start_week": x["start"], "end_week": x["end"],
              "weekly_amount": x["weekly_v"], "weeks": x["weeks_v"], "amount_to_end": full,
              "stop_weeks": UNSET if x["stop_weeks_v"] is None else int(x["stop_weeks_v"]),
-             "sunk_amount": UNSET if x["sunk_v"] is None else x["sunk_v"], "notice_weeks": notice_weeks,
+             "cancel_fee": UNSET if x["cancel_fee_v"] is None else x["cancel_fee_v"], "notice_weeks": notice_weeks,
              "nature": x["nature"], "source": x["source"]}
         if notice_weeks is None:
             r.update(stop_cost=None, stop_cost_status="気づくまでの週数が未入力")
         else:
-            s = stop_cost(x["weekly_v"], notice_weeks, x["stop_weeks_v"], x["sunk_v"], x["weeks_v"])
+            s = stop_cost(x["weekly_v"], notice_weeks, x["stop_weeks_v"], x["cancel_fee_v"], x["weeks_v"])
             r.update(stop_cost=s["value"], stop_cost_status=s["status"] + (
                 "（" + "・".join(s["missing"]) + "）" if s["missing"] else ("（最後まで続けた額で頭打ち）"
                                                                           if s.get("capped") else "")))

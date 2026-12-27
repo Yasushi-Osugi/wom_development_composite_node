@@ -118,7 +118,7 @@ def scope_rows(results, params_rows):
             for x in s.get("commitments", []):
                 add(c, "費用の約束（段 2）", x["cost_item"], x["weeks_v"], x["weekly_v"] * x["weeks_v"],
                     value=f"{x['kind']}・{x['start']}〜{x['end']}・週額 {x['weekly']}・止まるまで "
-                          f"{x['stop_weeks'] or '未設定'} 週・戻らない金額 {x['sunk_amount'] or '未設定'}",
+                          f"{x['stop_weeks'] or '未設定'} 週・解約の追加払い {x['cancel_fee'] or '未設定'}",
                     nature=x["nature"], source=x["source"],
                     reason="金額は fixed_cost.csv（やめる条件だけをここに）" if x["kind"] == "追加費用"
                     else "まだ P0 に入っていない固定費")

@@ -13,10 +13,10 @@ INV = {"investment_id": "INV1", "decide_week": "2027-W08", "payment_week": "2027
        "use_weeks": "52", "amount": "1040000", "residual": "0", "currency": "JPY", "nature": "仮定", "source": "試験",
        "note": ""}
 FIXED = {"cost_item": "rent", "kind": "固定費", "start_week": "2027-W01", "end_week": "2027-W04",
-         "weekly_amount": "1000", "currency": "JPY", "stop_weeks": "2", "sunk_amount": "0", "category": "not_in_p0",
+         "weekly_amount": "1000", "currency": "JPY", "stop_weeks": "2", "cancel_fee": "0", "category": "not_in_p0",
          "nature": "仮定", "source": "試験", "note": ""}
 TERMS = {"cost_item": "planned_output_raise", "kind": "追加費用", "start_week": "", "end_week": "", "weekly_amount": "",
-         "currency": "", "stop_weeks": "4", "sunk_amount": "100000", "category": "", "nature": "仮定", "source": "試験",
+         "currency": "", "stop_weeks": "4", "cancel_fee": "100000", "category": "", "nature": "仮定", "source": "試験",
          "note": ""}
 
 
@@ -55,7 +55,9 @@ def test_b3_stop_cost_and_its_cap():
     s = CM.stop_cost(46000, 8, 4, 100000, remaining_weeks=88)
     assert s["value"] == pytest.approx(652000) and not s["capped"]
     s = CM.stop_cost(46000, 8, 4, 100000, remaining_weeks=5)
-    assert s["value"] == pytest.approx(46000 * 5 + 100000) and s["capped"]   # 最後まで続けた額で頭打ち
+    assert s["value"] == pytest.approx(230000) and s["capped"]   # 最後まで続けた額で頭打ち（解約の追加払いは無い。GPT-MC君の値）
+    s = CM.stop_cost(46000, 8, 4, 100000, remaining_weeks=13)
+    assert s["value"] == pytest.approx(598000) and s["capped"]   # 解約（652,000）より、続けるほうが安い
     r = res(ALT, fc=[dict(RAISE, paid_start_week="2027-W01", paid_end_week="2027-W20")], commits=[TERMS], notice=8)
     t = r["commitment_table"].iloc[0]
     assert t.stop_cost == pytest.approx(100000 * 12 + 100000) and t.amount_to_end == pytest.approx(2000000)
@@ -68,9 +70,9 @@ def test_b4_a_cost_already_in_p0_stops_as_double():
 
 
 def test_b5_blank_stop_weeks_or_residual_is_unset_not_zero():
-    r = res(ALT, commits=[dict(FIXED, stop_weeks="", sunk_amount="")], notice=8, **{"pay_lag:rent": 0})
+    r = res(ALT, commits=[dict(FIXED, stop_weeks="", cancel_fee="")], notice=8, **{"pay_lag:rent": 0})
     t = r["commitment_table"].iloc[0]
-    assert t.stop_weeks == "未設定" and t.sunk_amount == "未設定" and t.stop_cost is None
+    assert t.stop_weeks == "未設定" and t.cancel_fee == "未設定" and t.stop_cost is None
     assert t.stop_cost_status.startswith("未設定")
     r = res([], invs=[dict(INV, residual="")])
     assert not r["computed"] and any("残存額が未設定" in x for x in r["reasons"])

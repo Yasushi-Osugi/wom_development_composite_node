@@ -5,7 +5,7 @@
 
 <作業> は段 1 の試行を済ませた ws_100（C02・C03 に増産の確保費 週 46,000 円）。この道具は：
   1. 作業を <出力>/ws に写す（元の作業は触らない）
-  2. 写しの C02・C03 に inputs/finance_commitments.csv（増産の確保費のやめる条件：止まるまで 4 週・戻らない金額
+  2. 写しの C02・C03 に inputs/finance_commitments.csv（増産の確保費のやめる条件：止まるまで 4 週・解約の追加払い
      100,000 円。金額と週は fixed_cost.csv のまま）を置き、C03 に例の投資と固定費（finance_investments.csv・
      固定費 1 行）を置いた写し C03 も別の出力で試す
   3. 置く前と後で、実行の hash（input_hashes）と比較の hash（fixed_cost_hash）が変わらないことを確かめる
@@ -33,11 +33,11 @@ if os.path.exists(WS):
 shutil.copytree(SRC_WS, WS)
 SRC = "試行の仮定（依頼書 段 2 の例）"
 TERMS = {"cost_item": "planned_output_raise", "kind": "追加費用", "start_week": "", "end_week": "", "weekly_amount": "",
-         "currency": "", "stop_weeks": "4", "sunk_amount": "100000", "category": "", "nature": "仮定", "source": SRC,
+         "currency": "", "stop_weeks": "4", "cancel_fee": "100000", "category": "", "nature": "仮定", "source": SRC,
          "note": "金額と週は fixed_cost.csv"}
 FIXED = {"cost_item": "line_rent", "kind": "固定費", "start_week": "2028-W11", "end_week": "2029-W46",
-         "weekly_amount": "5000", "currency": "JPY", "stop_weeks": "", "sunk_amount": "", "category": "not_in_p0",
-         "nature": "仮定", "source": SRC, "note": "増産のラインの賃料（例）。止まるまでの週数・戻らない金額は未設定"}
+         "weekly_amount": "5000", "currency": "JPY", "stop_weeks": "", "cancel_fee": "", "category": "not_in_p0",
+         "nature": "仮定", "source": SRC, "note": "増産のラインの賃料（例）。止まるまでの週数・解約の追加払いは未設定"}
 INV = {"investment_id": "INV_LINE", "decide_week": "2028-W01", "payment_week": "2028-W05", "use_start_week": "2028-W11",
        "use_weeks": "88", "amount": "1040000", "residual": "0", "currency": "JPY", "nature": "仮定", "source": SRC,
        "note": "増産のライン設備（例）"}
