@@ -20,8 +20,9 @@ def test_tables_and_quotes_are_sound():
 
 @pytest.mark.parametrize("day,expected", [
     ("2026-11-12", set()), ("2026-11-16", set()),
-    ("2026-11-17", {"N07"}), ("2026-12-19", {"N07"}),
-    ("2026-12-20", {"N06", "N07"}),
+    ("2026-11-17", {"N07"}), ("2026-11-23", {"N07", "N11"}),
+    ("2026-12-19", {"N07", "N11"}), ("2026-12-20", {"N06", "N07", "N11"}),
+    ("2026-12-27", set()),
 ])
 def test_missed_reviews_appear_on_the_day_the_premise_changed(day, expected):
     assert ids(day) == expected
@@ -32,6 +33,7 @@ def test_a_recorded_review_clears_the_warning_only_from_its_day():
     net["reviews"].append({"decision_id": "N06", "reviewed_on": "2026-12-22", "result": "", "source": ""})
     assert "N06" in ids("2026-12-21", net=net)
     assert "N06" not in ids("2026-12-22", net=net)
+    assert "N06" not in ids("2026-12-22", "確かめる", net)
 
 
 def test_superseded_decision_flags_what_rests_on_it():
@@ -63,4 +65,17 @@ def test_bad_rows_are_reported(table, field, value):
 def test_circular_links_do_not_hang():
     net = copy.deepcopy(NET)
     net["links"].append(dict(net["links"][2], link_id="LX", from_id="N06", to_id="N07"))
-    assert dn.check(net, "2026-12-27")["影響"]
+    assert dn.check(net, "2026-12-20")["影響"]
+
+
+def test_raise_decision_is_flagged_when_it_exceeds_the_funds():
+    """WOM の計算結果につなぐ 1 本：資金枠を超えたら、増産の判断を見直す。"""
+    net = copy.deepcopy(NET)
+    net["premise_states"].append({"premise_id": "P09", "since": "2026-12-28", "state": "枠を超える"})
+    assert "N11" in ids("2026-12-28", net=net)
+    net["premise_states"][-1]["state"] = "枠内"
+    assert "N11" not in ids("2026-12-28", net=net)
+
+
+def test_unknown_funds_stay_on_the_list_until_computed():
+    assert ("N11", "L17") in {x[:2] for x in dn.check(NET, "2026-12-27")["確かめる"]}

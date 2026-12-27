@@ -105,7 +105,7 @@ def check(net, as_of):
                 if st and st["since"] > last:
                     out["見直す"].append((src, l["link_id"], st["since"],
                                        f"{name[to]} → {st['state']}（{st['since']}）"))
-                else:
+                elif not (st and st["since"] > dec[src]["decided_on"]):   # 変化の後に見直し済みなら出さない
                     out["確かめる"].append((src, l["link_id"], "",
                                         f"{name[to]} → {st['state'] if st else '記録なし'}"))
             elif to in replaced and replaced[to]["since"] > last:
@@ -159,7 +159,7 @@ def mermaid(net):
     for p in net["premises"]:
         lines.append(f'  {p["premise_id"]}(["{p["premise_id"]} {p["one_line"]}"])')
     for l in net["links"]:
-        arrow = "-->" if l["basis"] == "原文" else "-.->"
+        arrow = "-->" if l["basis"] != "案" else "-.->"
         lines.append(f'  {l["from_id"]} {arrow}|{l["link_type"]}| {l["to_id"]}')
     return "\n".join(lines)
 
