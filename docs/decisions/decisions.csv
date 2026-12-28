@@ -25,3 +25,4 @@ N17,2026-12-28,有効,画面は5つ、計画は1つ,requests/WOM_ManagementCockp
 N18,2026-12-28,有効,AIの比率は、仕事の量で数える,requests/WOM_ManagementCockpit_FiveScreens_Design_v0.1.md,**AI の比率は、人数ではなく仕事の量で数える。**,
 N19,2026-12-28,有効,画面は、実機で見ながら少しずつ直す,requests/WOM_ManagementCockpit_FiveScreens_Stage2_Design_v0.1.md,**画面は、実機で見ながら少しずつ直す。**,
 N20,2026-12-28,有効,コックピットは、開くたびに計画を回してPSIを読む,requests/WOM_ManagementCockpit_FiveScreens_Stage3_Design_v0.1.md,**コックピットは、エンジンの PSI を、開くたびに計画を回して、そのまま読む。**,
+N21,2026-12-28,有効,地域とCFOの数字の定義は、GPT-MC君の推奨一式で採る,docs/design/drafts/WOM_ManagementCockpit_CFOView_GPTMC_v0.1.md,**§9 の 9 件は、推奨一式で採る。**,
