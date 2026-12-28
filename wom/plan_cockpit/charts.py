@@ -14,6 +14,11 @@
     draw_stack           需要：販路ごとの売上・粗利（四半期の積み上げ）
 
 新しい図は、ここに関数を 1 つ足し、screen.py の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
+
+前提の切り替えを速くするための形（段3 の直し 3）：軸・目盛・凡例は、前提で変わらない。`_begin(fig, key, 作り方)` に、軸と
+目盛を決めるもの（目盛の範囲・四半期・系列の名前など）を全部 key として渡すと、key が前と同じなら軸を残して中身だけを消す。
+軸・目盛・凡例は、返り値の fresh が真のときだけ設定する。描き終えたら `_done(fig, key)`。棒は 1 本ずつの部品にせず、
+まとめて 1 つの部品で描く（`_rects`）。
 """
 from __future__ import annotations
 
@@ -61,18 +66,54 @@ def _alpha(i: int, end: Optional[int]) -> float:
     return END_ALPHA if i == end else 1.0
 
 
+def _begin(fig: Figure, key, make):
+    """(軸の並び, 新しく作ったか)。軸と目盛を決める key が前と同じなら、軸を残して中身だけを消す。"""
+    same = getattr(fig, "_frame_key", None) == key
+    fig._frame_key = None                        # 描き終えるまで（途中で止まったら、次は作り直す）
+    if not same:
+        fig.clear()
+        return make(), True
+    for ax in fig.axes:
+        for a in [*ax.lines, *ax.patches, *ax.collections, *ax.texts]:
+            a.remove()
+    return list(fig.axes), False
+
+
+def _done(fig: Figure, key):
+    fig._frame_key = key
+
+
+def _one(fig: Figure):
+    return lambda: [fig.add_subplot(111)]
+
+
+def _key(name: str, *parts) -> str:
+    return repr((name,) + parts)
+
+
+def _rects(ax, values, bottom, **kw):
+    """幅 0.72 の棒を、まとめて 1 つの部品で描く（目盛の範囲は、描く関数が決める）。"""
+    from matplotlib.collections import PolyCollection
+    b = [0.0] * len(values) if bottom is None else bottom
+    ax.add_collection(PolyCollection(
+        [[(i - 0.36, y), (i + 0.36, y), (i + 0.36, y + v), (i - 0.36, y + v)] for i, (v, y) in enumerate(zip(values, b))],
+        **kw), autolim=False)
+
+
 def _bars(ax, values, colors, end, bottom=None):
     """棒を 1 回で描く（計画の終わりの四半期は薄く）。colors は 1 色か、棒ごとの色。"""
     from matplotlib.colors import to_rgba
     n = len(values)
     cs = [colors] * n if isinstance(colors, str) else list(colors)
-    ax.bar(range(n), values, bottom=bottom, width=0.72, zorder=3,
-           color=[to_rgba(c, _alpha(i, end)) for i, c in enumerate(cs)])
+    _rects(ax, values, bottom, zorder=3, linewidths=0, facecolors=[to_rgba(c, _alpha(i, end)) for i, c in enumerate(cs)])
 
 
-def _outline(ax, x, h, bottom=None):
-    ax.bar(x, h, bottom=bottom, width=0.72, facecolor="none", edgecolor=BASE, linestyle=(0, (3, 2)), linewidth=1.1,
-           zorder=4)
+def _outline(ax, h):
+    """最初の前提の点線の枠。点線は、まとめて描くと点の位置が少しずれるので、1 本ずつの部品にする。"""
+    from matplotlib.patches import Rectangle
+    for i, v in enumerate(h):
+        ax.add_artist(Rectangle((i - 0.36, 0), 0.72, v, facecolor="none", edgecolor=BASE, linestyle=(0, (3, 2)),
+                                linewidth=1.1, zorder=4))
 
 
 def _numbers(ax, values, baseline=None):
@@ -94,6 +135,7 @@ def _cap_step(ax, cap):
 
 def no_data(fig: Figure, text: str = "数字を出せません（理由は見出し）"):
     fig.clear()
+    fig._frame_key = None
     ax = fig.add_subplot(111)
     ax.axis("off")
     ax.text(0.5, 0.5, text, ha="center", va="center", color=GRAY, wrap=True)
@@ -108,8 +150,8 @@ def _month_ticks(weeks: List[str], month_fn, only_jan=True):
 def draw_cash_overview(fig: Figure, ch: Optional[dict], month_fn):
     if not ch:
         return no_data(fig)
-    fig.clear()
-    ax = fig.add_subplot(111)
+    key = _key("cash_overview", ch["weeks"], ch["ylim"]) if ch.get("ylim") else None   # 目盛が固定のときだけ、軸を残す
+    (ax,), fresh = _begin(fig, key, _one(fig))
     w = ch["weeks"]
     x = list(range(len(w)))
     main = [v / 1e4 for v in ch["main"]]
@@ -131,21 +173,23 @@ def draw_cash_overview(fig: Figure, ch: Optional[dict], month_fn):
         i = w.index(m["week"])
         ax.axvline(i, color="#999999", linestyle=":", linewidth=1)
         ax.text(i + 1, hi - (hi - lo) * (0.04 + 0.09 * (k % 2)), m["label"], fontsize=9, va="top")
-    ticks = _month_ticks(w, month_fn)
-    ax.set_xticks(ticks)
-    ax.set_xticklabels([month_fn(w[i]) for i in ticks], fontsize=9)
-    ax.set_yticks([0])
-    ax.set_yticklabels(["0"], fontsize=9)
-    _clean(ax)
-    ax.set_xlim(-1, len(w) + 1)
-    fig.subplots_adjust(left=0.05, right=0.98, top=0.97, bottom=0.10)
+    if fresh:
+        ticks = _month_ticks(w, month_fn)
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([month_fn(w[i]) for i in ticks], fontsize=9)
+        ax.set_yticks([0])
+        ax.set_yticklabels(["0"], fontsize=9)
+        _clean(ax)
+        ax.set_xlim(-1, len(w) + 1)
+        fig.subplots_adjust(left=0.05, right=0.98, top=0.97, bottom=0.10)
+    _done(fig, key)
 
 
 def draw_cash_full(fig: Figure, ch: Optional[dict], month_fn):
     if not ch:
         return no_data(fig)
-    fig.clear()
-    ax = fig.add_subplot(111)
+    key = _key("cash_full", ch["weeks"], ch["ylim"]) if ch.get("ylim") else None
+    (ax,), fresh = _begin(fig, key, _one(fig))
     w = ch["weeks"]
     x = list(range(len(w)))
     b = [v / 1e4 for v in ch["before"]]
@@ -170,8 +214,10 @@ def draw_cash_full(fig: Figure, ch: Optional[dict], month_fn):
     for yv, label, color, weight in ends:
         ax.annotate(label.replace("　", "\n", 1), (len(w) - 1, yv), xytext=(8, 0), textcoords="offset points",
                     color=color, fontsize=10, fontweight=weight, ha="left", va="center", annotation_clip=False)
-    ax.set_xlim(-2, len(w) * 1.36)
     ax.axhline(0, color="#222", linewidth=0.9)
+    if not fresh:
+        return _done(fig, key)
+    ax.set_xlim(-2, len(w) * 1.36)
     jan = [i for i in range(1, len(w)) if month_fn(w[i]).endswith("年1月") and month_fn(w[i]) != month_fn(w[i - 1])]
     ticks = sorted({0, len(w) - 1} | ({min(jan, key=lambda i: abs(i - len(w) / 2))} if jan else set()))
     ax.set_xticks(ticks)
@@ -179,23 +225,26 @@ def draw_cash_full(fig: Figure, ch: Optional[dict], month_fn):
     ax.yaxis.set_major_formatter(lambda v, _p: "0" if abs(v) < 1 else f"{v / 1e4:g}億")
     _clean(ax)
     fig.subplots_adjust(left=0.06, right=0.98, top=0.97, bottom=0.12)
+    _done(fig, key)
 
 
 # ── モノ ──────────────────────────────────────────────────────────────
 def draw_goods_overview(fig: Figure, gg: dict):
     if not gg or not gg.get("computed"):
         return no_data(fig, "モノの数字を出せません\n" + "／".join((gg or {}).get("reasons", [])))
-    fig.clear()
     n = len(gg["labels"])
     end = gg["end"]
-    gs = fig.add_gridspec(3, 1, height_ratios=[3.2, 1.6, 2.4], hspace=0.38)
-    a1, a2, a3 = (fig.add_subplot(gs[i]) for i in range(3))
+    key = _key("goods", n, gg["ticks"], gg["ylim"])
+
+    def make():
+        gs = fig.add_gridspec(3, 1, height_ratios=[3.2, 1.6, 2.4], hspace=0.38)
+        return [fig.add_subplot(gs[i]) for i in range(3)]
+    (a1, a2, a3), fresh = _begin(fig, key, make)
     base = gg.get("baseline")
     _bars(a1, gg["demand_pw"], [RED_L if o else TEAL_L for o in gg["over"]], end)
     if base:
-        _outline(a1, range(n), base["demand_pw"])
+        _outline(a1, base["demand_pw"])
     _cap_step(a1, gg["cap_pw"])
-    a1.set_ylim(0, gg["ylim"]["pw"])
     a1.text(-0.4, gg["cap_pw"][0], gg["cap_label"], va="bottom", fontsize=9, fontweight="bold")
     a1.text(1.0, 1.0, gg["demand_label"], transform=a1.transAxes, ha="right", va="bottom", fontsize=9,
             fontweight="bold", color=RED if any(gg["over"]) else GRAY)
@@ -211,17 +260,20 @@ def draw_goods_overview(fig: Figure, gg: dict):
         bx = [i for i, u in enumerate(base["util"]) if u is not None]
         a2.plot(bx, [base["util"][i] for i in bx], color=BASE, linestyle=(0, (3, 2)), linewidth=1.4, zorder=2)
     a2.axhline(100, color="#cccccc", linewidth=0.8)
-    a2.set_ylim(0, gg["ylim"]["util"])
-    a2.set_yticks([0, 100])
-    a2.set_yticklabels(["0", "100%"], fontsize=8)
     a2.text(0.0, 1.02, "工場の稼働率", transform=a2.transAxes, fontsize=9, fontweight="bold")
     _end(a2, end)
     _bars(a3, gg["inv"], BLUE, end)
     if base:
-        _outline(a3, range(n), base["inv"])
-    a3.set_ylim(0, gg["ylim"]["inv"])
+        _outline(a3, base["inv"])
     a3.text(0.0, 1.02, gg["inv_label"], transform=a3.transAxes, fontsize=9, fontweight="bold", color=BLUE)
     _end(a3, end, label=True)
+    if not fresh:
+        return _done(fig, key)
+    a1.set_ylim(0, gg["ylim"]["pw"])
+    a2.set_ylim(0, gg["ylim"]["util"])
+    a2.set_yticks([0, 100])
+    a2.set_yticklabels(["0", "100%"], fontsize=8)
+    a3.set_ylim(0, gg["ylim"]["inv"])
     for ax in (a1, a2, a3):
         _clean(ax)
         _xticks(ax, gg["ticks"], n)
@@ -230,43 +282,53 @@ def draw_goods_overview(fig: Figure, gg: dict):
     a1.set_xticklabels([])
     a2.set_xticklabels([])
     fig.subplots_adjust(left=0.06, right=0.98, top=0.93, bottom=0.08)
+    _done(fig, key)
 
 
 def draw_balance(fig: Figure, b: dict):
     items = b["items"]
-    fig.clear()
     if not items:
         return no_data(fig)
     n = len(b["items"][0]["demand_pw"])
     end = b["end"]
-    gs = fig.add_gridspec(2, len(items), height_ratios=[3, 2.2], hspace=0.45, wspace=0.12)
+    key = _key("balance", n, b["ticks"], b["ylim"], [it["name"] for it in items])
+
+    def make():
+        gs = fig.add_gridspec(2, len(items), height_ratios=[3, 2.2], hspace=0.45, wspace=0.12)
+        return [fig.add_subplot(gs[i, k]) for k in range(len(items)) for i in (0, 1)]
+    axes, fresh = _begin(fig, key, make)
     for k, it in enumerate(items):
-        a1, a2 = fig.add_subplot(gs[0, k]), fig.add_subplot(gs[1, k])
+        a1, a2 = axes[2 * k], axes[2 * k + 1]
         dc = list(zip(it["demand_pw"], it["cap_pw"]))
         _bars(a1, [min(dv, cv) for dv, cv in dc], TEAL_L, end)
         _bars(a1, [max(dv - cv, 0.0) if dv > cv + 1e-9 else 0.0 for dv, cv in dc], RED_L, end,
               bottom=[cv for _dv, cv in dc])
         if it.get("baseline"):
-            _outline(a1, range(n), it["baseline"]["demand_pw"])
+            _outline(a1, it["baseline"]["demand_pw"])
         _cap_step(a1, it["cap_pw"])
-        a1.set_ylim(0, b["ylim"]["pw"])
-        a1.set_title(it["name"], loc="left", fontsize=11, fontweight="bold", pad=22)
         a1.text(0.0, 1.03, it["status"], transform=a1.transAxes, fontsize=9, color=RED if it["alert"] else GRAY)
         a1.text(1.0, 1.03, it["demand_label"], transform=a1.transAxes, ha="right", fontsize=9, fontweight="bold",
                 color=RED if it["alert"] else GRAY)
         a1.text(-0.4, it["cap_pw"][0], it["cap_label"], va="bottom", fontsize=8, fontweight="bold")
         _bars(a2, it["inv"], BLUE, end)
         if it.get("baseline"):
-            _outline(a2, range(n), it["baseline"]["inv"])
-        a2.set_ylim(0, b["ylim"]["inv"])
+            _outline(a2, it["baseline"]["inv"])
         a2.text(0.0, 1.02, it["inv_label"], transform=a2.transAxes, fontsize=9, fontweight="bold", color=BLUE)
+        for ax in (a1, a2):
+            _end(ax, end)
+        if not fresh:
+            continue
+        a1.set_ylim(0, b["ylim"]["pw"])
+        a1.set_title(it["name"], loc="left", fontsize=11, fontweight="bold", pad=22)
+        a2.set_ylim(0, b["ylim"]["inv"])
         for ax in (a1, a2):
             _clean(ax)
             ax.set_yticks([])
             _xticks(ax, b["ticks"], n, narrow=len(items) > 1)
-            _end(ax, end)
         a1.set_xticklabels([])
-    fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.08)
+    if fresh:
+        fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.08)
+    _done(fig, key)
 
 
 def _legend(ax, names: List[str], colors: List[str]):
@@ -276,11 +338,14 @@ def _legend(ax, names: List[str], colors: List[str]):
 
 
 def draw_util_ship(fig: Figure, u: dict):
-    fig.clear()
     n = len(u["labels"])
     end = u["end"]
-    gs = fig.add_gridspec(2, 1, height_ratios=[1.6, 2.6], hspace=0.35)
-    a1, a2 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+    key = _key("util_ship", n, u["ticks"], u["ylim"], [s["name"] for s in u["series"]])
+
+    def make():
+        gs = fig.add_gridspec(2, 1, height_ratios=[1.6, 2.6], hspace=0.35)
+        return [fig.add_subplot(gs[0]), fig.add_subplot(gs[1])]
+    (a1, a2), fresh = _begin(fig, key, make)
     cols = SERIES[:len(u["series"])]
     for s, c in zip(u["series"], cols):
         xs = [i for i, v in enumerate(s["util"]) if v is not None]
@@ -291,32 +356,36 @@ def draw_util_ship(fig: Figure, u: dict):
         bx = [i for i, v in enumerate(u["baseline"]["util_total"]) if v is not None]
         a1.plot(bx, [u["baseline"]["util_total"][i] for i in bx], color=BASE, linestyle=(0, (3, 2)), linewidth=1.4)
     a1.axhline(100, color="#cccccc", linewidth=0.8)
-    a1.set_ylim(0, u["ylim"]["util"])
-    a1.set_yticks([0, 100])
-    a1.set_yticklabels(["0", "100%"], fontsize=8)
     a1.text(0.0, 1.04, "稼働率（黒は合計）", transform=a1.transAxes, fontsize=9, fontweight="bold")
     bottom = [0.0] * n
     for s, c in zip(u["series"], cols):
         _bars(a2, s["ship"], c, end, bottom=bottom)
         bottom = [a + b for a, b in zip(bottom, s["ship"])]
     if u.get("baseline"):
-        _outline(a2, range(n), u["baseline"]["ship_total"])
-    a2.set_ylim(0, u["ylim"]["ship"])
+        _outline(a2, u["baseline"]["ship_total"])
     _numbers(a2, bottom, u["baseline"]["ship_total"] if u.get("baseline") else None)
+    for ax in (a1, a2):
+        _end(ax, end)
+    if not fresh:
+        return _done(fig, key)
+    a1.set_ylim(0, u["ylim"]["util"])
+    a1.set_yticks([0, 100])
+    a1.set_yticklabels(["0", "100%"], fontsize=8)
+    a2.set_ylim(0, u["ylim"]["ship"])
     _legend(a2, [f"工場の出荷　{s['name']}" for s in u["series"]], cols)
     for ax in (a1, a2):
         _clean(ax)
         _xticks(ax, u["ticks"], n)
-        _end(ax, end)
     a2.set_yticks([])
     a1.set_xticklabels([])
     fig.subplots_adjust(left=0.06, right=0.99, top=0.92, bottom=0.08)
+    _done(fig, key)
 
 
 def draw_factory_gp(fig: Figure, fg: dict):
-    fig.clear()
-    ax = fig.add_subplot(111)
     n = len(fg["labels"])
+    key = _key("factory_gp", n, fg["ticks"], fg["ylim"], [s["name"] for s in fg["series"]])
+    (ax,), fresh = _begin(fig, key, _one(fig))
     end = fg["end"]
     cols = SERIES[:len(fg["series"])]
     bottom = [0.0] * n
@@ -324,23 +393,25 @@ def draw_factory_gp(fig: Figure, fg: dict):
         _bars(ax, s["gp"], c, end, bottom=bottom)
         bottom = [a + b for a, b in zip(bottom, s["gp"])]
     if fg.get("baseline"):
-        _outline(ax, range(n), fg["baseline"]["gp_total"])
+        _outline(ax, fg["baseline"]["gp_total"])
     _numbers(ax, bottom, fg["baseline"]["gp_total"] if fg.get("baseline") else None)
-    ax.set_ylim(0, fg["ylim"])
-    _legend(ax, [s["name"] for s in fg["series"]], cols)
-    _clean(ax)
-    ax.set_yticks([])
-    _xticks(ax, fg["ticks"], n)
     _end(ax, end, label=True)
-    fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+    if fresh:
+        ax.set_ylim(0, fg["ylim"])
+        _legend(ax, [s["name"] for s in fg["series"]], cols)
+        _clean(ax)
+        ax.set_yticks([])
+        _xticks(ax, fg["ticks"], n)
+        fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+    _done(fig, key)
 
 
 def draw_waterfall(fig: Figure, wf: dict):
     if not wf.get("computed"):
         return no_data(fig, "／".join(wf.get("reasons", [])))
-    fig.clear()
-    ax = fig.add_subplot(111)
     rows = wf["rows"]
+    key = _key("waterfall", wf["xmax"], [r["label"] for r in rows])
+    (ax,), fresh = _begin(fig, key, _one(fig))
     y = list(range(len(rows)))[::-1]
     run = 0.0
     for yy, r in zip(y, rows):
@@ -351,41 +422,46 @@ def draw_waterfall(fig: Figure, wf: dict):
         else:
             ax.barh(yy, v, left=run, color=BLUE if r["kind"] == "overhead" else COST, height=0.62)
             run += v
+    xmax = wf["xmax"]
+    for yy, r in zip(y, rows):
+        ax.text(xmax * 1.16, yy, r["text"], ha="right", va="center", fontsize=10,
+                fontweight="bold" if r["kind"] == "total" else "normal")
+    if not fresh:
+        return _done(fig, key)
     ax.set_yticks(y)
     ax.set_yticklabels([r["label"] for r in rows], fontsize=10)
     for t in ax.get_yticklabels():
         if t.get_text() in (rows[0]["label"], rows[-1]["label"]):
             t.set_fontweight("bold")
-    xmax = wf["xmax"]
-    for yy, r in zip(y, rows):
-        ax.text(xmax * 1.16, yy, r["text"], ha="right", va="center", fontsize=10,
-                fontweight="bold" if r["kind"] == "total" else "normal")
     ax.set_xlim(0, xmax * 1.16)
     ax.set_xticks([])
     for s in ("top", "right", "bottom", "left"):
         ax.spines[s].set_visible(False)
     ax.tick_params(length=0)
     fig.subplots_adjust(left=0.26, right=0.98, top=0.98, bottom=0.03)
+    _done(fig, key)
 
 
 def draw_stack(fig: Figure, d: dict):
-    fig.clear()
-    ax = fig.add_subplot(111)
     n = len(d["labels"])
+    key = _key("stack", n, d["ticks"], d["ylim"], [s["name"] for s in d["series"]])
+    (ax,), fresh = _begin(fig, key, _one(fig))
     cols = SERIES[:len(d["series"])]
     bottom = [0.0] * n
     for s, c in zip(d["series"], cols):
-        ax.bar(range(n), s["values"], bottom=bottom, width=0.72, color=c, zorder=3)
+        _bars(ax, s["values"], c, None, bottom=bottom)
         bottom = [a + b for a, b in zip(bottom, s["values"])]
     if d.get("baseline") is not None:
-        _outline(ax, range(n), d["baseline"])
+        _outline(ax, d["baseline"])
     _numbers(ax, bottom, d.get("baseline"))
-    ax.set_ylim(0, d["ylim"])
-    _legend(ax, [s["name"] for s in d["series"]], cols)
-    _clean(ax)
-    ax.set_yticks([])
-    _xticks(ax, d["ticks"], n)
-    fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+    if fresh:
+        ax.set_ylim(0, d["ylim"])
+        _legend(ax, [s["name"] for s in d["series"]], cols)
+        _clean(ax)
+        ax.set_yticks([])
+        _xticks(ax, d["ticks"], n)
+        fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+    _done(fig, key)
 
 
 # ── 数量編（段3 §4.1） ─────────────────────────────────────────────────
@@ -408,7 +484,7 @@ def _runs(idx: List[int]) -> List[list]:
 def draw_quantity(fig: Figure, q: dict, p: dict):
     """数量編の 1 段。lot の目盛は 1 本。赤い週は、週末の未納がある週。段の左右の余白は同じ（週がそろう）。"""
     from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
+    from matplotlib.patches import Patch, StepPatch
     from matplotlib.ticker import MaxNLocator
     n = len(q["weeks"])
     frame = (n, tuple(tuple(t) for t in q["ticks"]), p.get("ylim"))
@@ -429,7 +505,8 @@ def draw_quantity(fig: Figure, q: dict, p: dict):
     nan = float("nan")
     for a, b in _runs(p.get("red") or []):
         ax.axvspan(a - 0.5, b + 0.5, color="#f6cfca", linewidth=0, zorder=0)
-    ax.stairs(p["bars"]["values"], edges, fill=True, color=BAR_COLOR[p["bars"]["style"]], zorder=2)
+    ax.add_artist(StepPatch(p["bars"]["values"], edges, fill=True, linewidth=0,   # ax.stairs は範囲の計算に時間がかかる
+                            facecolor=BAR_COLOR[p["bars"]["style"]], zorder=2))
     hs, ls = [Patch(color=BAR_COLOR[p["bars"]["style"]])], [p["bars"]["label"]]
     lines = [(s, LINE_STYLE[s["style"]], {"capable": 5, "request": 3}.get(s["style"], 4)) for s in p["lines"]]
     if p.get("baseline"):

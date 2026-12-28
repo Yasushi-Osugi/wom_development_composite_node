@@ -18,6 +18,7 @@ import pytest
 from test_plan_cockpit import HAVE, PLAN, TRIAL, real
 from test_plan_cockpit_screen import _new_root
 from wom.plan_cockpit import PlanError
+from wom.plan_cockpit import charts as CH
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import psi as PS
 from wom.plan_cockpit import results as RS
@@ -497,3 +498,36 @@ def test_a_run_writes_nothing_by_default(tmp_path):
     b = run(str(m), plugins_spec="safe", ppc=False, verbose=False, psi_out=str(tmp_path / "psi.csv"),
             requests_out=str(tmp_path / "req.csv"))
     assert a == b and (tmp_path / "psi.csv").exists() and (tmp_path / "req.csv").exists()
+
+
+@real
+def test_fix3_reused_figures_look_the_same(cache):
+    """直し 3：軸を残して中身だけを描き直した図は、最初から描いた図と 1 画素も違わない（前提を続けて変えても）。"""
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    plan, c = cache
+    kept, axes = {}, {}
+
+    def pixels(fig):
+        cv = FigureCanvasAgg(fig)
+        cv.draw()
+        return np.asarray(cv.buffer_rgba()).copy()
+    base = PL.default_selection(plan)
+    for sel in (base, dict(base, demand="minus20"), dict(base, demand="minus5", raise_fund="6m"), base):
+        vm = VM.build(plan, RS.get(c, plan, sel), sel, c)
+        o, sp, dm = vm["overview"], vm["supply"], vm["demand"]
+        q = sp["quantity"]
+        for name, fn, args in (
+                ("money", CH.draw_cash_overview, (o["chart"], S._month)), ("goods", CH.draw_goods_overview, (o["goods"],)),
+                ("cash", CH.draw_cash_full, (vm["cash"]["chart"], S._month)),
+                ("waterfall", CH.draw_waterfall, (vm["cash"]["waterfall"],)), ("balance", CH.draw_balance, (sp["balance"],)),
+                ("util_ship", CH.draw_util_ship, (sp["util_ship"],)), ("factory_gp", CH.draw_factory_gp, (sp["factory_gp"],)),
+                ("quantity", CH.draw_quantity, (q, q["items"][0]["panels"][0])),
+                ("revenue", CH.draw_stack, (dm["revenue"],)), ("gross_profit", CH.draw_stack, (dm["gross_profit"],))):
+            fresh = Figure(figsize=(8.0, 3.0), dpi=100)
+            fn(fresh, *args)
+            fig = kept.setdefault(name, Figure(figsize=(8.0, 3.0), dpi=100))
+            fn(fig, *args)
+            assert axes.setdefault(name, fig.axes) == fig.axes, (name, "軸を作り直している")
+            assert np.array_equal(pixels(fig), pixels(fresh)), (name, sel)
