@@ -19,6 +19,7 @@ import numpy as np
 
 from wom.plan_cockpit import overhead as OH
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import view_goods as VG
 
 REVIEW = "見直す"
 NOT_COMPUTED = "未計算"
@@ -166,7 +167,8 @@ def evaluate(plan: dict, vals: dict) -> List[dict]:
 
 
 # ── 組み立て ──────────────────────────────────────────────────────────
-def build(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict:
+def _core(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict:
+    """The numbers and the decisions of one selection (no text of the screens)."""
     sel = PL.check_selection(plan, selection)
     prem = _premises(plan)
     ok = bool(values and values.get("computed"))
@@ -213,13 +215,66 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict
     if ok:
         for s, n in values["undelivered_by_sku"].items():
             vals[f"undelivered_sku:{s}"] = _val("lot", n)
-
     decisions = evaluate(plan, vals)
+    g = (values or {}).get("goods") if ok else None
+    g = g if g and g.get("computed") else (g or None)
+    gd = VG.derive(plan, g) if g and g.get("computed") else None
+    return {"sel": sel, "ok": ok, "vals": vals, "oh": oh, "oh_ok": oh_ok, "prov": prov, "cf": cf, "after": after,
+            "oh_total": oh_total, "decisions": decisions, "goods": g, "gd": gd,
+            "n_review": sum(1 for d in decisions if d["state"] == REVIEW)}
+
+
+def _cash_series(plan: dict, values: dict, ai: Optional[str]) -> dict:
+    oh = OH.compute(plan["overhead_rows"], ai, values["weeks"]) if ai is not None else None
+    cf = cash_figures(values, oh)
+    return {"before": cf["before"]["series"], "after": cf["after"]["series"] if "after" in cf else cf["before"]["series"]}
+
+
+def scales(plan: dict, all_values: Dict[str, dict]) -> dict:
+    """目盛を、全部の選択肢（結果の前提 × AI の比率）が収まる範囲に固定する（設計 段2 §2 の 3）。"""
+    vs = [v for v in all_values.values() if v and v.get("computed")]
+    out = VG.scales(plan, [v.get("goods") for v in vs])
+    if not vs:
+        return out
+    ais = [None]
+    if plan["ai_premise"]:
+        ais = [o["id"] for o in _premises(plan)[plan["ai_premise"]]["options"]]
+    lo_o = hi_o = lo_c = hi_c = 0.0
+    for v in vs:
+        w = v["weeks"]
+        end = plan["overview_chart_end"] or w[-1]
+        n = (w.index(end) + 1) if end in w else len(w)
+        for ai in ais:
+            s = _cash_series(plan, v, ai)
+            lo_o, hi_o = min(lo_o, float(s["after"][:n].min())), max(hi_o, float(s["after"][:n].max()))
+            for k in ("before", "after"):
+                lo_c, hi_c = min(lo_c, float(s[k].min())), max(hi_c, float(s[k].max()))
+    pad = lambda lo, hi: [round((lo - (hi - lo) * 0.08) / 1e4, 1), round((hi + (hi - lo) * 0.08) / 1e4, 1)]
+    out["cash_overview"] = pad(lo_o, hi_o)
+    out["cash"] = pad(lo_c, hi_c)
+    return out
+
+
+def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
+          all_values: Optional[Dict[str, dict]] = None) -> dict:
+    """The tables of the screens. all_values = {結果の前提の選択肢: 値}（全部を読んだとき）：最初の前提との違いと、
+    固定した目盛に使う。無ければ、違いは出さず、目盛はこの値だけから作る。"""
+    c = _core(plan, values, selection)
+    sel, ok, vals, oh, oh_ok, prov = c["sel"], c["ok"], c["vals"], c["oh"], c["oh_ok"], c["prov"]
+    cf, after, decisions = c["cf"], c["after"], c["decisions"]
+    base_sel = PL.default_selection(plan)
+    base = None
+    if all_values is not None and sel != base_sel:
+        bopt = base_sel[plan["results_premise"]] if plan["results_premise"] else ""
+        if bopt in all_values:
+            base = _core(plan, all_values[bopt], base_sel)
+    sc = scales(plan, all_values if all_values is not None else {"": values} if ok else {})
     vm = {"plan": _plan_part(plan), "selection": sel, "premises": _premise_part(plan, sel),
+          "first_premise": base_sel, "is_first_premise": sel == base_sel,
           "computed": ok, "reasons": [] if ok else list((values or {}).get("reasons") or ["計算結果が無い"]),
           "how_to_make": "" if ok else (values or {}).get("how_to_make", ""),
           "values": {k: {"value": _jsonable(v["value"]), "text": v["text"]} for k, v in sorted(vals.items())},
-          "decisions": decisions}
+          "decisions": decisions, "scales": sc, "goods": c["goods"]}
     if oh is not None and not oh_ok:
         vm["overhead_reasons"] = oh["reasons"]
     # タブと知らせ
@@ -233,16 +288,28 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict
     vm["review_total"] = len(rv)
     vm["review_badge"] = f"見直す判断　{len(rv)}件"
     vm["band"] = ("前提が、計画と合わなくなりました。見直す判断：" + "／".join(d["question"] for d in rv)) if rv else ""
+    vm["band_title"] = f"前提が、計画と合わなくなりました。見直す判断は、次の{len(rv)}件です" if rv else ""
+    vm["band_items"] = [{"id": d["id"], "screen": d["screen"], "question": d["question"],
+                         "reason": "／".join(d["reasons"])} for d in rv]
 
     head_suffix = "" if (oh is None or oh_ok) else "（間接部門の費用は未設定のため入れていない）"
     head = headline((after or (cf["before"] if cf else None)) if ok else None, prov, head_suffix if ok else "")
     if not ok:
         head = "数字を出せません：" + "／".join(vm["reasons"])
     vm["headline"] = head
-    vm["overview"] = _overview(plan, values, cf, after, oh, vals, decisions, head, prov, ok)
+    g, gd = c["goods"], c["gd"]
+    gbase = (base["goods"], base["gd"]) if base is not None and base["gd"] is not None and gd is not None else None
+    vm["overview"] = _overview(plan, values, c, base, gbase, sc, head)
     vm["cash"] = _cash(plan, cf, after, oh, vals, decisions, head, prov, ok)
-    for s in ("people", "demand", "supply"):
-        vm[s] = {"title": PL.SCREENS[s], "figure": NEXT_STAGE, "decisions": [d for d in decisions if d["screen"] == s]}
+    _cash_extras(vm["cash"], plan, c, base, sc)
+    vm["people"] = {"title": PL.SCREENS["people"], "figure": NEXT_STAGE,
+                    "decisions": [d for d in decisions if d["screen"] == "people"]}
+    vm["supply"] = VG.supply(plan, g, gd, gbase, sc, values, c["oh_total"], prov, decisions) if ok else \
+        {"computed": False, "headline": "供給：数字を出せません", "reasons": vm["reasons"],
+         "decisions": [d for d in decisions if d["screen"] == "supply"]}
+    vm["demand"] = VG.demand(plan, g, gd, gbase, sc, decisions) if ok else \
+        {"computed": False, "headline": "需要：数字を出せません", "reasons": vm["reasons"], "sub": "",
+         "decisions": [d for d in decisions if d["screen"] == "demand"]}
     vm["footer"] = _footer(plan, values, oh, ok)
     return vm
 
@@ -287,59 +354,171 @@ def _series(c: np.ndarray, n: int) -> List[int]:
     return [int(round(float(x))) for x in c[:n]]
 
 
-def _overview(plan, values, cf, after, oh, vals, decisions, head, prov, ok) -> dict:
-    oh_ok = bool(oh and oh["computed"])
-    out = {"headline": head, "chart_note": "入金と支払の累計（万円）。灰色の点線は、本社などの間接部門の費用を入れる前"}
+def delta_money(x: float) -> str:
+    """差の金額（正の値）：1 億円以上は億円で小数 1 桁、1,000 万円以上は 10 万円に丸め、それ未満は万円。"""
+    if x >= 1e8 - 5e6:
+        return f"{x / 1e8:.1f}億円"
+    if x >= 1e7 - 5e4:
+        return f"{round(x / 1e5) * 10:,}万円"
+    return f"{round(x / 1e4):,}万円"
+
+
+def shortfall_text(x: float) -> str:
+    return f"{round(x / 1e5) * 10:,}万円" if x >= 1e7 - 5e4 else f"{round(x / 1e4):,}万円"
+
+
+MIN_DIFF = 5e3        # 5,000 円未満の差は「変わらない」（万円の表示で 0 になる）
+
+
+def _num(c: Optional[dict], key: str):
+    return None if c is None else c["vals"][key]["value"]
+
+
+def _first_sentence(c: dict, t: dict) -> str:
+    if t["shortfall"] <= TOL:
+        cash = "資金は足りなくならず"
+    elif t["recovery"]:
+        cash = f"{month(t['recovery'])}まで資金を食い"
+    else:
+        cash = "計画の期間中、資金を食い続け"
+    gd = c["gd"]
+    if gd is None:
+        goods = "モノの数字は出せない"
+    elif gd["first_short_week"]:
+        goods = f"{gd['first_short_week'][:4]}年から届かない製品が出る"
+    else:
+        goods = "計画の期間は全部届く"
+    return f"この事業は、{cash}、{goods}"
+
+
+def _diff_sentence(c: dict, base: dict) -> str:
+    parts = []
+    sf, bsf = _num(c, "max_shortfall"), _num(base, "max_shortfall")
+    if sf is not None and bsf is not None and abs(bsf - sf) >= MIN_DIFF:
+        d = bsf - sf
+        parts.append((f"資金の不足は{delta_money(abs(d))}{'軽く' if d > 0 else '重く'}", "なり", "なる"))
+    rp, brp = _num(c, "remaining_profit"), _num(base, "remaining_profit")
+    if rp is not None and brp is not None and abs(rp - brp) >= MIN_DIFF:
+        d = rp - brp
+        parts.append((f"残る利益は{delta_money(abs(d))}", "増え" if d > 0 else "減り", "増える" if d > 0 else "減る"))
+    if parts:
+        body = "、".join(x[0] + (x[1] if i < len(parts) - 1 else x[2]) for i, x in enumerate(parts))
+        return "最初の前提と比べると、" + body
+    goods_changed = (c["gd"] is not None and base["gd"] is not None and
+                     (c["goods"]["inventory_max"] != base["goods"]["inventory_max"]
+                      or _num(c, "undelivered") != _num(base, "undelivered")))
+    if goods_changed:
+        return "最初の前提と比べると、お金の数字は変わらず、モノの数字が変わる"
+    states = [d["state"] for d in c["decisions"]] != [d["state"] for d in base["decisions"]]
+    return "最初の前提と比べて、お金とモノの数字は変わらない" + ("。変わるのは、見直す判断だけ" if states else "")
+
+
+def _kpi(label, value, note="", alert=False, delta=None) -> dict:
+    return {"label": label, "value": value, "note": note, "alert": alert, "delta": delta}
+
+
+def _overview(plan, values, c, base, gbase, sc, head) -> dict:
+    ok, vals, oh, oh_ok, prov = c["ok"], c["vals"], c["oh"], c["oh_ok"], c["prov"]
+    cf, after, decisions = c["cf"], c["after"], c["decisions"]
+    g, gd = c["goods"], c["gd"]
+    t = (after or cf["before"]) if ok else None
+    if not ok:
+        hl = head
+    elif base is None or not base["ok"]:
+        hl = _first_sentence(c, t)
+        if oh is not None and not oh_ok:
+            hl += "（間接部門の費用は未設定のため入れていない）"
+    else:
+        hl = _diff_sentence(c, base)
+    out = {"headline": hl}
+    # お金
     if ok:
         w = cf["weeks"]
         end = plan["overview_chart_end"] or w[-1]
         n = (w.index(end) + 1) if end in w else len(w)
-        ch = {"weeks": w[:n], "before": _series(cf["before"]["series"], n),
-              "after": _series(after["series"], n) if after is not None and oh is not None and oh_ok else None,
-              "milestones": [m for m in plan["milestones"] if m["week"] in w[:n]]}
-        t = after or cf["before"]
+        main = after if after is not None and (oh is None or oh_ok) else cf["before"]
+        ch = {"weeks": w[:n], "main": _series(main["series"], n), "baseline": None,
+              "milestones": [m for m in plan["milestones"] if m["week"] in w[:n]], "ylim": sc.get("cash_overview")}
         ch["min_week"] = t["week"] if t["week"] in w[:n] else ""
         ch["min_label"] = f"−{man(t['shortfall'])}" if t["week"] else ""
         ch["recovery_week"] = t["recovery"] or ""
+        if t["shortfall"] > TOL:
+            ch["title"] = f"お金：{month(t['week'])}に{yen_text(t['shortfall'])}{PROV if prov else ''}足りない"
+        else:
+            ch["title"] = "お金：計画の期間中、足りなくならない"
+        ch["sub"] = "入金と支払の累計（万円" + ("、間接部門の費用は仮" if prov else "") + "）"
+        if base is not None and base["ok"]:
+            bm = base["after"] if base["after"] is not None and (base["oh"] is None or base["oh_ok"]) \
+                else base["cf"]["before"]
+            bs = _series(bm["series"], n)
+            if bs != ch["main"]:
+                ch["baseline"] = bs
+                ch["sub"] += "。灰色の点線は最初の前提、黄色はその差"
         out["chart"] = ch
     else:
         out["chart"] = None
-    # 4 つの数字
+    out["chart_note"] = out["chart"]["sub"] if out["chart"] else ""
+    out["goods"] = VG.overview_goods(plan, g, gd, gbase, sc) if ok else \
+        {"computed": False, "title": "モノ：数字を出せません", "reasons": ["計算結果が無い"]}
+    # 5 つの数字
     k = []
-    span = span_text(plan["period_start"], plan["period_end"])
-    k.append({"label": "売上", "value": oku(values["revenue"]) if ok else NOT_COMPUTED, "note": f"{span}の合計" if ok else "",
-              "alert": False})
-    if not ok:
-        rp_note = ""
-    elif oh is None:
-        rp_note = "増産の費用の後"
-    elif oh_ok:
-        rp_note = f"人とAIの費用{oku(oh['total'])}{PROV if prov else ''}を引いた後"
+    has_base = base is not None and base["ok"]
+    sf = vals["max_shortfall"]["value"]
+    if sf is None:
+        k.append(_kpi("資金の不足（いちばん苦しい時）", vals["max_shortfall"]["text"]))
     else:
-        rp_note = "間接部門の費用が未設定"
-    k.append({"label": "残る利益", "value": (oku(vals["remaining_profit"]["value"]) + (PROV if prov else ""))
-              if vals["remaining_profit"]["value"] is not None else vals["remaining_profit"]["text"],
-              "note": rp_note, "alert": False})
+        dl = None
+        bsf = _num(base, "max_shortfall") if has_base else None
+        if bsf is not None and abs(bsf - sf) >= MIN_DIFF:
+            dl = {"text": f"{delta_money(abs(bsf - sf))} {'軽い' if bsf > sf else '重い'}", "good": bsf > sf}
+        if sf <= TOL:
+            k.append(_kpi("資金の不足（いちばん苦しい時）", "無し", "計画の期間中、足りなくならない", delta=dl))
+        else:
+            k.append(_kpi("資金の不足（いちばん苦しい時）", shortfall_text(sf) + (PROV if prov else ""),
+                          month(t["week"]), delta=dl))
+    rp = vals["remaining_profit"]["value"]
+    span = span_text(plan["period_start"], plan["period_end"])
+    if rp is None:
+        k.append(_kpi("残る利益", vals["remaining_profit"]["text"]))
+    else:
+        dl = None
+        brp = _num(base, "remaining_profit") if has_base else None
+        if brp is not None and abs(rp - brp) >= MIN_DIFF:
+            dl = {"text": f"{delta_money(abs(rp - brp))} {'増える' if rp > brp else '減る'}", "good": rp > brp}
+        k.append(_kpi("残る利益", oku(rp) + (PROV if prov else ""), f"{span}の合計", delta=dl))
     if ok:
         pct = values["delivered"] / values["demand"] * 100 if values["demand"] else 0.0
         short = [f"{plan['sku_names'].get(s, s)}{n:,} lot" for s, n in values["undelivered_by_sku"].items() if n > 0]
-        k.append({"label": "納品", "value": f"{int(pct)}%", "note": ("・".join(short) + "が届かない") if short
-                  else "計画の期間は全部届く", "alert": bool(short)})
+        dl = None
+        if has_base:
+            u, bu = values["undelivered"], _num(base, "undelivered")
+            if u == 0 and bu:
+                dl = {"text": f"{int(bu):,} lotの不足が、無くなる", "good": True}
+            elif bu is not None and u != bu:
+                dl = {"text": f"届かない量が{abs(u - int(bu)):,} lot{'増える' if u > bu else '減る'}", "good": u < bu}
+        k.append(_kpi("納品", f"{int(pct)}%", ("・".join(short) + "が届かない") if short else "計画の期間は全部届く",
+                      alert=bool(short), delta=dl))
     else:
-        k.append({"label": "納品", "value": NOT_COMPUTED, "note": "", "alert": False})
-    if oh is None:
-        k.append({"label": "間接部門の人", "value": "計画に無い", "note": "", "alert": False})
-    elif oh_ok:
-        ys = oh["years"]
-        k.append({"label": "間接部門の人", "value": f"{num_text(ys[-1]['humans'])}人" + (PROV if prov else ""),
-                  "note": f"{ys[-1]['year']}年。{ys[0]['year']}年は{num_text(ys[0]['humans'])}人",
-                  "alert": False})
+        k.append(_kpi("納品", NOT_COMPUTED))
+    if gd is not None:
+        im = g["inventory_max"]
+        dl = None
+        if gbase is not None:
+            d = int(round(im["lots"] - gbase[0]["inventory_max"]["lots"]))
+            if d:
+                dl = {"text": f"{abs(d):,} lot {'減る' if d < 0 else '増える'}", "good": d < 0}
+        k.append(_kpi("工場の在庫（最大）", f"{int(round(im['lots'])):,} lot", month(im["week"]) if im["week"] else "",
+                      delta=dl))
     else:
-        k.append({"label": "間接部門の人", "value": UNSET, "note": "間接部門の表に未設定の値がある", "alert": False})
+        k.append(_kpi("工場の在庫（最大）", NOT_COMPUTED, "／".join((g or {}).get("reasons") or [])))
+    n_rev = c["n_review"]
+    dl = None
+    if base is not None and base["n_review"] != n_rev:
+        dl = {"text": f"最初の前提では{base['n_review']}件", "good": n_rev < base["n_review"]}
+    k.append(_kpi("見直す判断", f"{n_rev}件", "赤い帯に、理由" if n_rev else "無し", alert=bool(n_rev), delta=dl))
     out["kpis"] = k
     # 4 つの計画の、いちばん大事なこと
     cards = []
-    t = (after or cf["before"]) if ok else None
     if t is None:
         s = "数字を出せません"
     elif t["shortfall"] <= TOL:
@@ -359,10 +538,29 @@ def _overview(plan, values, cf, after, oh, vals, decisions, head, prov, ok) -> d
     else:
         s = "間接部門の表に未設定の値がある"
     cards.append(dict(_counts(decisions, "people"), screen="people", title=PL.SCREENS["people"], sentence=s))
-    for sc in ("demand", "supply"):
-        cards.append(dict(_counts(decisions, sc), screen=sc, title=PL.SCREENS[sc], sentence=NEXT_STAGE))
+    cards.append(dict(_counts(decisions, "demand"), screen="demand", title=PL.SCREENS["demand"],
+                      sentence=VG.demand_sentence(gd, g) if gd is not None else "数字を出せません"))
+    cards.append(dict(_counts(decisions, "supply"), screen="supply", title=PL.SCREENS["supply"],
+                      sentence=VG.supply_sentence(gd) if gd is not None else "数字を出せません"))
     out["cards"] = cards
     return out
+
+
+def _cash_extras(cash: dict, plan, c, base, sc) -> None:
+    """資金の画面の図に、固定した目盛と、最初の前提（違うときだけ）を足す。"""
+    ch = cash.get("chart")
+    if not ch:
+        return
+    ch["ylim"] = sc.get("cash")
+    ch["baseline"] = None
+    if base is not None and base["ok"]:
+        bm = base["after"] if base["after"] is not None and (base["oh"] is None or base["oh_ok"]) \
+            else base["cf"]["before"]
+        bs = _series(bm["series"], len(ch["weeks"]))
+        main = ch["after"] if ch["after"] is not None else ch["before"]
+        if bs != main:
+            ch["baseline"] = bs
+            cash["sub"] += "。灰色の点線は最初の前提、黄色はその差"
 
 
 def _cash(plan, cf, after, oh, vals, decisions, head, prov, ok) -> dict:
@@ -420,25 +618,57 @@ def _footer(plan, values, oh, ok) -> List[str]:
 
 
 # ── 文（道具の出力・画面と同じ文） ───────────────────────────────────────
+def _kpi_line(k: dict) -> str:
+    note = k["delta"]["text"] if k.get("delta") else k["note"]
+    return f"  {k['label']}：{k['value']}" + (f"（{note}）" if note else "")
+
+
+def _decision_lines(vm: dict, s: str) -> List[str]:
+    L = [f"  この計画を支える判断"]
+    for d in vm["decisions"]:
+        if d["screen"] != s:
+            continue
+        L.append(f"  [{d['state']}] {d['id']} {d['kind']}　{d['question']}（決める人：{d['owner']}）")
+        for r in d["reasons"]:
+            L.append(f"      理由：{r}")
+        if d["note"]:
+            L.append(f"      {d['note']}")
+    return L
+
+
 def text_report(vm: dict) -> str:
     L = []
     p = vm["plan"]
     L.append(f"{p['title']}　{p['subtitle']}　{p['period']}")
     L.append("前提：" + "　".join(f"{x['label']}＝" + next(o["label"] for o in x["options"] if o["id"] == x["selected"])
-                                for x in vm["premises"]))
+                                for x in vm["premises"]) + ("" if vm.get("is_first_premise", True) else "（最初の前提と違う）"))
     L.append("タブ：" + "　".join(t["text"] for t in vm["tabs"]) + (f"　［{vm['review_badge']}］" if vm["review_total"]
                                                                    else ""))
-    if vm["band"]:
-        L.append("■ " + vm["band"])
+    if vm["band_title"]:
+        L.append("■ " + vm["band_title"])
+        for b in vm["band_items"]:
+            L.append(f"  {b['question']}（{PL.SCREENS[b['screen']]}）　{b['reason']}")
     L.append("")
-    L.append("■ 全体　" + vm["overview"]["headline"])
+    o = vm["overview"]
+    L.append("■ 全体　" + o["headline"])
     if not vm["computed"]:
         L += ["  理由：" + x for x in vm["reasons"]]
         if vm["how_to_make"]:
             L.append("  直し方：" + vm["how_to_make"])
-    for k in vm["overview"]["kpis"]:
-        L.append(f"  {k['label']}：{k['value']}" + (f"（{k['note']}）" if k["note"] else ""))
-    for c in vm["overview"]["cards"]:
+    for k in o["kpis"]:
+        L.append(_kpi_line(k))
+    if o["chart"]:
+        L.append(f"  {o['chart']['title']}（{o['chart']['sub']}）")
+    gg = o["goods"]
+    L.append(f"  {gg['title']}" + (f"（{gg['sub']}）" if gg.get("computed") else "：" + "／".join(gg.get("reasons", []))))
+    if gg.get("computed"):
+        L.append("    四半期　" + "　".join(gg["labels"]))
+        L.append("    1週あたりの需要　" + "　".join(VG.n1(x) for x in gg["demand_pw"]))
+        L.append("    作れる量　" + "　".join(VG.n1(x) for x in gg["cap_pw"]))
+        L.append("    稼働率（%）　" + "　".join("―" if x is None else f"{x:.1f}" for x in gg["util"]))
+        L.append("    工場の在庫（最大）　" + "　".join(f"{int(round(x))}" for x in gg["inv"]))
+        L += ["    ※ " + x for x in gg["notes"]]
+    for c in o["cards"]:
         L.append(f"  [{c['title']}] {c['sentence']}　{c['text']}" + (f"　{c['review_text']}" if c["review_text"] else ""))
     L.append("")
     L.append("■ 資金　" + vm["cash"]["headline"])
@@ -450,17 +680,68 @@ def text_report(vm: dict) -> str:
         L.append(f"  {bd['title']}：{bd['sub']}")
         for r in bd["rows"]:
             L.append(f"    {r['label']}　{r['value']}")
-    for s in ("cash", "people", "demand", "supply"):
-        L.append("")
-        L.append(f"■ {PL.SCREENS[s]}　この計画を支える判断" + ("" if s == "cash" else f"（{NEXT_STAGE}）"))
-        for d in vm["decisions"]:
-            if d["screen"] != s:
-                continue
-            L.append(f"  [{d['state']}] {d['id']} {d['kind']}　{d['question']}（決める人：{d['owner']}）")
-            for r in d["reasons"]:
-                L.append(f"      理由：{r}")
-            if d["note"]:
-                L.append(f"      {d['note']}")
+    L += _decision_lines(vm, "cash")
+    L.append("")
+    L.append(f"■ 人員とAI　（{NEXT_STAGE}）")
+    L += _decision_lines(vm, "people")
+    L.append("")
+    sp = vm["supply"]
+    L.append("■ 供給　" + sp["headline"])
+    if sp.get("computed"):
+        f = sp["flow"]
+        L.append(f"  {sp['sub']}")
+        L.append(f"  {f['material']} → {f['in_per_week']} → {f['factory']}（{f['status']}）："
+                 + "・".join(f"{x['name']} {x['text']}" for x in f["loads"]) + f"（{f['load_note']}）")
+        L.append(f"  {f['inventory_title']}：" + "　".join(f["inventory_lines"]) + f"　{f['inventory_change']}")
+        L.append(f"  → {f['out_per_week']} → " + "／".join(f"{m['name']} {m['per_week']}（{m['lt']}）{m['channels']}"
+                                                         for m in f["markets"]))
+        b = sp["balance"]
+        L.append(f"  {b['title']}")
+        for it in b["items"]:
+            L.append(f"    {it['name']}：{it['status']}　{it['demand_label']}　{it['cap_label']}　{it['inv_label']}")
+        u = sp["util_ship"]
+        L.append(f"  {u['title']}（{u['sub']}）")
+        L.append("    四半期　" + "　".join(u["labels"]))
+        L.append("    稼働率（%、合計）　" + "　".join("―" if x is None else f"{x:.1f}" for x in u["util_total"]))
+        for x in u["series"]:
+            L.append(f"    工場の出荷（{x['name']}、lot）　" + "　".join(f"{int(round(v))}" for v in x["ship"]))
+        fg = sp["factory_gp"]
+        L.append(f"  {fg['title']}（{fg['sub']}）　{fg['rates']}　{fg['total']}")
+        L.append("    粗利（万円）　" + "　".join(f"{round(sum(x['gp'][i] for x in fg['series'])):,}"
+                                              for i in range(len(fg["labels"]))))
+        L += ["    ※ " + x for x in fg["notes"]]
+        wf = sp["waterfall"]
+        L.append(f"  {wf['title']}")
+        if wf["computed"]:
+            L.append("    " + "　".join(f"{r['label']} {r['text']}" for r in wf["rows"]))
+        else:
+            L += ["    " + x for x in wf["reasons"]]
+    else:
+        L += ["  理由：" + x for x in sp.get("reasons", [])]
+    L += _decision_lines(vm, "supply")
+    L.append("")
+    dm = vm["demand"]
+    L.append("■ 需要（4P）　" + dm["headline"])
+    if dm.get("sub"):
+        L.append("  " + dm["sub"])
+    if dm.get("computed"):
+        L.append(f"  {dm['gross_profit']['rates']}")
+        t = dm["table"]
+        L.append(f"  {t['title']}　" + "／".join(t["head"]))
+        for r in t["rows"] + [t["total"]]:
+            dl = "　".join(f"{k}{v}" for k, v in (("売上", r["delta"]["revenue"]), ("粗利", r["delta"]["gross_profit"]),
+                                                    ("販路の利益", r["delta"]["left"])) if v)
+            L.append(f"    {r['name']}　{r['revenue']}　{r['gross_profit']}　{r['rate']}　{r['left']}"
+                     + (f"（最初の前提との差：{dl}）" if dl else ""))
+        L.append(f"    {t['order_text']}")
+        L += [f"    ※ {x}" for x in t["notes"]]
+        y = dm["years"]
+        L.append(f"  {y['title']}　" + "／".join(y["head"]))
+        for r in y["rows"]:
+            L.append("    " + "　".join(r))
+    else:
+        L += ["  理由：" + x for x in dm.get("reasons", [])]
+    L += _decision_lines(vm, "demand")
     if vm.get("overhead_reasons"):
         L.append("")
         L.append("■ 間接部門の費用：未設定")

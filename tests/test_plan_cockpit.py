@@ -121,7 +121,8 @@ def test_f7_blank_unit_price_is_unset_not_zero(tmp_path):
     assert vm["values"]["remaining_profit"]["text"] == "未設定"
     assert vm["values"]["max_shortfall"]["text"] == "未設定"
     k = {x["label"]: x for x in vm["overview"]["kpis"]}
-    assert k["残る利益"]["value"] == "未設定" and k["間接部門の人"]["value"] == "未設定"
+    card = {c["screen"]: c for c in vm["overview"]["cards"]}            # 段2：間接部門の人は 4 つのカードへ（設計 段2 §3）
+    assert k["残る利益"]["value"] == "未設定" and card["people"]["sentence"] == "間接部門の表に未設定の値がある"
     assert "未設定のため入れていない" in vm["headline"]
     assert vm["cash"]["chart"]["after"] is None
     assert [r["kind"] for r in vm["cash"]["breakdown"]["rows"]] == ["ops", "total"]    # 0 円の行は作らない
@@ -175,12 +176,13 @@ def test_f8_provisional_marks():
     vm = VM.build(plan, fake_values(plan), _sel())
     k = {x["label"]: x for x in vm["overview"]["kpis"]}
     assert k["残る利益"]["value"].endswith("（仮）")
-    assert k["間接部門の人"]["value"].endswith("人（仮）")
+    card = {c["screen"]: c for c in vm["overview"]["cards"]}
+    assert card["people"]["sentence"].endswith("（仮）")
     assert "（仮）足りなくなり" in vm["headline"]
     rows = {r["kind"]: r["label"] for r in vm["cash"]["breakdown"]["rows"]}
     assert rows["overhead"].endswith("（仮）") and rows["total"].endswith("（仮）")
     assert not rows["ops"].endswith("（仮）")
-    assert not k["売上"]["value"].endswith("（仮）")
+    assert not k["納品"]["value"].endswith("（仮）")
 
 
 # ── F6：計算結果が無い・案が「入力が変わった」 ────────────────────────
@@ -194,7 +196,7 @@ def test_f6_missing_workspace(tmp_path):
     assert not vm["computed"] and vm["how_to_make"].startswith("python ")
     assert vm["headline"].startswith("数字を出せません")
     assert vm["overview"]["chart"] is None and vm["cash"]["chart"] is None
-    assert all(k["value"] in ("未計算", "未設定") or k["label"] == "間接部門の人" for k in vm["overview"]["kpis"])
+    assert all(k["value"] in ("未計算", "未設定") or k["label"] == "見直す判断" for k in vm["overview"]["kpis"])
     txt = VM.text_report(vm)
     assert "直し方：python" in txt and "億円" not in txt
 
@@ -249,7 +251,8 @@ def test_f12_small_plan_without_code_change(tmp_path):
     assert _state(VM.build(plan, v, {"fund": "high"}), "B1")["state"] == "決定"
     assert [t["text"] for t in vm["tabs"]] == ["全体", "資金", "人員とAI", "需要（4P）", "供給　1"]
     k = {x["label"]: x for x in vm["overview"]["kpis"]}
-    assert k["間接部門の人"]["value"] == "計画に無い" and "（仮）" not in k["残る利益"]["value"]
+    card = {c["screen"]: c for c in vm["overview"]["cards"]}
+    assert card["people"]["sentence"] == "間接部門の費用は、この計画に無い" and "（仮）" not in k["残る利益"]["value"]
     assert vm["values"]["max_shortfall"]["text"] == vm["values"]["max_shortfall_before"]["text"]
     VM.text_report(vm)
 

@@ -1,4 +1,4 @@
 option,workspace,how_to_make
-expected,output/judgment_trial/ws_100,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial（ws_100・ws_95・ws_80 ができる。output は git に入らない）
-minus5,output/judgment_trial/ws_95,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial（ws_100・ws_95・ws_80 ができる。output は git に入らない）
-minus20,output/judgment_trial/ws_80,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial（ws_100・ws_95・ws_80 ができる。output は git に入らない）
+expected,output/judgment_trial/ws_100,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial_new（まだ無いフォルダを指定する。既にあると止まる）。できた ws_100・ws_95・ws_80 を output/judgment_trial に移すか、この表の workspace をその場所に書き換える（output は git に入らない）
+minus5,output/judgment_trial/ws_95,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial_new（まだ無いフォルダを指定する。既にあると止まる）。できた ws_100・ws_95・ws_80 を output/judgment_trial に移すか、この表の workspace をその場所に書き換える（output は git に入らない）
+minus20,output/judgment_trial/ws_80,python docs/development/WOM_JudgmentTrial_RaiseThreeCases_appendix/run_trial.py output/judgment_trial_new（まだ無いフォルダを指定する。既にあると止まる）。できた ws_100・ws_95・ws_80 を output/judgment_trial に移すか、この表の workspace をその場所に書き換える（output は git に入らない）

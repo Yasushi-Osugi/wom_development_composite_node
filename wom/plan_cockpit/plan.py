@@ -3,6 +3,7 @@
 計画のフォルダを読み、検査する（設計 §4）。
 
     plan.csv           key,value,note     題名、期間、報告通貨、案（case）と基準の案（base_case）、前提の役割、品目の名前、注記
+                       （段2）flow_start・flow_end（モノの流れを見る期間）、name:<拠点か販路> （画面に出す名前）
     premises.csv       premise,premise_label,role,option,option_label,value,default
                        role：results（計算結果のフォルダを選ぶ）・ai_ratio（間接部門の AI の比率を選ぶ）・value（条件で見るだけ）
     results.csv        option,workspace,how_to_make     結果の前提の選択肢ごとの、WOM の実行済みの作業（リポジトリから
@@ -132,7 +133,8 @@ def read_plan(folder: str) -> dict:
     miss = [k for k in PLAN_KEYS if not kv.get(k)]
     if miss:
         raise PlanError(f"plan.csv にキー {miss} が無い（値が空）")
-    for k in ("period_start", "period_end") + (("overview_chart_end",) if kv.get("overview_chart_end") else ()):
+    for k in ("period_start", "period_end") + tuple(x for x in ("overview_chart_end", "flow_start", "flow_end")
+                                                     if kv.get(x)):
         if not is_week(kv[k]):
             raise PlanError(f"plan.csv の {k} {kv[k]!r} が週のラベル（2027-W01 の形）でない")
     if week_ord(kv["period_end"]) < week_ord(kv["period_start"]):
@@ -142,7 +144,15 @@ def read_plan(folder: str) -> dict:
             "case": kv["case"], "base_case": kv["base_case"], "results_premise": kv.get("results_premise", ""),
             "ai_premise": kv.get("ai_premise", ""), "overview_chart_end": kv.get("overview_chart_end", ""),
             "footer": kv.get("footer", ""),
-            "sku_names": {k[len("sku_name:"):]: v for k, v in kv.items() if k.startswith("sku_name:")}}
+            "sku_names": {k[len("sku_name:"):]: v for k, v in kv.items() if k.startswith("sku_name:")},
+            "names": {k[len("name:"):]: v for k, v in kv.items() if k.startswith("name:")}}
+    # モノの流れを見る期間（無ければ計画の全期間）
+    from wom.finance.weeks import week_range
+    period = week_range(plan["period_start"], plan["period_end"])
+    fs, fe = kv.get("flow_start") or plan["period_start"], kv.get("flow_end") or plan["period_end"]
+    plan["flow_weeks"] = [w for w in period if week_ord(fs) <= week_ord(w) <= week_ord(fe)]
+    if not plan["flow_weeks"]:
+        raise PlanError(f"plan.csv の flow_start {fs}〜flow_end {fe} が、計画の期間に入っていない")
 
     # 前提
     prem: Dict[str, dict] = {}

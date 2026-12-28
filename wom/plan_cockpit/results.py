@@ -7,6 +7,7 @@
     増分     increment.increment（案 − 基準）→ 増産の必要資金（required_funding）
 
 前提（finance_params.csv）は、計画の 1 つを両方に使う。納品と需要は、案の実行の記録（case.json の summary、報告期間）。
+モノの動きと、工場・販路の数字は goods.load（段2 §5、案の実行の結果を数えるだけ）。値の "goods" に入れる。
 
 フォルダが無い・案が「済み」でない（入力が変わった等）・資金を計算できない・照合が通らない ときは、数字を返さない
 （computed=False、理由と直し方）。返すのは画面に要る値だけ（重い表は持たない）。
@@ -21,6 +22,7 @@ import numpy as np
 from wom.finance import FinanceError
 from wom.finance import increment as I
 from wom.finance.weeks import week_ord
+from wom.plan_cockpit import goods as GD
 
 
 def _summary(ws: str, cid: str) -> dict:
@@ -106,6 +108,14 @@ def load(plan: dict, option: str, label: str = "") -> dict:
                demand=dem, delivered=dlv, undelivered=und, undelivered_by_sku=by,
                base_undelivered=bund, base_undelivered_by_sku=bby,
                case_name=case["name"], base_name=base["name"])
+    # モノの動きと、工場・販路の数字（段2 §5）。読めなくても、資金の数字はそのまま出す
+    g = GD.load(C.case_dir(ws, plan["case"]), weeks, plan["flow_weeks"], _summary(ws, plan["case"]))
+    if g["computed"]:
+        p0 = out["profit_before"] + out["raise_cost"]
+        if abs(g["p0_ledger"] - p0) > 1.0:
+            g = {"computed": False, "reasons": [f"{name}販路の利益の合計 {g['p0_ledger']:,.0f} 円が、"
+                                                f"案の利益 {p0:,.0f} 円と合わない"]}
+    out["goods"] = g
     return out
 
 

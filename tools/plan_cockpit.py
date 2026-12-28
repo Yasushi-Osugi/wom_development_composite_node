@@ -10,6 +10,8 @@ tools/plan_cockpit.py — 経営コックピット「画面は 5 つ、計画は
 --set は前提の選択（前提の名前＝選択肢の名前。書かない前提は、表の最初に選ぶもの）。出力（--out。既定は
 output/plan_cockpit/<計画の名前>/<選択>）：view.json（画面に出す表の全部）・view.txt（同じ数字の文）。
 画面（python -m main --cockpit-plan）と同じ前提なら、同じ数字と文になる。Tk を使わない（Linux でも動く）。
+段2：結果の前提の全部の選択肢を読む（最初の前提との違いと、固定した目盛のため）。view.json の goods は、モノと販路の集計
+（wom/plan_cockpit/goods.py、設計 段2 §5）。
 
 終了コード：0 ＝ 数字を出した、2 ＝ 計算結果が無い・計算できない（理由と直し方を出す）、1 ＝ 入力の誤り、
 3 ＝ 入力のファイルが実行の間に変わった。同じ入力なら出力はバイト単位で同じ。
@@ -65,8 +67,9 @@ def to_json(vm: dict) -> str:
 def run(plan_dir: str, sel: dict, out_dir: str = "") -> tuple:
     plan = PL.read_plan(plan_dir)
     sel = PL.check_selection(plan, sel)
-    values = RS.get({}, plan, sel)
-    vm = VM.build(plan, values, sel)
+    cache = RS.load_all(plan)                      # 最初の前提との違いと、固定した目盛に、全部の結果を使う（画面と同じ）
+    values = RS.get(cache, plan, sel)
+    vm = VM.build(plan, values, sel, cache)
     if not out_dir:
         tag = "__".join(f"{k}-{sel[k]}" for k in sorted(sel))
         out_dir = os.path.join(REPO, "output", "plan_cockpit", os.path.basename(plan["folder"]), tag)
