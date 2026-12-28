@@ -4,7 +4,6 @@
 計算規則は作らない。Tk を import しない（画面と道具が同じ表を使う）。
 
     text_values(plan, values)   文の中の値（demand_wk: など、§4.4）
-    problem_text(text, vals)    判断の「なぜ問題か」の文
     quantity(plan, psi, ...)    製品ごとの結論の 1 文と、縦に並べる段（工場／工場の在庫／倉庫と DC／販路）
     scales(plan, psis)          段ごとの目盛（全部の選択肢と製品が収まる。前提と製品を変えても動かない）
 
@@ -101,16 +100,6 @@ def text_values(plan: dict, values: Optional[dict]) -> Dict[str, dict]:
         w = _first_unmet(psi, p)
         out[f"first_short_week:{p}"] = {"kind": "week", "value": w, "text": w or "無い"}
     return out
-
-
-def problem_text(text: str, vals: Dict[str, dict], fill) -> str:
-    """なぜ問題か。届かない週が無いとき、その週を書く文（「。」まで）は「計画の期間は全部届く」に替える。"""
-    out = []
-    for s in (text or "").split("。"):
-        names = [m.group(1) for m in PL.PLACEHOLDER.finditer(s)]
-        none = any(n.startswith("first_short_week:") and vals.get(n, {}).get("value") == "" for n in names)
-        out.append("計画の期間は全部届く" if none else fill(s, vals))
-    return "。".join(out)
 
 
 # ── 段 ────────────────────────────────────────────────────────────────

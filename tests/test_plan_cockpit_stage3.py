@@ -173,9 +173,35 @@ def test_old_plan_without_nodes_and_problem(tmp_path):
     d = _copy_plan(tmp_path)
     os.remove(d / "nodes.csv")
     rows = list(csv.reader(open(d / "decisions.csv", encoding="utf-8", newline="")))
-    _w(d / "decisions.csv", rows[0][:-1], [r[:-1] for r in rows[1:]])
+    k = rows[0].index("problem")
+    _w(d / "decisions.csv", rows[0][:k], [r[:k] for r in rows[1:]])
     p = PL.read_plan(str(d))
     assert p["nodes"] == [] and all(x["problem"] == "" for x in p["decisions"])
+
+
+# ── 直し 1：届かない量が 0 のときの言い方（J1〜J5） ─────────────────────────
+@pytest.mark.parametrize("when,text,word", [
+    ("base_undelivered", "", "problem_ok が空"), ("", "全部届く", "problem_ok_when が空"),
+    ("no_such_value", "全部届く", "no_such_value"), ("base_undelivered_sku:", "全部届く", "知らない値"),
+    ("base_undelivered_sku:NO_SKU", "全部届く", "NO_SKU"), ("premise:demand", "全部届く", "知らない値"), ("base_undelivered", "{no_such}", "no_such")])
+def test_j5_problem_ok_columns_are_checked(tmp_path, when, text, word):
+    d = _copy_plan(tmp_path)
+    rows = list(csv.reader(open(d / "decisions.csv", encoding="utf-8", newline="")))
+    rows[1][-2:] = [when, text]
+    _w(d / "decisions.csv", rows[0], rows[1:])
+    with pytest.raises(PlanError, match=word):
+        PL.read_plan(str(d))
+
+
+def test_problem_ok_is_used_only_for_zero_or_none():
+    d = {"problem": "足りない {base_undelivered}", "problem_ok_when": "x", "problem_ok": "全部届く"}
+
+    def text(v):
+        return VM.problem_text(d, {"x": {"value": v, "text": ""}, "base_undelivered": {"value": 3, "text": "3 lot"}})
+    assert text(0) == text(0.0) == text("") == "全部届く"
+    assert text(3) == text("2029-W13") == text(None) == "足りない 3 lot"      # 未計算を 0 と読まない
+    assert VM.problem_text(d, {}) == "足りない 未設定"
+    assert VM.problem_text({"problem": "a", "problem_ok_when": "", "problem_ok": ""}, {}) == "a"
 
 
 # ── 実物 ──────────────────────────────────────────────────────────────
@@ -322,7 +348,14 @@ def test_h4_problem_texts(cache):
     b = vm["band_items"][0]
     assert b["problem"] == d["S1"]["problem"] and "565万円" in b["reason"]
     vm = _vm(plan, c, demand="minus20")
-    assert {x["id"]: x for x in vm["decisions"]}["S2"]["problem"].endswith("計画の期間は全部届く")
+    d = {x["id"]: x for x in vm["decisions"]}
+    s1 = "クリームは需要が週 10.4 lot、作れる量は週 10 lot。増産しなくても、計画の期間は全部届く"            # J1
+    assert d["S1"]["problem"] == s1 == next(b for b in vm["band_items"] if b["screen"] == "supply")["problem"]
+    assert VM.text_report(vm).count("なぜ問題か：" + s1) == 2                 # 道具の文：赤い帯と、判断の一覧
+    assert d["S2"]["problem"] == "美容液は需要が週 13.6 lot、作れる量は週 13 lot。計画の期間は全部届く"      # J4
+    d5 = {x["id"]: x for x in _vm(plan, c, demand="minus5")["decisions"]}                                 # J2
+    assert c["minus5"]["base_undelivered_by_sku"]["COS_Cream"] == 0
+    assert d5["S1"]["problem"] == "クリームは需要が週 12.3 lot、作れる量は週 10 lot。増産しなくても、計画の期間は全部届く"
     assert vm["supply"]["quantity"]["default"] == "COS_Cream"
 
 

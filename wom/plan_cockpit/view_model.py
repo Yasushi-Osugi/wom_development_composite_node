@@ -131,6 +131,13 @@ def _lookup(name: str, vals: dict):
     return None
 
 
+def problem_text(d: dict, vals: dict) -> str:
+    """なぜ問題か。problem_ok_when の値が 0 か「無い」（空の週）なら problem_ok、それ以外（未計算も）は problem。"""
+    v = (vals.get(d.get("problem_ok_when") or "") or {}).get("value")
+    none = v is not None and (v == "" if isinstance(v, str) else abs(v) <= TOL)
+    return fill(d["problem_ok"] if none else d.get("problem", ""), vals)
+
+
 def evaluate(plan: dict, vals: dict) -> List[dict]:
     """Each decision with its state under the premises: the plan state, or the new state of the conditions that hold
     (見直す first, then the order of the rows), with every reason of that state."""
@@ -165,7 +172,7 @@ def evaluate(plan: dict, vals: dict) -> List[dict]:
             st, reasons = d["state"], []
         out.append({"id": d["id"], "screen": d["screen"], "kind": d["kind"], "question": fill(d["question"], vals),
                     "owner": d["owner"], "plan_state": d["state"], "state": st, "changed": bool(hits),
-                    "problem": VP.problem_text(d.get("problem", ""), vals, fill),
+                    "problem": problem_text(d, vals),
                     "reasons": reasons, "note": fill(d["note"], vals), "action": d["action"],
                     "not_judged": unknown.get(d["id"], [])})
     return out

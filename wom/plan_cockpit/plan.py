@@ -12,7 +12,9 @@
     cost.csv           案の追加費用（fixed_cost.csv の形）。計画に 1 つ。どの需要でも同じ行を使う
     finance_params.csv 資金の前提（wom/finance/params.py の形）
     overhead.csv       間接部門の表（overhead.py）
-    decisions.csv      id,screen,kind,question,owner,state,note,action[,problem]   problem＝なぜ問題か（モノの言葉。段3 §4.3）
+    decisions.csv      id,screen,kind,question,owner,state,note,action[,problem,problem_ok_when,problem_ok]
+                       problem＝なぜ問題か（モノの言葉。段3 §4.3）。problem_ok_when の値が 0 か「無い」のときは、
+                       problem の代わりに problem_ok を出す（2 つの列は、両方書くか、両方空）
     conditions.csv     decision_id,value,op,threshold,new_state,reason
     milestones.csv     week,label（無くてよい）
     nodes.csv          node_id,role,show_as,order   拠点の役割（factory・hub・channel・空＝画面に出さない）と、画面でまとめる先
@@ -242,7 +244,21 @@ def read_plan(folder: str) -> dict:
         _check_text(r["question"], "decisions.csv", i, prem)
         _check_text(r["note"], "decisions.csv", i, prem)
         _check_text(r.get("problem", ""), "decisions.csv", i, prem)
-        dec.append(dict({k: r[k] for k in COLS["decisions"]}, problem=r.get("problem", "")))
+        ok_when, ok_text = r.get("problem_ok_when", ""), r.get("problem_ok", "")
+        if bool(ok_when) != bool(ok_text):
+            raise _err("decisions.csv", i, "problem_ok_when と problem_ok は、両方書くか、両方空にする（"
+                                           f"{'problem_ok' if ok_when else 'problem_ok_when'} が空）")
+        if ok_when and value_kind(ok_when, prem, text=True) in (None, "premise"):
+            raise _err("decisions.csv", i, f"problem_ok_when {ok_when!r} は知らない値（値の名前だけを、{{}} を付けずに書く。"
+                                           f"使える値：{sorted(TEXT_NAMES)}、undelivered_sku:<品目>、"
+                                           f"{'・'.join(k + '<品目>' for k in TEXT_PREFIXES)}）")
+        sku = ok_when.partition(":")[2]                # 品目の書き間違いは、ずっと problem が出るので、ここで止める
+        if sku and plan["sku_names"] and sku not in plan["sku_names"]:
+            raise _err("decisions.csv", i, f"problem_ok_when の品目 {sku!r} が plan.csv の sku_name に無い"
+                                           f"（今ある品目：{sorted(plan['sku_names'])}）")
+        _check_text(ok_text, "decisions.csv", i, prem)
+        dec.append(dict({k: r[k] for k in COLS["decisions"]}, problem=r.get("problem", ""),
+                        problem_ok_when=ok_when, problem_ok=ok_text))
     plan["decisions"] = dec
 
     # 見直しの条件
