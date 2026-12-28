@@ -1,0 +1,12 @@
+node_id,role,show_as,order
+Factory_JP,factory,,1
+SP_COS_Serum,factory,Factory_JP,1
+SP_COS_Cream,factory,Factory_JP,1
+WH_JP_Released,hub,,2
+DC_SG,hub,,3
+DC_TH,hub,,4
+SG_Store,channel,,5
+SG_EC,channel,,6
+SG_Distributor,channel,,7
+TH_Distributor,channel,,8
+Materials_JP,,,

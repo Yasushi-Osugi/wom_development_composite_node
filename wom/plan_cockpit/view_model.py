@@ -20,6 +20,7 @@ import numpy as np
 from wom.plan_cockpit import overhead as OH
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import view_goods as VG
+from wom.plan_cockpit import view_psi as VP
 
 REVIEW = "見直す"
 NOT_COMPUTED = "未計算"
@@ -116,7 +117,10 @@ def _premises(plan: dict) -> Dict[str, dict]:
 
 
 def fill(text: str, vals: dict) -> str:
-    return PL.PLACEHOLDER.sub(lambda m: vals.get(m.group(1), {}).get("text", UNSET), text or "")
+    def one(m):
+        k = m.group(1)
+        return vals.get(k, {}).get("text") or (NOT_COMPUTED if k.startswith(tuple(PL.TEXT_PREFIXES)) else UNSET)
+    return PL.PLACEHOLDER.sub(one, text or "")
 
 
 def _lookup(name: str, vals: dict):
@@ -161,6 +165,7 @@ def evaluate(plan: dict, vals: dict) -> List[dict]:
             st, reasons = d["state"], []
         out.append({"id": d["id"], "screen": d["screen"], "kind": d["kind"], "question": fill(d["question"], vals),
                     "owner": d["owner"], "plan_state": d["state"], "state": st, "changed": bool(hits),
+                    "problem": VP.problem_text(d.get("problem", ""), vals, fill),
                     "reasons": reasons, "note": fill(d["note"], vals), "action": d["action"],
                     "not_judged": unknown.get(d["id"], [])})
     return out
@@ -215,6 +220,7 @@ def _core(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict
     if ok:
         for s, n in values["undelivered_by_sku"].items():
             vals[f"undelivered_sku:{s}"] = _val("lot", n)
+    vals.update(VP.text_values(plan, values))
     decisions = evaluate(plan, vals)
     g = (values or {}).get("goods") if ok else None
     g = g if g and g.get("computed") else (g or None)
@@ -234,6 +240,7 @@ def scales(plan: dict, all_values: Dict[str, dict]) -> dict:
     """目盛を、全部の選択肢（結果の前提 × AI の比率）が収まる範囲に固定する（設計 段2 §2 の 3）。"""
     vs = [v for v in all_values.values() if v and v.get("computed")]
     out = VG.scales(plan, [v.get("goods") for v in vs])
+    out["quantity"] = VP.scales(plan, [v.get("psi") for v in vs])
     if not vs:
         return out
     ais = [None]
@@ -290,7 +297,7 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["band"] = ("前提が、計画と合わなくなりました。見直す判断：" + "／".join(d["question"] for d in rv)) if rv else ""
     vm["band_title"] = f"前提が、計画と合わなくなりました。見直す判断は、次の{len(rv)}件です" if rv else ""
     vm["band_items"] = [{"id": d["id"], "screen": d["screen"], "question": d["question"],
-                         "reason": "／".join(d["reasons"])} for d in rv]
+                         "problem": d["problem"], "reason": "／".join(d["reasons"])} for d in rv]
 
     head_suffix = "" if (oh is None or oh_ok) else "（間接部門の費用は未設定のため入れていない）"
     head = headline((after or (cf["before"] if cf else None)) if ok else None, prov, head_suffix if ok else "")
@@ -307,6 +314,12 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["supply"] = VG.supply(plan, g, gd, gbase, sc, values, c["oh_total"], prov, decisions) if ok else \
         {"computed": False, "headline": "供給：数字を出せません", "reasons": vm["reasons"],
          "decisions": [d for d in decisions if d["screen"] == "supply"]}
+    bpsi = None
+    if base is not None:
+        bpsi = all_values[base_sel[plan["results_premise"]] if plan["results_premise"] else ""].get("psi")
+    vm["supply"]["quantity"] = VP.quantity(plan, values.get("psi"), bpsi, sc.get("quantity") or {}, decisions,
+                                           (g or {}).get("names")) if ok else \
+        {"computed": False, "title": VP.TITLE, "reasons": vm["reasons"]}
     vm["demand"] = VG.demand(plan, g, gd, gbase, sc, decisions) if ok else \
         {"computed": False, "headline": "需要：数字を出せません", "reasons": vm["reasons"], "sub": "",
          "decisions": [d for d in decisions if d["screen"] == "demand"]}
@@ -333,7 +346,8 @@ def _plan_part(plan: dict) -> dict:
             "period": f"{month(plan['period_start'])}〜{month(plan['period_end'])}",
             "period_weeks": [plan["period_start"], plan["period_end"]], "currency": plan["currency"],
             "case": plan["case"], "base_case": plan["base_case"], "cost_rows": plan["cost_rows"],
-            "decisions": [{k: d[k] for k in ("id", "screen", "kind", "question", "owner", "state", "note", "action")}
+            "decisions": [{k: d[k] for k in ("id", "screen", "kind", "question", "owner", "state", "note", "action",
+                                          "problem")}
                           for d in plan["decisions"]]}
 
 
@@ -629,8 +643,10 @@ def _decision_lines(vm: dict, s: str) -> List[str]:
         if d["screen"] != s:
             continue
         L.append(f"  [{d['state']}] {d['id']} {d['kind']}　{d['question']}（決める人：{d['owner']}）")
+        if d["problem"]:
+            L.append(f"      なぜ問題か：{d['problem']}")
         for r in d["reasons"]:
-            L.append(f"      理由：{r}")
+            L.append(f"      なぜ見直すか：{r}")
         if d["note"]:
             L.append(f"      {d['note']}")
     return L
@@ -647,7 +663,8 @@ def text_report(vm: dict) -> str:
     if vm["band_title"]:
         L.append("■ " + vm["band_title"])
         for b in vm["band_items"]:
-            L.append(f"  {b['question']}（{PL.SCREENS[b['screen']]}）　{b['reason']}")
+            L.append(f"  {b['question']}（{PL.SCREENS[b['screen']]}）"
+                     + (f"｜なぜ問題か：{b['problem']}" if b["problem"] else "") + f"｜なぜ見直すか：{b['reason']}")
     L.append("")
     o = vm["overview"]
     L.append("■ 全体　" + o["headline"])
@@ -687,6 +704,7 @@ def text_report(vm: dict) -> str:
     L.append("")
     sp = vm["supply"]
     L.append("■ 供給　" + sp["headline"])
+    L += VP.report_lines(sp["quantity"])
     if sp.get("computed"):
         f = sp["flow"]
         L.append(f"  {sp['sub']}")

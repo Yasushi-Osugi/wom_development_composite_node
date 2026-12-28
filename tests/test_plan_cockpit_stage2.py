@@ -112,7 +112,8 @@ def test_g9_small_plan_other_counts(tmp_path):
 
 def test_g9_no_names_in_code():
     src = ""
-    for m in ("goods.py", "view_goods.py", "view_model.py", "screen.py", "charts.py"):
+    for m in ("goods.py", "view_goods.py", "view_model.py", "screen.py", "charts.py", "psi.py", "psi_run.py",
+              "view_psi.py", "results.py"):
         src += open(os.path.join(os.path.dirname(PLAN), "..", "..", "wom", "plan_cockpit", m), encoding="utf-8").read()
     for word in ("COS_", "Factory_JP", "DC_SG", "DC_TH", "SG_EC", "SG_Store", "Distributor", "シンガポール", "タイ",
                  "美容液", "クリーム"):

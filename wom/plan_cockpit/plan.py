@@ -3,6 +3,7 @@
 計画のフォルダを読み、検査する（設計 §4）。
 
     plan.csv           key,value,note     題名、期間、報告通貨、案（case）と基準の案（base_case）、前提の役割、品目の名前、注記
+                       （段3）quantity_note（数量編の図の下に書く、この計画だけの注）
                        （段2）flow_start・flow_end（モノの流れを見る期間）、name:<拠点か販路> （画面に出す名前）
     premises.csv       premise,premise_label,role,option,option_label,value,default
                        role：results（計算結果のフォルダを選ぶ）・ai_ratio（間接部門の AI の比率を選ぶ）・value（条件で見るだけ）
@@ -11,9 +12,11 @@
     cost.csv           案の追加費用（fixed_cost.csv の形）。計画に 1 つ。どの需要でも同じ行を使う
     finance_params.csv 資金の前提（wom/finance/params.py の形）
     overhead.csv       間接部門の表（overhead.py）
-    decisions.csv      id,screen,kind,question,owner,state,note,action
+    decisions.csv      id,screen,kind,question,owner,state,note,action[,problem]   problem＝なぜ問題か（モノの言葉。段3 §4.3）
     conditions.csv     decision_id,value,op,threshold,new_state,reason
     milestones.csv     week,label（無くてよい）
+    nodes.csv          node_id,role,show_as,order   拠点の役割（factory・hub・channel・空＝画面に出さない）と、画面でまとめる先
+                       （段3 §3.3。無い計画は、供給の「数量編」に理由だけを出す）
 
 判断と見直しの条件は表に書く。見る値は、前提の選択と、計算した値だけ（VALUE_NAMES）。式を書く仕組みは作らない。
 文の中の {名前} は、その値を表示に置き換える（view_model.fmt_value）。読めない表は PlanError（ファイル・行・直し方）。
@@ -45,12 +48,16 @@ VALUE_PREFIXES = {"undelivered_sku:": "lot"}
 # 文の中で使える値（条件の値に加えて、表示だけのもの）
 TEXT_NAMES = dict(VALUE_NAMES, raise_cost="yen", max_shortfall="yen", max_shortfall_before="yen", revenue="yen",
                   profit_before="yen", overhead_total="yen")
+# 文の中だけで使える、製品ごとの値（段3 §4.4。エンジンの PSI と、基準の案の記録から）
+TEXT_PREFIXES = {"demand_wk:": "lot", "capable_wk:": "lot", "base_capable_wk:": "lot", "base_undelivered_sku:": "lot",
+                 "first_short_week:": "week"}
+NODE_ROLES = ("factory", "hub", "channel", "")
 PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
 
 FILES = {"plan": "plan.csv", "premises": "premises.csv", "results": "results.csv", "cost": "cost.csv",
          "finance_params": "finance_params.csv", "overhead": "overhead.csv", "decisions": "decisions.csv",
-         "conditions": "conditions.csv", "milestones": "milestones.csv"}
-OPTIONAL = ("milestones",)
+         "conditions": "conditions.csv", "milestones": "milestones.csv", "nodes": "nodes.csv"}
+OPTIONAL = ("milestones", "nodes")
 COLS = {"plan": ["key", "value"],
         "premises": ["premise", "premise_label", "role", "option", "option_label", "value", "default"],
         "results": ["option", "workspace", "how_to_make"],
@@ -58,7 +65,7 @@ COLS = {"plan": ["key", "value"],
         "overhead": ["kind", "name", "year", "value", "unit", "nature", "note"],
         "decisions": ["id", "screen", "kind", "question", "owner", "state", "note", "action"],
         "conditions": ["decision_id", "value", "op", "threshold", "new_state", "reason"],
-        "milestones": ["week", "label"]}
+        "milestones": ["week", "label"], "nodes": ["node_id", "role", "show_as", "order"]}
 PLAN_KEYS = ("title", "period_start", "period_end", "currency", "case", "base_case")
 
 
@@ -95,7 +102,7 @@ def value_kind(name: str, premises: Dict[str, dict], text: bool = False):
     names = TEXT_NAMES if text else VALUE_NAMES
     if name in names:
         return names[name]
-    for pre, k in VALUE_PREFIXES.items():
+    for pre, k in (dict(VALUE_PREFIXES, **TEXT_PREFIXES) if text else VALUE_PREFIXES).items():
         if name.startswith(pre) and len(name) > len(pre):
             return k
     return None
@@ -105,7 +112,8 @@ def _check_text(text: str, file: str, i: int, premises: dict) -> None:
     for m in PLACEHOLDER.finditer(text or ""):
         if value_kind(m.group(1), premises, text=True) is None:
             raise _err(file, i, f"文の中の {{{m.group(1)}}} は知らない値（使える値：{sorted(TEXT_NAMES)}、"
-                                f"undelivered_sku:<品目>、premise:<前提>）")
+                                f"undelivered_sku:<品目>、{'・'.join(k + '<品目>' for k in TEXT_PREFIXES)}、"
+                                f"premise:<前提>）")
 
 
 def resolve_path(folder: str, p: str) -> str:
@@ -143,7 +151,7 @@ def read_plan(folder: str) -> dict:
             "period_start": kv["period_start"], "period_end": kv["period_end"], "currency": kv["currency"],
             "case": kv["case"], "base_case": kv["base_case"], "results_premise": kv.get("results_premise", ""),
             "ai_premise": kv.get("ai_premise", ""), "overview_chart_end": kv.get("overview_chart_end", ""),
-            "footer": kv.get("footer", ""),
+            "footer": kv.get("footer", ""), "quantity_note": kv.get("quantity_note", ""),
             "sku_names": {k[len("sku_name:"):]: v for k, v in kv.items() if k.startswith("sku_name:")},
             "names": {k[len("name:"):]: v for k, v in kv.items() if k.startswith("name:")}}
     # モノの流れを見る期間（無ければ計画の全期間）
@@ -233,7 +241,8 @@ def read_plan(folder: str) -> dict:
             raise _err("decisions.csv", i, "question が空")
         _check_text(r["question"], "decisions.csv", i, prem)
         _check_text(r["note"], "decisions.csv", i, prem)
-        dec.append({k: r[k] for k in COLS["decisions"]})
+        _check_text(r.get("problem", ""), "decisions.csv", i, prem)
+        dec.append(dict({k: r[k] for k in COLS["decisions"]}, problem=r.get("problem", "")))
     plan["decisions"] = dec
 
     # 見直しの条件
@@ -275,7 +284,31 @@ def read_plan(folder: str) -> dict:
             raise _err("milestones.csv", i, f"週 {r['week']!r} が週のラベルでない")
         ms.append({"week": r["week"], "label": r["label"]})
     plan["milestones"] = ms
+    plan["nodes"] = _read_nodes(t["nodes"])
     return plan
+
+
+def _read_nodes(rows: List[dict]) -> List[dict]:
+    """The roles of the nodes (段3 §3.3): [{node_id, role, show_as, order}]. show_as is filled with the node itself."""
+    out, seen = [], {}
+    for i, r in enumerate(rows):
+        nid, role = r["node_id"], r["role"]
+        if not nid or nid in seen:
+            raise _err("nodes.csv", i, f"node_id {nid!r} が空か、2 回ある")
+        if role not in NODE_ROLES:
+            raise _err("nodes.csv", i, f"role {role!r} は factory・hub・channel・空 のどれか")
+        order = 0
+        if role:
+            try:
+                order = int(r["order"])
+            except ValueError:
+                raise _err("nodes.csv", i, f"order {r['order']!r} が整数でない（上からの並び）") from None
+        seen[nid] = role
+        out.append({"node_id": nid, "role": role, "show_as": r["show_as"] or nid, "order": order})
+    for i, n in enumerate(out):
+        if n["show_as"] != n["node_id"] and (n["role"] != "factory" or seen.get(n["show_as"]) != "factory"):
+            raise _err("nodes.csv", i, f"show_as {n['show_as']!r} は、factory の拠点を factory の拠点にまとめるときだけ使う")
+    return out
 
 
 def default_selection(plan: dict) -> Dict[str, str]:

@@ -4,17 +4,18 @@
 （view_model.build の結果をそのまま出す）。起動は `python -m main --cockpit-plan --plan <計画のフォルダ>`。
 
     上        題名と期間／見直す判断の件数／タブ（見直す件数）／共通の前提（ボタン）
-              赤い帯（見直す判断を 1 件 1 行。左の問いを押すと、その画面へ移る。右が理由）
+              赤い帯（見直す判断を 1 件 1 行：問い｜なぜ問題か｜なぜ見直すか。問いを押すと、その画面へ移る）
     全体      結論の 1 文／5 つの数字と、最初の前提との差／左に「お金」、右に「モノ」／4 つの計画のカード
     資金      全期間の資金の累計（間接部門の費用を入れる前と後）、不足の中身、この計画を支える判断
     人員とAI  この計画を支える判断の一覧（図は次の段）
     需要      販路ごとの売上・粗利（四半期）、販路ごとのまとめ（販路の利益まで）、年ごとの売上、判断
-    供給      モノの流れ、需給の釣り合い、工場の稼働率と出荷、工場の出荷時点の粗利、金額の流れ、判断
+    供給      数量編（製品ごとに、工場から販路までの週ごとの数量。段3）、モノの流れ、需給の釣り合い、工場の稼働率と出荷、工場の出荷時点の粗利、金額の流れ、判断
 
 図を足す・並べ替えるときは、charts.py に描く関数を足し、下の節の表（SUPPLY_SECTIONS・DEMAND_SECTIONS・
 OVERVIEW_SECTIONS）の行を足すか並べ替える。節は「題・説明・図（か表）・補足・注意」の形を共通に持つ。
 
-計算結果は起動の後に裏で 1 回だけ読む（results.load_all）。前提の切り替えは、読んだ結果から表を作り直し、見えている
+計算結果は起動の後に裏で 1 回だけ読む（results.load_all。需要ごとに、計画も子プロセスで回す）。読み込みには世代があり、
+古い読み込みの結果は捨てる。前提の切り替えは、読んだ結果から表を作り直し、見えている
 画面の図だけを描き直す（ほかの画面の図は、開いたときに描く）。目盛は全部の選択肢が収まる範囲に固定している。
 「案を比べて、決める」は、今の比較の画面（wom/cockpit/compare_screen.py）を別の窓で開く。ネットワークに出ない。
 """
@@ -34,6 +35,7 @@ from matplotlib.figure import Figure
 from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import charts as CH
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import psi as PS
 from wom.plan_cockpit import results as RS
 from wom.plan_cockpit import view_model as VM
 
@@ -46,8 +48,12 @@ YELLOW = "#f9d25b"
 GRAY = "#666666"
 BLUE = "#33539e"
 FONT = "Yu Gothic UI"
+PROBLEM_HEAD, REASON_HEAD = "なぜ問題か：", "なぜ見直すか："
+DECISION_STYLE = {"question": (11, True, "#000000"), "problem": (9, True, "#222"), "reason": (9, False, RED),
+                  "note": (9, False, "#444"), "owner": (9, False, "#444")}
 LATER_MS = 80                  # 窓の下に隠れている図を描くまでの間（ミリ秒）
 RIGHT_W = 540                 # 右の判断の欄の幅（中身より広く固定する。中身で幅が動くと、左の図が描き直しになる）
+BAND_HEAD = ("問い（押すと、その画面へ）", "なぜ問題か", "なぜ見直すか")
 STATE_STYLE = {"見直す": (RED, "white"), "決定": (GREEN, "white"), "条件待ち": (YELLOW, "#222"),
                "未検討": ("#e3e6e5", "#222"), "今は不要": ("#e3e6e5", "#222")}
 
@@ -63,7 +69,8 @@ def _month(w):
 # 節の表：(view model の鍵, 描く関数 か "table", 図の高さ px)。並べ替え・追加はここだけ。
 OVERVIEW_SECTIONS = [("money", lambda fig, d: CH.draw_cash_overview(fig, d, _month), 330),
                      ("goods", CH.draw_goods_overview, 360)]
-SUPPLY_SECTIONS = [("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
+SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
+                   ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250), ("waterfall", CH.draw_waterfall, 280)]
 DEMAND_SECTIONS = [("revenue", CH.draw_stack, 260), ("gross_profit", CH.draw_stack, 260),
                    ("table", "table", 0), ("years", "table", 0)]
@@ -94,9 +101,25 @@ def section_texts(d: Optional[dict]) -> dict:
             "notes": "\n".join("※" + x for x in d.get("notes", []) or [])}
 
 
+def quantity_item(q: Optional[dict], product: Optional[str] = None) -> Optional[dict]:
+    """数量編の、いま出す製品（選んでいなければ、最初に開く製品）。"""
+    if not q or not q.get("computed"):
+        return None
+    by = {it["id"]: it for it in q["items"]}
+    return by.get(product) or by[q["default"]]
+
+
+def quantity_texts(q: Optional[dict], product: Optional[str] = None) -> dict:
+    it = quantity_item(q, product)
+    t = section_texts(q)
+    t.update(sub=it["conclusion"].replace("。", "。\n") if it else "／".join((q or {}).get("reasons", [])), products=[x["name"] for x in q["items"]] if it else [],
+             selected=it["name"] if it else "")
+    return t
+
+
 def flow_texts(fl: dict) -> List[str]:
     """モノの流れの文（画面に出す順）。"""
-    out = ["原料", fl["material"], f"{fl['in_per_week']}\n→", f"{fl['factory']}　{fl['status']}"]
+    out = [fl["material"] or "原料", f"{fl['in_per_week']}\n→", f"{fl['factory']}　{fl['status']}"]
     for x in fl["loads"]:
         out += [x["name"], x["text"]]
     out.append(fl["load_note"])
@@ -105,6 +128,14 @@ def flow_texts(fl: dict) -> List[str]:
     for m in fl["markets"]:
         out += [f"{m['name']}　{m['per_week']}　{m['lt']}", m["channels"]]
     return out
+
+
+def decision_labels(d: dict) -> List[tuple]:
+    """判断の 1 件の文：[(種類, 文)]（画面に出す順）。"""
+    return ([("state", d["state"]), ("question", f"{d['kind']}　{d['question']}")]
+            + ([("problem", PROBLEM_HEAD + d["problem"])] if d["problem"] else [])
+            + [("reason", REASON_HEAD + r) for r in d["reasons"]]
+            + ([("note", d["note"])] if d["note"] else []) + [("owner", f"決める人：{d['owner']}")])
 
 
 def kpi_note(k: dict) -> str:
@@ -189,6 +220,10 @@ class Section:
         for j in range(len(self.cells[0])):
             self.table.grid_columnconfigure(j, weight=1)
 
+    def units(self) -> list:
+        """描く単位（数量編だけは、段ごと）。"""
+        return [self]
+
     def draw(self):
         if self.fig is None or not self.dirty:
             return
@@ -207,6 +242,107 @@ class Section:
         return out
 
 
+class _Panel:
+    """数量編の 1 段の図（段ごとに別の図にして、見えている段から描く）。"""
+
+    def __init__(self, parent):
+        self.fig = Figure(figsize=(8.0, CH.PANEL_H / 100), dpi=100)
+        self.canvas = FigureCanvasTkAgg(self.fig, parent)
+        self.frame = self.canvas.get_tk_widget()
+        self.frame.config(width=600, height=CH.PANEL_H)
+        self.data, self.dirty = None, False            # data：(節の表, 段の表)
+
+    def fill(self, q: dict, panel: dict):
+        if self.data is None or self.data[1] != panel or self.data[0]["ticks"] != q["ticks"]:
+            self.data, self.dirty = (q, panel), True
+
+    def draw(self):
+        if self.dirty:
+            CH.draw_quantity(self.fig, *self.data)
+            self.canvas.draw_idle()
+            self.dirty = False
+
+
+class QuantitySection:
+    """数量編（段3 §4.1）：製品のボタン、結論の文、縦に並ぶ段。製品を替えると、この節だけを描き直す。"""
+
+    def __init__(self, parent, key: str, on_select, wrap: int = 820):
+        self.key, self.data, self.on_select = key, None, on_select
+        self.product: Optional[str] = None             # 押して選んだ製品（前提を変えても、そのまま）
+        self.btns: Dict[str, tk.Label] = {}
+        self.panels: List[_Panel] = []
+        self.shown: List[_Panel] = []
+        fr = self.frame = tk.Frame(parent, bg="white")
+        fr.pack(fill="x", pady=(10, 0))
+        tk.Frame(fr, bg="#222", height=3).pack(fill="x", pady=(0, 6))
+        head = tk.Frame(fr, bg="white")
+        head.pack(fill="x")
+
+        def lab(p, font, fg="#222", w=wrap):
+            return tk.Label(p, text="", font=font, fg=fg, bg="white", anchor="w", justify="left", wraplength=w)
+        self.title = lab(head, f(13, True), w=560)
+        self.title.pack(side="left")
+        self.row = tk.Frame(head, bg="white")
+        self.row.pack(side="right")
+        self.sub = lab(fr, f(11, True))
+        self.sub.pack(fill="x", pady=(2, 4))
+        self.box = tk.Frame(fr, bg="white")
+        self.box.pack(fill="x")
+        self.notes = lab(fr, f(9), "#555555")
+        self.notes.pack(fill="x", pady=(4, 0))
+
+    def units(self) -> list:
+        return self.shown
+
+    def fill(self, d: Optional[dict]):
+        if d != self.data or not getattr(self, "_filled", False):
+            self._filled, self.data = True, d
+            self._show()
+
+    def select(self, product: str):
+        if product != (quantity_item(self.data, self.product) or {}).get("id"):
+            self.product = product
+            self._show()
+            self.on_select()
+
+    def _show(self):
+        q = self.data
+        it, t = quantity_item(q, self.product), quantity_texts(q, self.product)
+        for k in ("title", "sub", "notes"):
+            getattr(self, k).config(text=t[k])
+        items = q["items"] if it else []
+        if list(self.btns) != [x["id"] for x in items]:
+            for b in self.btns.values():
+                b.destroy()
+            self.btns = {}
+            for x in items:
+                b = tk.Label(self.row, text=x["name"], font=f(10, True), padx=14, pady=3, cursor="hand2",
+                             highlightbackground=GREEN, highlightthickness=1)
+                b.pack(side="left", padx=(6, 0))
+                b.bind("<Button-1>", lambda _e, p=x["id"]: self.select(p))
+                self.btns[x["id"]] = b
+        for p, b in self.btns.items():
+            on = p == it["id"]
+            b.config(bg=GREEN if on else "white", fg="white" if on else GREEN)
+        rows = it["panels"] if it else []
+        while len(self.panels) < len(rows):
+            self.panels.append(_Panel(self.box))
+        if len(self.shown) != len(rows):
+            for x in self.shown:
+                x.frame.pack_forget()
+            self.shown = self.panels[:len(rows)]
+            for x in self.shown:
+                x.frame.pack(fill="x")
+        for x, p in zip(self.shown, rows):
+            x.fill(q, p)
+
+    def texts(self) -> dict:
+        on = [b.cget("text") for b in self.btns.values() if b.cget("bg") == GREEN]
+        return {"title": self.title.cget("text"), "sub": self.sub.cget("text"), "extra": "",
+                "notes": self.notes.cget("text"), "products": [b.cget("text") for b in self.btns.values()],
+                "selected": "".join(on)}
+
+
 class PlanCockpit(tk.Frame):
     def __init__(self, master, plan_dir: str, values: Optional[Dict[str, dict]] = None, loader=None):
         super().__init__(master, bg="white")
@@ -216,12 +352,15 @@ class PlanCockpit(tk.Frame):
         self.screen = "overview"
         self.cache: Dict[str, dict] = dict(values or {})
         self._loader = loader
-        self._q: "queue.Queue" = queue.Queue()
+        self._gen = 0                                  # 読み込みの世代（古い読み込みの結果を、新しい方に混ぜない）
+        self._cancel = threading.Event()
         self.vm: Optional[dict] = None
         self.last_switch_seconds: Optional[float] = None
         self.load_seconds: Optional[float] = None
         self.compare_windows: List[tk.Toplevel] = []
-        self.sections: Dict[str, List[Section]] = {}
+        self.sections: Dict[str, list] = {}
+        self._later: Optional[str] = None
+        self._flow_data, self._flow_stale = None, False
         self._stale: set = set()                      # 前提を変えた後、まだ作り直していない（隠れている）画面
         self._build()
         if len(self.cache) < len(self.plan["results"]):
@@ -231,37 +370,62 @@ class PlanCockpit(tk.Frame):
 
     # ── 読み込み ──────────────────────────────────────────────────────
     def _start_loading(self):
-        self.status.config(text="計算結果を読み込んでいます…")
+        self._say("計算結果を読み込んでいます…")
         t0 = time.perf_counter()
+        self._cancel.set()                             # 前の読み込みを止める
+        self._gen += 1
+        gen, cancel, q = self._gen, threading.Event(), queue.Queue()
+        self._cancel = cancel
 
         def work():
             def prog(i, n, label):
-                self._q.put(("progress", f"計算結果を読み込んでいます（{i + 1}/{n} {label}）"))
+                q.put(("progress", f"計算結果を読み込み、計画を回して確かめています（{i + 1}/{n} {label}）"))
             try:
-                for opt, v in RS.load_all(self.plan, prog).items() if self._loader is None else \
+                for opt, v in RS.load_all(self.plan, prog, cancel).items() if self._loader is None else \
                         ((o, self._loader(self.plan, o, "")) for o in self.plan["results"]):
-                    self._q.put(("value", (opt, v)))
+                    q.put(("value", (opt, v)))
+            except PS.PsiCancelled:
+                pass
             finally:
-                self._q.put(("done", time.perf_counter() - t0))
+                q.put(("done", time.perf_counter() - t0))
         threading.Thread(target=work, daemon=True).start()
-        self.after(100, self._poll)
+        self.after(100, self._poll, gen, q)
 
-    def _poll(self):
+    def reload(self):
+        """計算結果を読み直す（前の読み込みが途中なら、止めて捨てる）。"""
+        self.cache = {}
+        self._start_loading()
+
+    def destroy(self):
+        self._cancel.set()                             # 窓を閉じたら、回している計画を止める
+        self._gen += 1
+        super().destroy()
+
+    def _poll(self, gen: int, q: "queue.Queue"):
+        if gen != self._gen:
+            return
         done = None
-        while not self._q.empty():
-            k, x = self._q.get()
+        while not q.empty():
+            k, x = q.get()
             if k == "progress":
-                self.status.config(text=x)
+                self._say(x)
             elif k == "value":
                 self.cache[x[0]] = x[1]
             else:
                 done = x
         if done is not None:
             self.load_seconds = done
-            self.status.config(text="")
+            self._say("")
             self.render()
         else:
-            self.after(100, self._poll)
+            self.after(100, self._poll, gen, q)
+
+    def _say(self, text: str):
+        self.status.config(text=text)
+        if text:
+            self.status.pack(fill="x", before=self.body)
+        else:
+            self.status.pack_forget()                  # 空の行を残さない（図の場所を広く使う）
 
     def loaded(self) -> bool:
         return len(self.cache) >= len(self.plan["results"])
@@ -316,9 +480,8 @@ class PlanCockpit(tk.Frame):
         self.band_rows.pack(fill="x", padx=28, pady=(0, 8))
         self.band_items: List[tuple] = []
         self.status = tk.Label(self, text="", font=f(10), fg=GRAY, bg="white", anchor="w", padx=28)
-        self.status.pack(fill="x")
         # 縦に送る本体
-        body = tk.Frame(self, bg="white")
+        body = self.body = tk.Frame(self, bg="white")
         body.pack(fill="both", expand=True)
         self.canvas = tk.Canvas(body, bg="white", highlightthickness=0)
         sb = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
@@ -464,11 +627,15 @@ class PlanCockpit(tk.Frame):
     def _build_supply(self):
         fr = self._page("supply")
         self.sp_head, self.sp_sub = self._headline(fr)
-        self.flow = tk.Frame(fr, bg="white")
-        self.flow.pack(fill="x", padx=28, pady=(6, 0))
-        self.flow_lbls: List[tk.Label] = []
         left, right = self._columns(fr)
-        self._sections("supply", left, SUPPLY_SECTIONS)
+        self.quantity = QuantitySection(left, SUPPLY_SECTIONS[0][0], self._draw_quantity, wrap=800)
+        self.sections["supply"].append(self.quantity)
+        self.flow = tk.Frame(fr, bg="white")
+        self.flow.pack(fill="x", padx=28, pady=(18, 0))
+        self.flow_lbls: List[tk.Label] = []
+        below = tk.Frame(fr, bg="white")
+        below.pack(fill="x", padx=28, pady=(6, 0))
+        self._sections("supply", below, SUPPLY_SECTIONS[1:])
         self.supply_list = self._decision_box(right, pad=10)
         self._footer(fr)
 
@@ -518,7 +685,7 @@ class PlanCockpit(tk.Frame):
 
     def _draw_page(self, s: str):
         """見えている図を先に描き、窓の下に隠れている図は、少し後に描く（前提の切り替えを 1 秒以内にするため）。"""
-        secs = [x for x in self.sections.get(s, []) if x.dirty]
+        secs = self._dirty(s)
         if secs:
             self.update_idletasks()
             top = self.canvas.canvasy(0)
@@ -526,20 +693,42 @@ class PlanCockpit(tk.Frame):
             later = []
             for sec in secs:
                 y = sec.frame.winfo_rooty() - self.page.winfo_rooty()
-                (sec.draw() if y < bottom else later.append(sec))
+                seen = y < bottom and y + sec.frame.winfo_height() > top
+                (sec.draw() if seen else later.append(sec))
             if later:
                 self.after(LATER_MS, self._draw_later)
+        if s == "supply" and self._flow_stale:
+            self.after(LATER_MS, self._draw_later)
         if s == "cash" and self.cash_dirty and self.vm is not None:
             self._draw_cash(self.vm["cash"])
             self.cash_dirty = False
 
+    def _dirty(self, s: str) -> list:
+        return [u for x in self.sections.get(s, []) for u in x.units() if u.dirty]
+
+    def _draw_quantity(self):
+        """製品を替えたとき（ほかの節は変わらない）。"""
+        self._draw_page("supply")
+
     def _draw_later(self):
-        for sec in self.sections.get(self.screen, []):
-            sec.draw()                                 # 描いたものは描かない（dirty だけ）
+        """隠れている図を 1 つずつ描く（間に、窓の操作を受け付ける）。"""
+        if self._flow_stale:
+            self._render_flow(self._flow_data)
+        rest = self._dirty(self.screen)
+        if rest:
+            rest[0].draw()
+        if len(rest) > 1 and self._later is None:
+            self._later = self.after(1, self._draw_next)
+
+    def _draw_next(self):
+        self._later = None
+        self._draw_later()
 
     def draw_all(self):
         """今の画面の図を、全部すぐに描く（試験と画像のため）。"""
-        self._draw_later()
+        self._render_flow(self._flow_data)
+        for u in self._dirty(self.screen):
+            u.draw()
         self.update()
 
     def select(self, premise: str, option: str):
@@ -601,16 +790,22 @@ class PlanCockpit(tk.Frame):
             self.band.pack_forget()
             return
         self.band_title.config(text=vm["band_title"])
-        for i, b in enumerate(vm["band_items"]):
+        for j, x in enumerate(BAND_HEAD):
+            tk.Label(self.band_rows, text=x, font=f(9), bg=RED, fg="#f6d9d6", anchor="w").grid(
+                row=0, column=j, sticky="w", padx=(0 if j == 0 else 14, 0))
+        for i, b in enumerate(vm["band_items"], start=1):
             q = tk.Label(self.band_rows, text=b["question"], font=f(11, True), bg="white", fg=RED, padx=10, pady=3,
-                         cursor="hand2", anchor="w")
+                         cursor="hand2", anchor="w", justify="left", wraplength=400)
             q.grid(row=i, column=0, sticky="w", pady=2)
             q.bind("<Button-1>", lambda _e, s=b["screen"]: self.show(s))
+            m = tk.Label(self.band_rows, text=b["problem"] or "―", font=f(10), bg=RED, fg="white", anchor="w",
+                         justify="left", wraplength=500)
+            m.grid(row=i, column=1, sticky="w", padx=(14, 0))
             r = tk.Label(self.band_rows, text=b["reason"], font=f(10), bg=RED, fg="white", anchor="w", justify="left",
-                         wraplength=900)
-            r.grid(row=i, column=1, sticky="w", padx=(14, 0))
-            self.band_items.append((q, r, b["screen"]))
-        self.band.pack(fill="x", before=self.status)
+                         wraplength=430)
+            r.grid(row=i, column=2, sticky="w", padx=(14, 0))
+            self.band_items.append((q, m, r, b["screen"]))
+        self.band.pack(fill="x", before=self.body)
 
     def _paint_tabs(self):
         if not self.vm:
@@ -677,12 +872,15 @@ class PlanCockpit(tk.Frame):
         sp = vm["supply"]
         self.sp_head.config(text=sp["headline"])
         self.sp_sub.config(text=sp.get("sub", "") if sp.get("computed") else "／".join(sp.get("reasons", [])))
-        self._render_flow(sp.get("flow") if sp.get("computed") else None)
-        for sec in self.sections["supply"]:
+        self._flow_data = sp.get("flow") if sp.get("computed") else None   # 段の下にあるので、図の後で作る
+        self._flow_stale = True
+        self.quantity.fill(sp["quantity"])
+        for sec in self.sections["supply"][1:]:
             sec.fill(sp.get(sec.key) if sp.get("computed") else None)
         self._fill_decisions(self.supply_list, sp["decisions"])
 
     def _render_flow(self, fl):
+        self._flow_stale = False
         if getattr(self, "_flow_shown", 0) == fl:
             return
         self._flow_shown = fl
@@ -704,8 +902,7 @@ class PlanCockpit(tk.Frame):
             return b
 
         b1 = box("#999999", 1)
-        lab(b1, f(10, True)).pack(anchor="w")
-        lab(b1, f(10), wraplength=150).pack(anchor="w")
+        lab(b1, f(10, True), wraplength=150).pack(anchor="w")
         lab(self.flow, f(12, True), fg="#222").pack(side="left", padx=8)
         b2 = box(RED if fl["neck"] else "#444444", 3 if fl["neck"] else 2)
         lab(b2, f(10, True), fg=RED if fl["neck"] else "#222").pack(anchor="w")
@@ -749,33 +946,34 @@ class PlanCockpit(tk.Frame):
         if getattr(box, "shown", None) == decisions:
             return                                     # 同じ判断：作り直さない
         box.shown = [dict(d) for d in decisions]
+        specs = [decision_labels(d) for d in decisions]
+        shape = [(d["id"], d["action"], [k for k, _t in sp]) for d, sp in zip(decisions, specs)]
+        if getattr(box, "shape", None) == shape:       # 同じ形：文と色だけ替える（作り直すより速い）
+            for (_i, labels), sp, d in zip(box.items, specs, decisions):
+                for lb, (_k, txt) in zip(labels, sp):
+                    lb.config(text=txt)
+                bg, fg = STATE_STYLE.get(d["state"], STATE_STYLE["未検討"])
+                labels[0].config(bg=bg, fg=fg)
+            return
+        box.shape = shape
         for ch in box.winfo_children():
             ch.destroy()
         box.items = []
-        for d in decisions:
+        for d, sp in zip(decisions, specs):
             row = tk.Frame(box, bg="white")
             row.pack(fill="x", pady=(10, 0))
-            bg, fg = STATE_STYLE.get(d["state"], ("#e3e6e5", "#222"))
-            chip = tk.Label(row, text=d["state"], font=f(9, True), bg=bg, fg=fg, width=8, pady=3)
+            bg, fg = STATE_STYLE.get(d["state"], STATE_STYLE["未検討"])
+            chip = tk.Label(row, text=sp[0][1], font=f(9, True), bg=bg, fg=fg, width=8, pady=3)
             chip.pack(side="left", anchor="n")
             col = tk.Frame(row, bg="white")
             col.pack(side="left", fill="x", expand=True, padx=(12, 0))
-            q = tk.Label(col, text=f"{d['kind']}　{d['question']}", font=f(11, True), bg="white", anchor="w",
-                         justify="left", wraplength=390)
-            q.pack(fill="x")
-            labels = [chip, q]
-            for r in d["reasons"]:
-                lb = tk.Label(col, text=r, font=f(9), fg=RED, bg="white", anchor="w", justify="left", wraplength=390)
-                lb.pack(fill="x")
-                labels.append(lb)
-            if d["note"]:
-                lb = tk.Label(col, text=d["note"], font=f(9), fg="#444", bg="white", anchor="w", justify="left",
+            labels = [chip]
+            for kind, txt in sp[1:]:
+                size, bold, color = DECISION_STYLE[kind]
+                lb = tk.Label(col, text=txt, font=f(size, bold), fg=color, bg="white", anchor="w", justify="left",
                               wraplength=390)
                 lb.pack(fill="x")
                 labels.append(lb)
-            lb = tk.Label(col, text=f"決める人：{d['owner']}", font=f(9), fg="#444", bg="white", anchor="w")
-            lb.pack(fill="x")
-            labels.append(lb)
             if d["action"] == "compare":
                 a = tk.Label(col, text="案を比べて、決める →", font=(FONT, 10, "bold underline"), fg=GREEN,
                              bg="white", anchor="w", cursor="hand2")
@@ -788,6 +986,7 @@ class PlanCockpit(tk.Frame):
     def snapshot(self) -> dict:
         for s in list(self._stale):                   # 隠れている画面も、今の前提で作ってから読む
             self._render_page(s)
+        self._render_flow(self._flow_data)
         def items(box):
             return {i: [w.cget("text") for w in ws] for i, ws in box.items}
         dec = {}
@@ -795,7 +994,7 @@ class PlanCockpit(tk.Frame):
             dec.update(items(getattr(self, f"{s}_list")))
         return {"badge": self.badge.cget("text"), "tabs": [self.tab_lbls[s].cget("text") for s in PL.TAB_ORDER],
                 "band": self.band_title.cget("text"),
-                "band_items": [[q.cget("text"), r.cget("text"), s] for q, r, s in self.band_items],
+                "band_items": [[w.cget("text") for w in x[:3]] + [x[3]] for x in self.band_items],
                 "overview_headline": self.ov_head.cget("text"), "cash_headline": self.cash_head.cget("text"),
                 "kpis": [(a.cget("text"), b.cget("text"), n.cget("text")) for a, b, n in self.kpi_lbls],
                 "cards": [(t.cget("text"), s.cget("text"), n.cget("text"), r.cget("text"))
@@ -808,12 +1007,11 @@ class PlanCockpit(tk.Frame):
                 "decisions": dec, "footer": self.footers[0].cget("text")}
 
 
-def expected_snapshot(vm: dict) -> dict:
+def expected_snapshot(vm: dict, product: Optional[str] = None) -> dict:
     """What the screen should show for a view model (the same strings)."""
     dec = {}
     for d in vm["decisions"]:
-        dec[d["id"]] = [d["state"], f"{d['kind']}　{d['question']}"] + d["reasons"] + \
-            ([d["note"]] if d["note"] else []) + [f"決める人：{d['owner']}"]
+        dec[d["id"]] = [t for _k, t in decision_labels(d)]
     o = vm["overview"]
     bd = vm["cash"]["breakdown"]
     sp, dm = vm["supply"], vm["demand"]
@@ -826,10 +1024,11 @@ def expected_snapshot(vm: dict) -> dict:
 
     secs = {"overview": [sec({"money": o["chart"], "goods": o["goods"]}[k]) for k, _d, _h in OVERVIEW_SECTIONS],
             "cash": [], "people": [],
-            "supply": [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS],
+            "supply": [quantity_texts(sp["quantity"], product)] +
+            [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS[1:]],
             "demand": [sec(dm.get(k) if dm.get("computed") else None, d == "table") for k, d, _h in DEMAND_SECTIONS]}
     return {"badge": vm["review_badge"] if vm["review_total"] else "", "tabs": [t["text"] for t in vm["tabs"]],
-            "band": vm["band_title"], "band_items": [[b["question"], b["reason"], b["screen"]] for b in vm["band_items"]],
+            "band": vm["band_title"], "band_items": [[b["question"], b["problem"] or "―", b["reason"], b["screen"]] for b in vm["band_items"]],
             "overview_headline": o["headline"], "cash_headline": vm["cash"]["headline"],
             "kpis": [(k["label"], k["value"], kpi_note(k)) for k in o["kpis"]],
             "cards": [(c["title"], c["sentence"], c["text"], c["review_text"]) for c in o["cards"]],

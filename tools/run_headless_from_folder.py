@@ -115,11 +115,15 @@ def run(model_dir: str, plugins_spec: str = None, output_ppc_dir: str = "output/
         planning_state: bool = False, lot_flow_mode: str = None,
         flow_check_dir: str = None, extra_plugins: list = None,
         ppc: bool = True, warmup_real_start: Optional[str] = None,
-        capacity_out: Optional[str] = None) -> dict:
+        capacity_out: Optional[str] = None, psi_out: Optional[str] = None,
+        requests_out: Optional[str] = None) -> dict:
     """GUI の planning + PPC を再現し、KPI スナップショット dict を返す。
 
     capacity_out（経営コックピット 段 4 A3）：指定したときだけ、計画の木の工場（MOM）ごと・週ごとの
         能力を CSV で書く（エンジンが実際に使った値。write_capacity_csv）。snapshot には入れない。
+    psi_out（5画面 段3 A）：指定したときだけ、供給の層の PSI を 製品 × 拠点 × 週 の CSV で書く（write_psi_csv）。
+    requests_out（同上）：指定したときだけ、市場の要求の ID ごとの要求週と納品週を CSV で書く
+        （write_requests_csv。Flow Check の表 2 と同じ数え方）。どちらも snapshot には入れない。
 
     lot_flow_mode（RequestLetter_LotIdentityFlow C1）："identity"／"legacy"。
         優先順：この引数 → モデルの planning_config.csv の lot_flow_mode →
@@ -351,6 +355,10 @@ def run(model_dir: str, plugins_spec: str = None, output_ppc_dir: str = "output/
 
     if capacity_out:
         write_capacity_csv(sc_tree, capacity_out)
+    if psi_out:
+        write_psi_csv(sc_tree, psi_out)
+    if requests_out:
+        write_requests_csv(sc_tree, requests_out)
 
     # ── PPC（app.py _run_ppc_from_planning と同じ）─────────────────
     if ppc:
@@ -431,6 +439,58 @@ def write_capacity_csv(sc_tree, path: str) -> None:
         wr = csv.DictWriter(f, fieldnames=CAPACITY_COLS, lineterminator="\n")
         wr.writeheader()
         wr.writerows(rows)
+
+
+PSI_COLS = ["product", "node_id", "node_type", "week", "P", "S", "ship", "CO", "I"]
+REQUEST_COLS = ["product", "node_id", "lot_id", "request_week", "ship_week"]
+
+
+def _write_rows(path: str, cols: list, rows: list) -> None:
+    import csv
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        wr = csv.writer(f, lineterminator="\n")
+        wr.writerow(cols)
+        wr.writerows(rows)
+
+
+def write_psi_csv(sc_tree, path: str) -> None:
+    """The supply layer (psi4supply) in lots, one row per product x node x week (5画面 段3 §3.2). node_id is the name
+    of sc_tree_master.csv (node_name). P = received, S = requests (Demand Position), ship = actually shipped
+    (_actual_ship; blank when the planner left no record -- never replaced by S), CO = requests carried INTO the week
+    (not the unmet requests after its shipment), I = stock at the end of the week."""
+    rows = []
+    labels = list(sc_tree.week_labels)
+    for prod in sc_tree.products:
+        for nd in sc_tree.iter_all_nodes(prod):
+            ship = getattr(nd, "_actual_ship", None)
+            for w, wk in enumerate(labels):
+                b = nd.psi4supply[w]
+                rows.append([prod, nd.node_name, nd.node_type, wk, len(b[P]), len(b[S]),
+                             "" if ship is None else len(ship.get(w, [])), len(b[CO]), len(b[I])])
+    _write_rows(path, PSI_COLS, rows)
+
+
+def write_requests_csv(sc_tree, path: str) -> None:
+    """Every market request (Lot_ID of a leaf_out's supply S) with its request week and the week it was first
+    shipped (blank = never in the horizon) -- the same two weeks Flow Check table 2 classifies by."""
+    rows = []
+    labels = list(sc_tree.week_labels)
+    for prod in sc_tree.products:
+        for leaf in sc_tree.get_ot_root(prod).walk_preorder():
+            if leaf.children:
+                continue
+            ask, first = {}, {}
+            for w in range(len(labels)):
+                for lot in leaf.psi4supply[w][S]:
+                    ask.setdefault(lot, w)
+            ship = getattr(leaf, "_actual_ship", None) or {}
+            for w in sorted(ship):
+                for lot in ship[w]:
+                    first.setdefault(lot, w)
+            rows += [[prod, leaf.node_name, lot, labels[w], labels[first[lot]] if lot in first else ""]
+                     for lot, w in ask.items()]
+    _write_rows(path, REQUEST_COLS, rows)
 
 
 def _run_ppc(sc_tree, weeks, model_dir, output_ppc_dir, verbose) -> dict:
@@ -675,6 +735,10 @@ def main(argv=None) -> int:
                          "空文字で書き出さない")
     ap.add_argument("--capacity-out", default="",
                     help="工場（MOM）× 週の能力（エンジンが使った値）の CSV の出力先。空（既定）なら書かない")
+    ap.add_argument("--psi-out", default="",
+                    help="供給の層の PSI（製品 × 拠点 × 週）の CSV の出力先。空（既定）なら書かない")
+    ap.add_argument("--requests-out", default="",
+                    help="市場の要求の ID ごとの要求週と納品週の CSV の出力先。空（既定）なら書かない")
     a = ap.parse_args(argv)
 
     fc_dir = (os.path.join(a.flow_check_out, os.path.basename(a.model_dir.rstrip("/\\")))
@@ -682,7 +746,8 @@ def main(argv=None) -> int:
     snap = run(a.model_dir, plugins_spec=a.plugins,
                output_ppc_dir=a.ppc_out, verbose=not a.quiet,
                lot_flow_mode=a.lot_flow_mode, flow_check_dir=fc_dir,
-               capacity_out=a.capacity_out or None)
+               capacity_out=a.capacity_out or None, psi_out=a.psi_out or None,
+               requests_out=a.requests_out or None)
     text = json.dumps(snap, ensure_ascii=False, indent=2, sort_keys=True)
     fw = snap["forward"]
     cap_txt = (f"cap_hard_sealed={fw['cap_hard_sealed']} " if "cap_hard_sealed" in fw else

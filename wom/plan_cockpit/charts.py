@@ -10,6 +10,7 @@
     draw_util_ship       供給：工場の稼働率と出荷
     draw_factory_gp      供給：工場の出荷時点の粗利
     draw_waterfall       供給：金額の流れ（売上から残る利益まで）
+    draw_quantity        供給の数量編の 1 段（工場・工場の在庫・倉庫・販路のどれか。週ごと、横軸をそろえる。段3）
     draw_stack           需要：販路ごとの売上・粗利（四半期の積み上げ）
 
 新しい図は、ここに関数を 1 つ足し、screen.py の節の表（SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
@@ -72,6 +73,15 @@ def _bars(ax, values, colors, end, bottom=None):
 def _outline(ax, x, h, bottom=None):
     ax.bar(x, h, bottom=bottom, width=0.72, facecolor="none", edgecolor=BASE, linestyle=(0, (3, 2)), linewidth=1.1,
            zorder=4)
+
+
+def _numbers(ax, values, baseline=None):
+    """棒の上の数字。点線の枠（最初の前提）が棒より高ければ、枠の上に離して置く（数字と枠を重ねない）。0 は書かない。"""
+    for i, v in enumerate(values):
+        if v:
+            y = max(v, baseline[i]) if baseline is not None else v
+            ax.annotate(f"{round(v):,}", (i, y), xytext=(0, 2), textcoords="offset points", ha="center",
+                        va="bottom", fontsize=7, color=GRAY)
 
 
 def _cap_step(ax, cap):
@@ -292,8 +302,7 @@ def draw_util_ship(fig: Figure, u: dict):
     if u.get("baseline"):
         _outline(a2, range(n), u["baseline"]["ship_total"])
     a2.set_ylim(0, u["ylim"]["ship"])
-    for i, v in enumerate(bottom):
-        a2.text(i, v, f"{int(round(v))}", ha="center", va="bottom", fontsize=7, color=GRAY)
+    _numbers(a2, bottom, u["baseline"]["ship_total"] if u.get("baseline") else None)
     _legend(a2, [f"工場の出荷　{s['name']}" for s in u["series"]], cols)
     for ax in (a1, a2):
         _clean(ax)
@@ -316,8 +325,7 @@ def draw_factory_gp(fig: Figure, fg: dict):
         bottom = [a + b for a, b in zip(bottom, s["gp"])]
     if fg.get("baseline"):
         _outline(ax, range(n), fg["baseline"]["gp_total"])
-    for i, v in enumerate(bottom):
-        ax.text(i, v, f"{round(v):,}", ha="center", va="bottom", fontsize=7, color=GRAY)
+    _numbers(ax, bottom, fg["baseline"]["gp_total"] if fg.get("baseline") else None)
     ax.set_ylim(0, fg["ylim"])
     _legend(ax, [s["name"] for s in fg["series"]], cols)
     _clean(ax)
@@ -371,12 +379,81 @@ def draw_stack(fig: Figure, d: dict):
         bottom = [a + b for a, b in zip(bottom, s["values"])]
     if d.get("baseline") is not None:
         _outline(ax, range(n), d["baseline"])
-    for i, v in enumerate(bottom):
-        if v:
-            ax.text(i, v, f"{round(v):,}", ha="center", va="bottom", fontsize=7, color=GRAY)
+    _numbers(ax, bottom, d.get("baseline"))
     ax.set_ylim(0, d["ylim"])
     _legend(ax, [s["name"] for s in d["series"]], cols)
     _clean(ax)
     ax.set_yticks([])
     _xticks(ax, d["ticks"], n)
     fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+
+
+# ── 数量編（段3 §4.1） ─────────────────────────────────────────────────
+PANEL_H = 140                                   # 1 段の高さ（px）
+LINE_STYLE = {"capable": dict(color="#222222", linewidth=1.8), "request": dict(color="#e0a33a", linewidth=3.2),
+              "ship": dict(color=BLUE, linewidth=1.3), "inv": dict(color="#7a5aa6", linewidth=1.5, linestyle=(0, (1, 1)))}
+BAR_COLOR = {"bar": TEAL_L, "inv_bar": "#8fa3d1"}
+
+
+def _runs(idx: List[int]) -> List[list]:
+    out: List[list] = []
+    for i in idx:
+        if out and i == out[-1][1] + 1:
+            out[-1][1] = i
+        else:
+            out.append([i, i])
+    return out
+
+
+def draw_quantity(fig: Figure, q: dict, p: dict):
+    """数量編の 1 段。lot の目盛は 1 本。赤い週は、週末の未納がある週。段の左右の余白は同じ（週がそろう）。"""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    from matplotlib.ticker import MaxNLocator
+    n = len(q["weeks"])
+    frame = (n, tuple(tuple(t) for t in q["ticks"]), p.get("ylim"))
+    if "reason" not in p and getattr(fig, "_quantity_frame", None) == frame:
+        ax = fig.axes[0]                         # 軸と目盛は同じ：中身だけを描き直す（切り替えを速くする）
+        for a in list(ax.lines) + list(ax.patches) + list(fig.texts) + list(fig.legends):
+            a.remove()
+    else:
+        fig.clear()
+        ax = fig.add_axes([0.045, 0.15, 0.945, 0.56])
+        fig._quantity_frame = None
+    fig.text(0.0, 0.97, p["title"], fontsize=11, fontweight="bold", va="top")
+    if "reason" in p:
+        fig.text(0.045, 0.5, p["reason"], fontsize=10, color=GRAY)
+        ax.axis("off")
+        return
+    edges = [i - 0.5 for i in range(n + 1)]
+    nan = float("nan")
+    for a, b in _runs(p.get("red") or []):
+        ax.axvspan(a - 0.5, b + 0.5, color="#f6cfca", linewidth=0, zorder=0)
+    ax.stairs(p["bars"]["values"], edges, fill=True, color=BAR_COLOR[p["bars"]["style"]], zorder=2)
+    hs, ls = [Patch(color=BAR_COLOR[p["bars"]["style"]])], [p["bars"]["label"]]
+    lines = [(s, LINE_STYLE[s["style"]], {"capable": 5, "request": 3}.get(s["style"], 4)) for s in p["lines"]]
+    if p.get("baseline"):
+        lines.append((p["baseline"], dict(color="#555555", linewidth=1.3, linestyle=(0, (3, 2))), 6))
+    for s, st, z in lines:
+        ax.plot(range(n), [nan if x is None else x for x in s["values"]], zorder=z, drawstyle="steps-mid", **st)
+        hs.append(Line2D([], [], **st))
+        ls.append(s["label"])
+    if p.get("red"):
+        hs.append(Patch(color="#f6cfca"))
+        ls.append("未納がある週")
+    fig.legend(hs, ls, loc="upper right", bbox_to_anchor=(0.995, 1.0), ncol=len(hs), fontsize=8, frameon=False,
+               handlelength=1.6, columnspacing=1.1, borderpad=0.2, borderaxespad=0)
+    if p.get("unmet"):
+        fig.text(0.045, 0.725, p["unmet"], fontsize=8.5, color=RED, va="bottom")
+    if fig._quantity_frame == frame:
+        return
+    fig._quantity_frame = frame
+    ax.set_ylim(0, p["ylim"])
+    ax.yaxis.set_major_locator(MaxNLocator(3, integer=True))
+    _clean(ax)
+    ax.tick_params(labelsize=8)
+    ax.grid(axis="y", color="#e8e8e8", linewidth=0.7, zorder=1)
+    ax.set_xticks([t[0] - 0.5 for t in q["ticks"]])
+    ax.set_xticklabels([t[1] for t in q["ticks"]], fontsize=8, ha="left")
+    ax.grid(axis="x", color="#dddddd", linewidth=0.7, zorder=1)
+    ax.set_xlim(-0.5, n - 0.5)

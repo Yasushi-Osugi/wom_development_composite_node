@@ -132,8 +132,8 @@ def test_g7_band_line_moves_to_screen(root):
     app = _app(root)
     snap = app.snapshot()
     assert snap["band"] == "前提が、計画と合わなくなりました。見直す判断は、次の1件です"
-    assert len(snap["band_items"]) == 1 and snap["band_items"][0][1]          # 問いと理由
-    q, _r, screen = app.band_items[0]
+    assert len(snap["band_items"]) == 1 and snap["band_items"][0][2]          # 問いと見直す理由
+    q, _p, _r, screen = app.band_items[0]
     q.event_generate("<Button-1>")
     root.update()
     assert app.screen == screen and app.pages[screen].winfo_ismapped()
