@@ -338,6 +338,23 @@ def test_h13_unmet_is_not_the_raw_co(cache):
 
 
 @real
+def test_fix2_waterfall_is_on_the_cash_screen(cache):
+    """直し 2（L1〜L4）：利益の流れの図は資金の画面。前提で数字は変わり、目盛は動かない。"""
+    from wom.plan_cockpit import screen as S
+    plan, c = cache
+    a, b, n = _vm(plan, c), _vm(plan, c, demand="minus20"), _vm(plan, c, ai_ratio="none")
+    wf = a["cash"]["waterfall"]
+    assert [(r["label"], r["text"]) for r in (wf["rows"][0], wf["rows"][-1])] == [("売上", "11.2"), ("残る利益（仮）", "4.1")]
+    assert "waterfall" not in a["supply"]
+    assert [k for k, *_ in S.CASH_SECTIONS] == ["waterfall"]
+    assert [k for k, *_ in S.SUPPLY_SECTIONS] == ["quantity", "balance", "util_ship", "factory_gp"]
+    assert b["cash"]["waterfall"]["rows"] != wf["rows"] != n["cash"]["waterfall"]["rows"]
+    assert wf["xmax"] == b["cash"]["waterfall"]["xmax"] == n["cash"]["waterfall"]["xmax"]
+    txt = VM.text_report(a)
+    assert txt.count(wf["title"]) == 1 and txt.index("■ 資金") < txt.index(wf["title"]) < txt.index("■ 人員とAI")
+
+
+@real
 def test_h4_problem_texts(cache):
     plan, c = cache
     vm = _vm(plan, c)

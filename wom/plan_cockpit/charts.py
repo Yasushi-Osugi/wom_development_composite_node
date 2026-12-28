@@ -9,11 +9,11 @@
     draw_balance         供給：製品ごとの需給の釣り合い（上は需要と作れる量、下は在庫）
     draw_util_ship       供給：工場の稼働率と出荷
     draw_factory_gp      供給：工場の出荷時点の粗利
-    draw_waterfall       供給：金額の流れ（売上から残る利益まで）
+    draw_waterfall       資金：金額の流れ（売上から残る利益まで）
     draw_quantity        供給の数量編の 1 段（工場・工場の在庫・倉庫・販路のどれか。週ごと、横軸をそろえる。段3）
     draw_stack           需要：販路ごとの売上・粗利（四半期の積み上げ）
 
-新しい図は、ここに関数を 1 つ足し、screen.py の節の表（SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
+新しい図は、ここに関数を 1 つ足し、screen.py の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
 """
 from __future__ import annotations
 

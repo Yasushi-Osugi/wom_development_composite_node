@@ -6,13 +6,13 @@
     上        題名と期間／見直す判断の件数／タブ（見直す件数）／共通の前提（ボタン）
               赤い帯（見直す判断を 1 件 1 行：問い｜なぜ問題か｜なぜ見直すか。問いを押すと、その画面へ移る）
     全体      結論の 1 文／5 つの数字と、最初の前提との差／左に「お金」、右に「モノ」／4 つの計画のカード
-    資金      全期間の資金の累計（間接部門の費用を入れる前と後）、不足の中身、この計画を支える判断
+    資金      全期間の資金の累計（間接部門の費用を入れる前と後）、不足の中身、金額の流れ（売上から残る利益まで）、判断
     人員とAI  この計画を支える判断の一覧（図は次の段）
     需要      販路ごとの売上・粗利（四半期）、販路ごとのまとめ（販路の利益まで）、年ごとの売上、判断
-    供給      数量編（製品ごとに、工場から販路までの週ごとの数量。段3）、モノの流れ、需給の釣り合い、工場の稼働率と出荷、工場の出荷時点の粗利、金額の流れ、判断
+    供給      数量編（製品ごとに、工場から販路までの週ごとの数量。段3）、モノの流れ、需給の釣り合い、工場の稼働率と出荷、工場の出荷時点の粗利、判断
 
-図を足す・並べ替えるときは、charts.py に描く関数を足し、下の節の表（SUPPLY_SECTIONS・DEMAND_SECTIONS・
-OVERVIEW_SECTIONS）の行を足すか並べ替える。節は「題・説明・図（か表）・補足・注意」の形を共通に持つ。
+図を足す・並べ替えるときは、charts.py に描く関数を足し、下の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・
+DEMAND_SECTIONS・OVERVIEW_SECTIONS）の行を足すか並べ替える。節は「題・説明・図（か表）・補足・注意」の形を共通に持つ。
 
 計算結果は起動の後に裏で 1 回だけ読む（results.load_all。需要ごとに、計画も子プロセスで回す）。読み込みには世代があり、
 古い読み込みの結果は捨てる。前提の切り替えは、読んだ結果から表を作り直し、見えている
@@ -69,9 +69,10 @@ def _month(w):
 # 節の表：(view model の鍵, 描く関数 か "table", 図の高さ px)。並べ替え・追加はここだけ。
 OVERVIEW_SECTIONS = [("money", lambda fig, d: CH.draw_cash_overview(fig, d, _month), 330),
                      ("goods", CH.draw_goods_overview, 360)]
+CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280)]       # 資金の累計と不足の中身の下
 SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
-                   ("factory_gp", CH.draw_factory_gp, 250), ("waterfall", CH.draw_waterfall, 280)]
+                   ("factory_gp", CH.draw_factory_gp, 250)]
 DEMAND_SECTIONS = [("revenue", CH.draw_stack, 260), ("gross_profit", CH.draw_stack, 260),
                    ("table", "table", 0), ("years", "table", 0)]
 
@@ -611,6 +612,7 @@ class PlanCockpit(tk.Frame):
         w = self.bd_canvas.get_tk_widget()
         w.config(width=600, height=140)
         w.pack(fill="x")
+        self._sections("cash", left, CASH_SECTIONS)
         self.cash_list = self._decision_box(right)
         self.cash_dirty = False
         self._footer(fr)
@@ -839,6 +841,8 @@ class PlanCockpit(tk.Frame):
         bd = c["breakdown"]
         self.bd_title.config(text=bd["title"] if bd else "")
         self.bd_sub.config(text=bd["sub"] if bd else "")
+        for sec in self.sections["cash"]:
+            sec.fill(c[sec.key])
         self._fill_decisions(self.cash_list, c["decisions"])
         self.cash_dirty = True
 
@@ -1023,7 +1027,7 @@ def expected_snapshot(vm: dict, product: Optional[str] = None) -> dict:
         return t
 
     secs = {"overview": [sec({"money": o["chart"], "goods": o["goods"]}[k]) for k, _d, _h in OVERVIEW_SECTIONS],
-            "cash": [], "people": [],
+            "cash": [sec(vm["cash"][k]) for k, _d, _h in CASH_SECTIONS], "people": [],
             "supply": [quantity_texts(sp["quantity"], product)] +
             [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS[1:]],
             "demand": [sec(dm.get(k) if dm.get("computed") else None, d == "table") for k, d, _h in DEMAND_SECTIONS]}

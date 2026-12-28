@@ -98,8 +98,9 @@ def test_g9_small_plan_other_counts(tmp_path):
     assert VG.supply_sentence(d) == "工場の能力に余裕がある"
     sc = VG.scales(plan, [g])
     values = {"raise_cost": 0.0, "profit_before": g["p0_ledger"]}
-    sp = VG.supply(plan, g, d, None, sc, values, None, False, [])
-    assert sp["computed"] and len(sp["balance"]["items"]) == 3 and sp["waterfall"]["computed"]
+    sp = VG.supply(plan, g, d, None, sc, [])
+    assert sp["computed"] and len(sp["balance"]["items"]) == 3 and "waterfall" not in sp
+    assert VG.waterfall(plan, g, values, None, False, sc)["computed"]
     assert sp["flow"]["factory"] == "工場A" and sp["flow"]["markets"][0]["name"] == "市場A"   # 木の説明（コードに無い）
     assert [x["text"] for x in sp["flow"]["loads"]] == ["80%"] * 3
     dm = VG.demand(plan, g, d, None, sc, [])
@@ -253,7 +254,7 @@ def test_g6_scales_do_not_move(cache):
     assert all(v["scales"] == vms[0]["scales"] for v in vms)
     keys = lambda v: (v["overview"]["chart"]["ylim"], v["overview"]["goods"]["ylim"], v["cash"]["chart"]["ylim"],
                       v["supply"]["balance"]["ylim"], v["supply"]["util_ship"]["ylim"], v["supply"]["factory_gp"]["ylim"],
-                      v["supply"]["waterfall"]["xmax"], v["demand"]["revenue"]["ylim"], v["demand"]["gross_profit"]["ylim"])
+                      v["cash"]["waterfall"]["xmax"], v["demand"]["revenue"]["ylim"], v["demand"]["gross_profit"]["ylim"])
     assert all(keys(v) == keys(vms[0]) for v in vms)
 
 
@@ -275,7 +276,7 @@ def test_g8_cautions_near_the_charts(cache):
     assert vm["supply"]["factory_gp"]["notes"][:2] == [VG.GP_NOTE_1, VG.GP_NOTE_2]
     assert VG.UTIL_NOTE in vm["supply"]["util_ship"]["notes"]
     assert vm["demand"]["table"]["notes"] == [VG.LEFT_NOTE]
-    wf = vm["supply"]["waterfall"]
+    wf = vm["cash"]["waterfall"]
     assert wf["computed"] and wf["rows"][-1]["label"].startswith("残る利益")
 
 

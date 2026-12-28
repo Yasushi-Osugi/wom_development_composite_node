@@ -104,6 +104,7 @@ def test_not_computed_shows_reason(root):
     snap = app.snapshot()
     assert snap["overview_headline"].startswith("数字を出せません")
     assert snap["kpis"][0][1] == "未計算"
+    assert app.vm["cash"]["waterfall"] is None and snap["sections"]["cash"][0]["title"] == ""
     ok, a, b = _same(app)
     assert ok
 
@@ -148,7 +149,7 @@ def test_g10_g11_real_screens(root, tmp_path):
     load_s = time.perf_counter() - t0
     app = _app(root, cache)
     times = []
-    for scr in ("overview", "supply", "demand"):
+    for scr in ("overview", "cash", "supply", "demand"):
         app.show(scr)
         root.update()
         for k, v in (("demand", "minus20"), ("raise_fund", "6m"), ("demand", "expected"), ("raise_fund", "5m")):

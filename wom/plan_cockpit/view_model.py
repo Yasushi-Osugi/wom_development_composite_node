@@ -316,9 +316,10 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["overview"] = _overview(plan, values, c, base, gbase, sc, head)
     vm["cash"] = _cash(plan, cf, after, oh, vals, decisions, head, prov, ok)
     _cash_extras(vm["cash"], plan, c, base, sc)
+    vm["cash"]["waterfall"] = VG.waterfall(plan, g, values, c["oh_total"], prov, sc) if ok else None
     vm["people"] = {"title": PL.SCREENS["people"], "figure": NEXT_STAGE,
                     "decisions": [d for d in decisions if d["screen"] == "people"]}
-    vm["supply"] = VG.supply(plan, g, gd, gbase, sc, values, c["oh_total"], prov, decisions) if ok else \
+    vm["supply"] = VG.supply(plan, g, gd, gbase, sc, decisions) if ok else \
         {"computed": False, "headline": "供給：数字を出せません", "reasons": vm["reasons"],
          "decisions": [d for d in decisions if d["screen"] == "supply"]}
     bpsi = None
@@ -704,6 +705,11 @@ def text_report(vm: dict) -> str:
         L.append(f"  {bd['title']}：{bd['sub']}")
         for r in bd["rows"]:
             L.append(f"    {r['label']}　{r['value']}")
+    wf = vm["cash"]["waterfall"]
+    if wf:
+        L.append(f"  {wf['title']}")
+        L += ["    " + "　".join(f"{r['label']} {r['text']}" for r in wf["rows"])] if wf["computed"] else \
+            ["    " + x for x in wf["reasons"]]
     L += _decision_lines(vm, "cash")
     L.append("")
     L.append(f"■ 人員とAI　（{NEXT_STAGE}）")
@@ -735,12 +741,6 @@ def text_report(vm: dict) -> str:
         L.append("    粗利（万円）　" + "　".join(f"{round(sum(x['gp'][i] for x in fg['series'])):,}"
                                               for i in range(len(fg["labels"]))))
         L += ["    ※ " + x for x in fg["notes"]]
-        wf = sp["waterfall"]
-        L.append(f"  {wf['title']}")
-        if wf["computed"]:
-            L.append("    " + "　".join(f"{r['label']} {r['text']}" for r in wf["rows"]))
-        else:
-            L += ["    " + x for x in wf["reasons"]]
     else:
         L += ["  理由：" + x for x in sp.get("reasons", [])]
     L += _decision_lines(vm, "supply")

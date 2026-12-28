@@ -6,6 +6,7 @@
     derive(plan, g)            四半期ごとの合計（1 週あたりの需要と作れる量、稼働率、在庫）と、流れの期間の数字
     scales(plan, all_values, overheads)   全部の選択肢が収まる目盛（前提を変えても動かさない）
     overview_goods / supply / demand      画面ごとの表
+    waterfall             資金の画面の、金額の流れ（売上から残る利益まで）
 
 名前（製品・拠点・販路）は計画の表（plan.csv の sku_name:・name:）から引く。無ければ ID のまま。コードに書かない。
 """
@@ -212,7 +213,7 @@ def overview_goods(plan, g, d, base, sc) -> dict:
 
 
 # ── 供給 ──────────────────────────────────────────────────────────────
-def supply(plan, g, d, base, sc, values, oh_total, prov, decisions) -> dict:
+def supply(plan, g, d, base, sc, decisions) -> dict:
     out = {"decisions": [x for x in decisions if x["screen"] == "supply"]}
     if not g or not g.get("computed"):
         out.update(computed=False, headline="供給：数字を出せません",
@@ -319,12 +320,16 @@ def supply(plan, g, d, base, sc, values, oh_total, prov, decisions) -> dict:
         fg["baseline"] = {"gp_total": [round(x / 1e4, 3) for x in base[1]["gp_total"]]}
         fg["sub"] += "。点線は最初の前提の合計"
     out["factory_gp"] = fg
-    # 5. 金額の流れ
-    out["waterfall"] = waterfall(plan, g, values, oh_total, prov, sc)
     return out
 
 
+# ── 資金：金額の流れ（売上から、会社全体に残る利益まで） ────────────────────────
+WATERFALL_TITLE = "金額：売上は、どこへ流れて、いくら残るか（億円）"
+
+
 def waterfall(plan, g, values, oh_total, prov, sc) -> dict:
+    if not g or not g.get("computed"):
+        return {"computed": False, "title": WATERFALL_TITLE, "reasons": (g or {}).get("reasons") or ["計算結果が無い"]}
     fam: Dict[str, float] = {}
     for k, v in g["expense_by_family"].items():
         lb = FAMILY_LABEL.get(k, "その他の販売の費用")
@@ -339,14 +344,14 @@ def waterfall(plan, g, values, oh_total, prov, sc) -> dict:
     left = sum(r["value"] for r in rows)
     want = values["profit_before"] - (oh_total or 0.0)
     if abs(left - want) > 1.0:
-        return {"computed": False, "title": "金額：売上は、どこへ流れて、いくら残るか（億円）",
+        return {"computed": False, "title": WATERFALL_TITLE,
                 "reasons": [f"金額の流れの合計 {left:,.0f} 円が、残る利益 {want:,.0f} 円と合わない"]}
     rows.append({"label": "残る利益" + ("（仮）" if prov else ""), "value": left, "kind": "total"})
     for r in rows:
         r["text"] = ("−" if r["value"] < 0 else "") + oku_short(abs(r["value"]))
         r["value"] = round(r["value"], 2)
     note = "" if oh_total is not None else "間接部門の費用は入れていない"
-    return {"computed": True, "title": "金額：売上は、どこへ流れて、いくら残るか（億円）", "rows": rows,
+    return {"computed": True, "title": WATERFALL_TITLE, "rows": rows,
             "xmax": sc.get("waterfall", 1.0), "note": note}
 
 
