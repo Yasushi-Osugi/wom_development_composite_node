@@ -229,6 +229,7 @@ def _load(case_dir: str, weeks: List[str], flow_weeks: List[str], summary: dict)
 
     ch_rev, ch_cogs = ch_bucket(rev), ch_bucket(cogs)
     ch_exp = expn.groupby("ch").amt_hq.sum()
+    ch_expb = ch_bucket(expn)                       # 販売の費用も、台帳の週（認識の週）で四半期に分ける（段4）
     ch_year = {c: {} for c in chans}
     for (c, y), v in rev.assign(y=rev.week.str[:4]).groupby(["ch", "y"]).amt_hq.sum().items():
         ch_year[c][y] = _f(v)
@@ -239,6 +240,7 @@ def _load(case_dir: str, weeks: List[str], flow_weeks: List[str], summary: dict)
                          "left": _f(g - ch_exp.get(c, 0.0)),
                          "revenue_by_bucket": [_f(x) for x in ch_rev[c]],
                          "gp_by_bucket": [_f(a - b) for a, b in zip(ch_rev[c], ch_cogs[c])],
+                         "expense_by_bucket": [_f(x) for x in ch_expb[c]],
                          "revenue_by_year": ch_year[c]})
     expense_by_family = {k: _f(v) for k, v in expn.groupby("family").amt_hq.sum().items()}
 
@@ -302,7 +304,7 @@ def _load(case_dir: str, weeks: List[str], flow_weeks: List[str], summary: dict)
             "inventory_max": {"lots": _f(inv_t[j]) if inv_t else 0.0, "week": weeks[j] if inv_t else ""},
             "inventory_max_by_product": {p: _f(max(inv_p[p]) if inv_p[p] else 0.0) for p in prods},
             "inventory_year_end": {y: _f(v) for y, v in year_end.items()},
-            "shortage": shortage, "channels": channels, "expense_by_family": expense_by_family,
+            "shortage": shortage, "leaves": leaves, "channels": channels, "expense_by_family": expense_by_family,
             "revenue_external": _f(sum(c["revenue"] for c in channels)),
             "cogs_group": _f(sum(c["revenue"] - c["gross_profit"] for c in channels)),
             "p0_ledger": _f(sum(c["left"] for c in channels)), "flow": flow}

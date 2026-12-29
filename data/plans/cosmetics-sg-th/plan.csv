@@ -22,5 +22,8 @@ name:SG_Distributor,代理店（シンガポール）,販路。並びは画面�
 name:SG_EC,公式EC,
 name:SG_Store,直営店,
 name:TH_Distributor,タイ代理店,
+name:SG,シンガポール,市場（markets.csv の market）
+name:TH,タイ,
+name:SEA,東南アジア,経営の地域（markets.csv の region）
 quantity_note,代理店の在庫は、モデルの外（代理店への販売で売上が立つ）。現実の在庫が 0 という意味ではない,数量編の図の下に書く、この計画だけの注
 footer,架空の会社とデータ。売上・利益・納品・資金は、WOM で計算した値（クリームを 88 週だけ増産する計画。回収 8 週、仕入の支払 4 週の仮定。在庫を持つ費用と税は入れていない）。決める人も仮の割り当て。,

@@ -8,7 +8,8 @@
     全体      結論の 1 文／5 つの数字と、最初の前提との差／左に「お金」、右に「モノ」／4 つの計画のカード
     資金      全期間の資金の累計（間接部門の費用を入れる前と後）、不足の中身、金額の流れ（売上から残る利益まで）、判断
     人員とAI  この計画を支える判断の一覧（図は次の段）
-    需要      販路ごとの売上・粗利（四半期）、販路ごとのまとめ（販路の利益まで）、年ごとの売上、判断
+    需要      販路ごとの売上・粗利・粗利率（四半期）、四半期の表（見る値を選ぶ）、市場の表（期間を選ぶ。段4）、
+              販路ごとのまとめ（販路の利益まで）、年ごとの売上、判断
     供給      数量編（製品ごとに、工場から販路までの週ごとの数量。段3）、モノの流れ、需給の釣り合い、工場の稼働率と出荷、工場の出荷時点の粗利、判断
 
 図を足す・並べ替えるときは、charts.py に描く関数を足し、下の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・
@@ -39,6 +40,7 @@ from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import psi as PS
 from wom.plan_cockpit import results as RS
 from wom.plan_cockpit import view_model as VM
+from wom.plan_cockpit import view_quarters as VQ
 
 GREEN = "#0b4f46"
 TEAL = "#0e7c6b"
@@ -67,7 +69,7 @@ def _month(w):
     return VM.month(w)
 
 
-# 節の表：(view model の鍵, 描く関数 か "table", 図の高さ px)。並べ替え・追加はここだけ。
+# 節の表：(view model の鍵, 描く関数 か "table" か "choice"（ボタンで選ぶ表）, 図の高さ px)。並べ替え・追加はここだけ。
 OVERVIEW_SECTIONS = [("money", lambda fig, d: CH.draw_cash_overview(fig, d, _month), 330),
                      ("goods", CH.draw_goods_overview, 360)]
 CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280)]       # 資金の累計と不足の中身の下
@@ -75,6 +77,7 @@ SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250)]
 DEMAND_SECTIONS = [("revenue", CH.draw_stack, 260), ("gross_profit", CH.draw_stack, 260),
+                   ("gp_rate", CH.draw_rate, 230), ("quarters", "choice", 0), ("markets", "choice", 0),
                    ("table", "table", 0), ("years", "table", 0)]
 
 
@@ -97,7 +100,7 @@ def table_cells(d: dict) -> List[List[str]]:
 def section_texts(d: Optional[dict]) -> dict:
     """The texts of a section around its figure."""
     d = d or {}
-    extra = [x for x in (d.get("rates"), d.get("total") if isinstance(d.get("total"), str) else None,
+    extra = [x for x in (d.get("conclusion"), d.get("rates"), d.get("total") if isinstance(d.get("total"), str) else None,
                          d.get("order_text"), d.get("note")) if x]
     return {"title": d.get("title", ""), "sub": d.get("sub", ""), "extra": "　".join(extra),
             "notes": "\n".join("※" + x for x in d.get("notes", []) or [])}
@@ -250,6 +253,85 @@ class Section:
         out = {k: getattr(self, k).cget("text") for k in ("title", "sub", "extra", "notes")}
         if self.table is not None:
             out["cells"] = [[c.cget("text") for c in row] for row in getattr(self, "cells", [])]
+        return out
+
+
+def choice_texts(d: Optional[dict], chosen: Optional[Dict[str, str]] = None) -> dict:
+    """The texts of a choice table (段4) for the chosen buttons."""
+    ids, view = VQ.pick(d, chosen)
+    t = section_texts(d)
+    t.update(cells=[list(r) for r in view["cells"]] if view else [], selected=ids,
+             buttons=[[o["label"] for o in gr["options"]] for gr in d["groups"]] if view else [])
+    return t
+
+
+class ChoiceTable(Section):
+    """ボタンで見る所を選ぶ表（段4：販路の四半期・市場）。押すと、この表の文だけを替える。選びは前提を変えても残る。"""
+    PER_ROW = 14                                       # ボタンを 1 行に並べる数
+
+    def __init__(self, parent, key: str, height: int = 0, wrap: int = 820):
+        super().__init__(parent, key, "table", height, wrap=wrap)
+        self.chosen: Dict[str, str] = {}
+        self.btns: Dict[str, Dict[str, tk.Label]] = {}
+        self.bar = tk.Frame(self.frame, bg="white")
+        self.bar.pack(fill="x", pady=(4, 0), before=self.table)
+
+    def select(self, group: str, option: str):
+        self.chosen[group] = option
+        self._fill_table(self.data)
+
+    def _buttons(self, d):
+        groups = d["groups"] if d and d.get("views") else []
+        shape = [(gr["key"], [(o["id"], o["label"]) for o in gr["options"]]) for gr in groups]
+        if shape == getattr(self, "_shape", None):
+            return
+        self._shape = shape
+        for w in self.bar.winfo_children():
+            w.destroy()
+        self.btns = {}
+        for gr in groups:
+            fr = tk.Frame(self.bar, bg="white")
+            fr.pack(anchor="w", pady=(0, 4))
+            tk.Label(fr, text=gr["label"], font=f(9, True), bg="white").grid(row=0, column=0, sticky="w", padx=(0, 8))
+            many = len(gr["options"]) > 6
+            self.btns[gr["key"]] = {}
+            for i, o in enumerate(gr["options"]):
+                b = tk.Label(fr, text=o["label"], font=f(9, True), padx=6 if many else 12, pady=3, cursor="hand2",
+                             highlightbackground=GREEN, highlightthickness=1)
+                b.grid(row=i // self.PER_ROW, column=1 + i % self.PER_ROW, padx=(0, 3), pady=(0, 2), sticky="ew")
+                b.bind("<Button-1>", lambda _e, g=gr["key"], x=o["id"]: self.select(g, x))
+                self.btns[gr["key"]][o["id"]] = b
+
+    def _fill_table(self, d):
+        self._buttons(d)
+        ids, view = VQ.pick(d, self.chosen)
+        for bs, x in zip(self.btns.values(), ids):
+            for k, b in bs.items():
+                _set(b, bg=GREEN if k == x else "white", fg="white" if k == x else GREEN)
+        rows = view["cells"] if view else []
+        old = getattr(self, "cells", [])
+        if [len(r) for r in old] != [len(r) for r in rows]:
+            for w in self.table.winfo_children():
+                w.destroy()
+            self.cells = old = []
+            for i, row in enumerate(rows):
+                old.append([])
+                for j in range(len(row)):
+                    lb = tk.Label(self.table, anchor="w" if j == 0 else "e", justify="left" if j == 0 else "right",
+                                  padx=3 if d.get("compact") else 8, pady=2, bg="#f3f5f4" if i == 0 else "white")
+                    lb.grid(row=i, column=j, sticky="nsew")
+                    old[i].append(lb)
+            for j in range(1, len(rows[0]) if rows else 0):
+                self.table.grid_columnconfigure(j, weight=1)
+        size = 9 if d and d.get("compact") else 10
+        for i, (row, lbs) in enumerate(zip(rows, old)):
+            for j, (txt, lb) in enumerate(zip(row, lbs)):
+                _set(lb, text=txt, font=f(size, i in view["bold"]), fg="#999999" if j == view["end_col"] or txt == VQ.OUT else "#222")
+
+    def texts(self) -> dict:
+        out = super().texts()
+        out["buttons"] = [[b.cget("text") for b in bs.values()] for bs in self.btns.values()]
+        out["selected"] = [k for bs in self.btns.values() for k, b in bs.items() if b.cget("bg") == GREEN]
         return out
 
 
@@ -551,7 +633,8 @@ class PlanCockpit(tk.Frame):
 
     def _sections(self, s: str, parent, specs, width=8.0):
         for key, draw, h in specs:
-            self.sections[s].append(Section(parent, key, draw, h, width=width))
+            self.sections[s].append(ChoiceTable(parent, key) if draw == "choice" else
+                                    Section(parent, key, draw, h, width=width))
 
     def _build_overview(self):
         fr = self._page("overview")
@@ -1041,8 +1124,8 @@ class PlanCockpit(tk.Frame):
                 "decisions": dec, "footer": self.footers[0].cget("text")}
 
 
-def expected_snapshot(vm: dict, product: Optional[str] = None) -> dict:
-    """What the screen should show for a view model (the same strings)."""
+def expected_snapshot(vm: dict, product: Optional[str] = None, chosen: Optional[Dict[str, dict]] = None) -> dict:
+    """What the screen should show for a view model (the same strings). chosen: {節の鍵: {ボタンの組: 選んだもの}}."""
     dec = {}
     for d in vm["decisions"]:
         dec[d["id"]] = [t for _k, t in decision_labels(d)]
@@ -1060,7 +1143,8 @@ def expected_snapshot(vm: dict, product: Optional[str] = None) -> dict:
             "cash": [sec(vm["cash"][k]) for k, _d, _h in CASH_SECTIONS], "people": [],
             "supply": [quantity_texts(sp["quantity"], product)] +
             [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS[1:]],
-            "demand": [sec(dm.get(k) if dm.get("computed") else None, d == "table") for k, d, _h in DEMAND_SECTIONS]}
+            "demand": [choice_texts(dm.get(k) if dm.get("computed") else None, (chosen or {}).get(k)) if d == "choice" else
+                       sec(dm.get(k) if dm.get("computed") else None, d == "table") for k, d, _h in DEMAND_SECTIONS]}
     return {"badge": vm["review_badge"] if vm["review_total"] else "", "tabs": [t["text"] for t in vm["tabs"]],
             "band": vm["band_title"], "band_items": [[b["question"], b["problem"] or "―", b["reason"], b["screen"]] for b in vm["band_items"]],
             "overview_headline": o["headline"], "cash_headline": vm["cash"]["headline"],

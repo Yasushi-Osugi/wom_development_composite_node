@@ -21,6 +21,7 @@ from wom.plan_cockpit import overhead as OH
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import view_goods as VG
 from wom.plan_cockpit import view_psi as VP
+from wom.plan_cockpit import view_quarters as VQ
 
 REVIEW = "見直す"
 NOT_COMPUTED = "未計算"
@@ -328,7 +329,10 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["supply"]["quantity"] = VP.quantity(plan, values.get("psi"), bpsi, sc.get("quantity") or {}, decisions,
                                            (g or {}).get("names")) if ok else \
         {"computed": False, "title": VP.TITLE, "reasons": vm["reasons"]}
-    vm["demand"] = VG.demand(plan, g, gd, gbase, sc, decisions) if ok else \
+    bval = None
+    if base is not None:
+        bval = (all_values[base_sel[plan["results_premise"]] if plan["results_premise"] else ""], base["oh"])
+    vm["demand"] = VG.demand(plan, g, gd, gbase, sc, decisions, values, oh, prov, bval) if ok else \
         {"computed": False, "headline": "需要：数字を出せません", "reasons": vm["reasons"], "sub": "",
          "decisions": [d for d in decisions if d["screen"] == "demand"]}
     vm["footer"] = _footer(plan, values, oh, ok)
@@ -752,6 +756,8 @@ def text_report(vm: dict) -> str:
         L.append("  " + dm["sub"])
     if dm.get("computed"):
         L.append(f"  {dm['gross_profit']['rates']}")
+        L.append(f"  {dm['gp_rate']['title']}：{dm['gp_rate']['conclusion']}")
+        L += VQ.report_lines(dm["quarters"])
         t = dm["table"]
         L.append(f"  {t['title']}　" + "／".join(t["head"]))
         for r in t["rows"] + [t["total"]]:
@@ -765,6 +771,7 @@ def text_report(vm: dict) -> str:
         L.append(f"  {y['title']}　" + "／".join(y["head"]))
         for r in y["rows"]:
             L.append("    " + "　".join(r))
+        L += VQ.report_lines(dm["markets"])
     else:
         L += ["  理由：" + x for x in dm.get("reasons", [])]
     L += _decision_lines(vm, "demand")

@@ -28,6 +28,8 @@ GP_NOTE_2 = ("今のモデルでは、振替価格と1個あたりの原価が�
              "変わらない。稼働率の低下による損は、この画面では見えない")
 LEFT_NOTE = ("販路の利益＝粗利−販売の費用（店・広告・運賃・倉庫）。増産の費用と間接部門の費用は引く前。"
              "販路の合計は、事業の利益（増産と間接部門の費用を引く前）と同じ")
+END_NOTE_LOW = "計画の終わりの影響：最後の四半期は、計画の後の需要が無いので低く出る"
+PROV = "（仮）"
 NEXT_4P = "施策の内容は、次の段で作ります"
 FAMILY_LABEL = {"sga_cost": "販売と管理", "marketing_cost": "広告と販促", "freight": "運賃と倉庫",
                 "warehouse_cost": "運賃と倉庫", "tariff": "運賃と倉庫"}
@@ -164,6 +166,7 @@ def goods_sentence(d: dict, g: dict) -> str:
 
 # ── 目盛（全部の選択肢が収まる範囲に固定する） ──────────────────────────
 def scales(plan: dict, goods_list: List[dict]) -> dict:
+    from wom.plan_cockpit.view_quarters import rate_scale
     ds = [(g, derive(plan, g)) for g in goods_list if g and g.get("computed")]
     if not ds:
         return {}
@@ -184,6 +187,7 @@ def scales(plan: dict, goods_list: List[dict]) -> dict:
         "ch_gp": mx(lambda g, d: max(sum(c["gp_by_bucket"][i] for c in g["channels"])
                                      for i in range(len(g["buckets"])))) / 1e4,
         "waterfall": mx(lambda g, d: g["revenue_external"]) / 1e8,
+        "ch_rate": rate_scale([g for g, _d in ds]),
         "products": P,
     }
 
@@ -364,7 +368,9 @@ def channel_order(plan: dict, g: dict) -> List[dict]:
     return sorted(g["channels"], key=lambda c: (order.get(c["node"], len(order)), g["channels"].index(c)))
 
 
-def demand(plan, g, d, base, sc, decisions) -> dict:
+def demand(plan, g, d, base, sc, decisions, values=None, oh=None, prov=False, base_values=None) -> dict:
+    """values・oh・base_values（値, 間接部門の費用）は、市場の表（段4）に使う。"""
+    from wom.plan_cockpit import view_quarters as VQ
     out = {"decisions": [x for x in decisions if x["screen"] == "demand"], "sub": "販路ごとの数字。" + NEXT_4P}
     if not g or not g.get("computed"):
         out.update(computed=False, headline="需要：数字を出せません", reasons=(g or {}).get("reasons") or ["計算結果が無い"])
@@ -381,7 +387,7 @@ def demand(plan, g, d, base, sc, decisions) -> dict:
         head = f"{name_of(plan, a['node'])}が、粗利でも、販売の費用を引いた後でも一番大きい"
     out.update(computed=True, headline=head)
     bch = {c["node"]: c for c in base[0]["channels"]} if base is not None else {}
-    common = {"labels": d["labels"], "ticks": d["ticks"]}
+    common = {"labels": d["labels"], "ticks": d["ticks"], "end": d["end"], "notes": [END_NOTE_LOW]}
     rv = dict(common, title="販路ごとの売上", sub="四半期ごと（万円、販路ごとの積み上げ）",
               series=[{"name": n, "values": [round(x / 1e4, 3) for x in c["revenue_by_bucket"]]} for n, c in zip(names, chs)],
               ylim=sc.get("ch_rev", 1.0), baseline=None)
@@ -401,6 +407,11 @@ def demand(plan, g, d, base, sc, decisions) -> dict:
             gp["baseline"] = [round(x / 1e4, 3) for x in tg]
             gp["sub"] += "。点線は最初の前提の合計"
     out["revenue"], out["gross_profit"] = rv, gp
+    # 段4：四半期の粗利率・四半期の表・市場の表
+    out["gp_rate"] = VQ.gp_rate(names, chs, d, g, base, sc)
+    out["quarters"] = VQ.channel_quarters(names, chs, d, g, base)
+    out["markets"] = VQ.markets(plan, g, values or {}, oh, prov,
+                                (base[0],) + tuple(base_values) if base is not None and base_values is not None else None)
 
     def yen(x):
         return f"{round(x):,}"

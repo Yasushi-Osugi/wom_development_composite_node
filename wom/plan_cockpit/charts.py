@@ -12,6 +12,7 @@
     draw_waterfall       資金：金額の流れ（売上から残る利益まで）
     draw_quantity        供給の数量編の 1 段（工場・工場の在庫・倉庫・販路のどれか。週ごと、横軸をそろえる。段3）
     draw_stack           需要：販路ごとの売上・粗利（四半期の積み上げ）
+    draw_rate            需要：販路ごとの粗利率（四半期の線。段4）
 
 新しい図は、ここに関数を 1 つ足し、screen.py の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
 
@@ -449,11 +450,12 @@ def draw_stack(fig: Figure, d: dict):
     cols = SERIES[:len(d["series"])]
     bottom = [0.0] * n
     for s, c in zip(d["series"], cols):
-        _bars(ax, s["values"], c, None, bottom=bottom)
+        _bars(ax, s["values"], c, d.get("end"), bottom=bottom)
         bottom = [a + b for a, b in zip(bottom, s["values"])]
     if d.get("baseline") is not None:
         _outline(ax, d["baseline"])
     _numbers(ax, bottom, d.get("baseline"))
+    _end(ax, d.get("end"))
     if fresh:
         ax.set_ylim(0, d["ylim"])
         _legend(ax, [s["name"] for s in d["series"]], cols)
@@ -461,6 +463,43 @@ def draw_stack(fig: Figure, d: dict):
         ax.set_yticks([])
         _xticks(ax, d["ticks"], n)
         fig.subplots_adjust(left=0.02, right=0.99, top=0.86, bottom=0.12)
+    _done(fig, key)
+
+
+def draw_rate(fig: Figure, d: dict):
+    """四半期の率の線。値の無い四半期（売上 0）では線を切る。重なる線が見えるように、先に描く線ほど太くする。"""
+    n = len(d["labels"])
+    names = [s["name"] for s in d["series"]]
+    key = _key("rate", n, d["ticks"], d["ylim"], names)
+    (ax,), fresh = _begin(fig, key, _one(fig))
+    end = d["end"]
+    nan = float("nan")
+    cols = [SERIES[i % len(SERIES)] for i in range(len(names))]
+    for k, b in enumerate(d.get("baseline") or []):
+        ax.plot(range(n), [nan if v is None else v for v in b], color=BASE, linestyle=(0, (3, 2)), linewidth=1.2, zorder=2)
+    for k, (s, c) in enumerate(zip(d["series"], cols)):
+        ys = [nan if v is None else v for v in s["values"]]
+        st = dict(color=c, linewidth=max(5.0 - 1.4 * k, 1.4), marker="o", markersize=max(7.0 - 1.4 * k, 3.0), zorder=3 + k)
+        ax.plot(range(end), ys[:end], **st)
+        ax.plot([end - 1, end], [ys[end - 1], ys[end]] if end else [nan, ys[end]], alpha=END_ALPHA, **st)
+        got = [(i, v) for i, v in enumerate(s["values"]) if v is not None]
+        if got:
+            i, v = got[0]                                # 最初の値。すぐ上に別の線があれば、下に書く
+            near = (d["ylim"][1] - d["ylim"][0]) * 0.15
+            down = any(o is not s and o["values"][i] is not None and 0 < o["values"][i] - v < near for o in d["series"])
+            ax.annotate(f"{v:.1f}%", (i, v), xytext=(0, -7 if down else 7), textcoords="offset points", ha="center",
+                        va="top" if down else "bottom", fontsize=8, color=c, fontweight="bold")
+    _end(ax, end)
+    if fresh:
+        from matplotlib.ticker import MaxNLocator
+        ax.set_ylim(*d["ylim"])
+        ax.yaxis.set_major_locator(MaxNLocator(4))
+        ax.yaxis.set_major_formatter(lambda v, _p: f"{v:g}%")
+        _legend(ax, names, cols)
+        _clean(ax)
+        ax.grid(axis="y", color="#e8e8e8", linewidth=0.7, zorder=0)
+        _xticks(ax, d["ticks"], n)
+        fig.subplots_adjust(left=0.06, right=0.99, top=0.86, bottom=0.12)
     _done(fig, key)
 
 

@@ -19,6 +19,8 @@
     milestones.csv     week,label（無くてよい）
     nodes.csv          node_id,role,show_as,order   拠点の役割（factory・hub・channel・空＝画面に出さない）と、画面でまとめる先
                        （段3 §3.3。無い計画は、供給の「数量編」に理由だけを出す）
+    markets.csv        channel,market,region   販路ごとの市場（国）と経営の地域（段4 §4.1。無い計画は、市場の表に理由だけを出す）。
+                       表示の名前は plan.csv の name:。物流の経路はモデルの木が決め、この表では変わらない
 
 判断と見直しの条件は表に書く。見る値は、前提の選択と、計算した値だけ（VALUE_NAMES）。式を書く仕組みは作らない。
 文の中の {名前} は、その値を表示に置き換える（view_model.fmt_value）。読めない表は PlanError（ファイル・行・直し方）。
@@ -58,8 +60,9 @@ PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
 
 FILES = {"plan": "plan.csv", "premises": "premises.csv", "results": "results.csv", "cost": "cost.csv",
          "finance_params": "finance_params.csv", "overhead": "overhead.csv", "decisions": "decisions.csv",
-         "conditions": "conditions.csv", "milestones": "milestones.csv", "nodes": "nodes.csv"}
-OPTIONAL = ("milestones", "nodes")
+         "conditions": "conditions.csv", "milestones": "milestones.csv", "nodes": "nodes.csv",
+         "markets": "markets.csv"}
+OPTIONAL = ("milestones", "nodes", "markets")
 COLS = {"plan": ["key", "value"],
         "premises": ["premise", "premise_label", "role", "option", "option_label", "value", "default"],
         "results": ["option", "workspace", "how_to_make"],
@@ -67,7 +70,8 @@ COLS = {"plan": ["key", "value"],
         "overhead": ["kind", "name", "year", "value", "unit", "nature", "note"],
         "decisions": ["id", "screen", "kind", "question", "owner", "state", "note", "action"],
         "conditions": ["decision_id", "value", "op", "threshold", "new_state", "reason"],
-        "milestones": ["week", "label"], "nodes": ["node_id", "role", "show_as", "order"]}
+        "milestones": ["week", "label"], "nodes": ["node_id", "role", "show_as", "order"],
+        "markets": ["channel", "market", "region"]}
 PLAN_KEYS = ("title", "period_start", "period_end", "currency", "case", "base_case")
 
 
@@ -301,6 +305,7 @@ def read_plan(folder: str) -> dict:
         ms.append({"week": r["week"], "label": r["label"]})
     plan["milestones"] = ms
     plan["nodes"] = _read_nodes(t["nodes"])
+    plan["markets"] = _read_markets(t["markets"], plan["nodes"])
     return plan
 
 
@@ -324,6 +329,33 @@ def _read_nodes(rows: List[dict]) -> List[dict]:
     for i, n in enumerate(out):
         if n["show_as"] != n["node_id"] and (n["role"] != "factory" or seen.get(n["show_as"]) != "factory"):
             raise _err("nodes.csv", i, f"show_as {n['show_as']!r} は、factory の拠点を factory の拠点にまとめるときだけ使う")
+    return out
+
+
+def _read_markets(rows: List[dict], nodes: List[dict]) -> List[dict]:
+    """The market and region of each channel (段4 §4.1): [{channel, market, region, row}]. Every problem is listed."""
+    out, bad = [], []
+    seen: Dict[str, int] = {}
+    region: Dict[str, tuple] = {}
+    channels = {n["node_id"] for n in nodes if n["role"] == "channel"}
+    for i, r in enumerate(rows):
+        n = i + 2
+        blank = [c for c in COLS["markets"] if not r[c]]
+        if blank:
+            bad.append(f"{n} 行目：{'・'.join(blank)} が空欄")
+            continue
+        c, m, g = r["channel"], r["market"], r["region"]
+        if c in seen:
+            bad.append(f"{n} 行目：販路 {c!r} が {seen[c]} 行目にもある（1 つの販路は 1 つの市場に付ける）")
+            continue
+        seen[c] = n
+        if channels and c not in channels:
+            bad.append(f"{n} 行目：販路 {c!r} が、nodes.csv の role=channel の拠点に無い（今ある販路：{sorted(channels)}）")
+        if region.setdefault(m, (g, n))[0] != g:
+            bad.append(f"{n} 行目：市場 {m!r} の地域 {g!r} が、{region[m][1]} 行目の {region[m][0]!r} と違う")
+        out.append({"channel": c, "market": m, "region": g, "row": n})
+    if bad:
+        raise PlanError("markets.csv の " + "／".join(bad))
     return out
 
 

@@ -145,6 +145,11 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
                demand=dem, delivered=dlv, undelivered=und, undelivered_by_sku=by,
                base_undelivered=bund, base_undelivered_by_sku=bby,
                case_name=case["name"], base_name=base["name"])
+    # 週ごとの利益と、どの市場にも付かない費用（段4 §4.2。財務層の表をそのまま渡す）
+    cw = I.cost_weekly(case)
+    out["profit_weekly"] = w.profit.tolist()
+    out["common_weekly"] = {"raise": cw.cost_accrual.tolist(), "fixed": cw.fixed_cost_accrual.tolist(),
+                            "depreciation": w.depreciation.tolist()}
     # モノの動きと、工場・販路の数字（段2 §5）。読めなくても、資金の数字はそのまま出す
     g = GD.load(C.case_dir(ws, plan["case"]), weeks, plan["flow_weeks"], _summary(ws, plan["case"]))
     if g["computed"]:
