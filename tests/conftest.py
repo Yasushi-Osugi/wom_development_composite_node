@@ -77,6 +77,7 @@ AREAS = {
     "test_finance_commitments.py": ("ppc",),
     "test_finance_choose.py": ("ppc",),
     "test_finance_ask.py": ("ppc",),
+    "test_map_cockpit_demo.py": ("ppc", "gui", "worldmap"),
     "test_plan_cockpit.py": ("ppc",),
     "test_plan_cockpit_screen.py": ("ppc", "gui"),
     "test_plan_cockpit_stage2.py": ("ppc",),

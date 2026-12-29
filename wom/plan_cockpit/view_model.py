@@ -30,6 +30,7 @@ UNSET = "未設定"
 PROV = "（仮）"
 NEXT_STAGE = "この図は、次の段で作ります"
 TOL = 0.5
+JUDGEMENT_NOTE = "この欄は、増産の案の計画（状態・理由・文の中の数字も、増産の案の値）"
 
 
 # ── 表示の形 ──────────────────────────────────────────────────────────
@@ -239,6 +240,15 @@ def _core(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict
             "n_review": sum(1 for d in decisions if d["state"] == REVIEW)}
 
 
+def _judge(c: dict, judged: Optional[tuple]) -> dict:
+    if judged is not None:
+        plan, cache = judged
+        opt = c["sel"][plan["results_premise"]] if plan["results_premise"] else ""
+        d = _core(plan, cache.get(opt), c["sel"])
+        c.update(decisions=d["decisions"], n_review=d["n_review"])
+    return c
+
+
 def _cash_series(plan: dict, values: dict, ai: Optional[str]) -> dict:
     oh = OH.compute(plan["overhead_rows"], ai, values["weeks"]) if ai is not None else None
     cf = cash_figures(values, oh)
@@ -274,10 +284,13 @@ def scales(plan: dict, all_values: Dict[str, dict]) -> dict:
 
 
 def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
-          all_values: Optional[Dict[str, dict]] = None) -> dict:
+          all_values: Optional[Dict[str, dict]] = None, judged: Optional[tuple] = None,
+          scale_values: Optional[Dict[str, dict]] = None) -> dict:
     """The tables of the screens. all_values = {結果の前提の選択肢: 値}（全部を読んだとき）：最初の前提との違いと、
-    固定した目盛に使う。無ければ、違いは出さず、目盛はこの値だけから作る。"""
-    c = _core(plan, values, selection)
+    固定した目盛に使う。無ければ、違いは出さず、目盛はこの値だけから作る。
+    judged = (計画, {選択肢: 値})：基準の案を中心に見るとき（plan.base_view）の、判断の元。判断の表は増産の案の計画なので、
+    状態も理由も、その計画の数字で決める（基準の案の数字に当てない）。scale_values：目盛をそろえる値（2 つの案の全部）。"""
+    c = _judge(_core(plan, values, selection), judged)
     sel, ok, vals, oh, oh_ok, prov = c["sel"], c["ok"], c["vals"], c["oh"], c["oh_ok"], c["prov"]
     cf, after, decisions = c["cf"], c["after"], c["decisions"]
     base_sel = PL.default_selection(plan)
@@ -286,8 +299,8 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     if all_values is not None and any(sel[k] != base_sel[k] for k in sel if k != rate_only):
         bopt = base_sel[plan["results_premise"]] if plan["results_premise"] else ""
         if bopt in all_values:
-            base = _core(plan, all_values[bopt], base_sel)
-    sc = scales(plan, all_values if all_values is not None else {"": values} if ok else {})
+            base = _judge(_core(plan, all_values[bopt], base_sel), judged)
+    sc = scales(plan, scale_values or (all_values if all_values is not None else {"": values} if ok else {}))
     vm = {"plan": _plan_part(plan), "selection": sel, "premises": _premise_part(plan, sel),
           "first_premise": base_sel, "is_first_premise": sel == base_sel,
           "computed": ok, "reasons": [] if ok else list((values or {}).get("reasons") or ["計算結果が無い"]),
@@ -308,6 +321,9 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["review_badge"] = f"見直す判断　{len(rv)}件"
     vm["band"] = ("前提が、計画と合わなくなりました。見直す判断：" + "／".join(d["question"] for d in rv)) if rv else ""
     vm["band_title"] = f"前提が、計画と合わなくなりました。見直す判断は、次の{len(rv)}件です" if rv else ""
+    vm["judgement_note"] = JUDGEMENT_NOTE if judged else ""
+    if judged and rv:
+        vm["band_title"] = "増産の案の計画についての知らせ：" + vm["band_title"]
     vm["band_items"] = [{"id": d["id"], "screen": d["screen"], "question": d["question"],
                          "problem": d["problem"], "reason": "／".join(d["reasons"])} for d in rv]
 
@@ -637,7 +653,9 @@ def _footer(plan, values, oh, ok) -> List[str]:
     if plan["footer"]:
         out.append(plan["footer"])
     if ok:
-        out.append(f"計算結果：{values['workspace']}（案 {plan['case']} {values['case_name']}・基準 "
+        out.append(f"計算結果：{values['workspace']}（基準の案 {plan['case']} {values['case_name']}）。計画の増産の費用は当てていない。"
+                   if plan.get("plan_case") else
+                   f"計算結果：{values['workspace']}（案 {plan['case']} {values['case_name']}・基準 "
                    f"{plan['base_case']} {values['base_name']}）。増産の費用は計画の cost.csv の行を、どの需要にも使う。")
     if oh is not None and oh["computed"]:
         p = oh["params"]

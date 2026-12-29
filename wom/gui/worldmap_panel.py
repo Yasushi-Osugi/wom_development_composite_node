@@ -19,16 +19,18 @@ from __future__ import annotations
 import os
 import time
 import tkinter as tk
+from dataclasses import dataclass, field
 from tkinter import ttk
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.figure import Figure
+from matplotlib.patheffects import withStroke
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 from wom.worldmap_ne.data import NEMap, choose_lod, merc_y
-from wom.worldmap_ne.flows import MapLayout, FlowData, NODE_STYLE, report_start_index
+from wom.worldmap_ne.flows import CO_IDX, I_IDX, UNKNOWN, FlowData, MapLayout, NODE_STYLE, report_start_index
 
 BG_DARK, BG_MID, BG_LIGHT = "#1E2A38", "#253347", "#2E3F55"
 FG_WHITE, FG_ACC = "#ECEFF1", "#64B5F6"
@@ -49,9 +51,30 @@ FONT = ["Yu Gothic", "Meiryo", "MS Gothic", "DejaVu Sans"]
 SPEEDS = ("250", "500", "1000", "2000")
 MODE_SHIP, MODE_TRANSIT = "ship", "transit"
 ALL = "All"
+# 色と文字の組。省けばこの組（World Map タブ）。MapOptions.theme に、替えるものだけを書く。
+THEME = {"dark": BG_DARK, "mid": BG_MID, "light": BG_LIGHT, "text": FG_WHITE, "accent": FG_ACC, "band": "#FFD740",
+         "dim": "#90A4AE", "ui_font": "Segoe UI", "map_font": FONT, "map_text": "#263238", "ocean": C_OCEAN,
+         "land": C_LAND, "coast": C_COAST, "border": C_BORDER, "flow_out": C_FLOW_OUT, "flow_in": C_FLOW_IN,
+         "alert": C_CO, "market_number": "#B71C1C", "label_size": 7.5, "number_size": 8, "pick": "#222222"}
 
 # label priority (lower = placed first when labels would overlap)
 _LABEL_RANK = {"mom": 0, "dad": 1, "leaf_out": 2, "leaf_in": 3, "stockyard": 4, "supply_point": 5}
+
+
+@dataclass
+class MapOptions:
+    """地図の見た目と、外とのやり取り（経営コックピットの地図のデモ）。省けば World Map タブの今の動き。"""
+    bare: bool = False                           # 地図の面だけを出す（帯・操作・横の欄を置かない）
+    theme: dict = field(default_factory=dict)    # THEME と違う色と文字
+    node_colours: Dict[str, str] = field(default_factory=dict)      # 計画の木の役割（mom・dad…）-> 色
+    names: Dict[str, str] = field(default_factory=dict)             # 拠点 -> 出す名前
+    hide_supply_point: bool = False              # Supply Point を描かず、その在庫を工場の所に出す
+    hidden_text: Set[str] = field(default_factory=set)              # 名前と数字を出さない拠点（小窓に出すもの）
+    places: Dict[str, tuple] = field(default_factory=dict)          # 小窓の場所の名前 -> (lon0, lat0, lon1, lat1)
+    number: Optional[Callable[[str, int], Tuple[str, bool]]] = None # (拠点か場所, 週) -> (数字の文, 赤か)
+    fixed_box: Optional[tuple] = None            # この範囲で止める（ホイールとドラッグで動かない）
+    on_pick: Optional[Callable[[Optional[tuple]], None]] = None     # ("node", 拠点) / ("edge", (出る, 着く)) を知らせる
+    nemap: Optional[NEMap] = None                # 地図のデータを、小窓と使い回す
 
 
 def _xy_box(lon0, lat0, lon1, lat1):
@@ -75,9 +98,12 @@ class WorldMapPanel(tk.Frame):
     """The World Map tab. The app calls load_default / set_current_plan / begin_flows /
     set_flows / clear_flows."""
 
-    def __init__(self, parent, **kw):
-        super().__init__(parent, bg=BG_DARK, **kw)
-        self.nemap = NEMap()
+    def __init__(self, parent, options: Optional[MapOptions] = None, **kw):
+        self.opt = options or MapOptions()
+        self.T = dict(THEME, **self.opt.theme)
+        super().__init__(parent, bg=self.T["dark"], **kw)
+        self.nemap = self.opt.nemap or NEMap()
+        self._scales: Optional[dict] = None          # 線の太さと丸の大きさの最大（外から渡す。無ければ、この計画の最大）
         self.layout: Optional[MapLayout] = None
         self.flows: Optional[FlowData] = None
         self.model_dir = ""
@@ -110,44 +136,49 @@ class WorldMapPanel(tk.Frame):
 
     # ══ UI ═══════════════════════════════════════════════════════════
     def _build(self):
+        T = self.T
         self._band_var = tk.StringVar()
-        band = tk.Label(self, textvariable=self._band_var, bg=BG_DARK, fg="#FFD740", anchor="w",
-                        justify="left", font=("Segoe UI", 9, "bold"), wraplength=1000)
-        band.pack(fill="x", padx=8, pady=(4, 0))
+        band = tk.Label(self, textvariable=self._band_var, bg=T["dark"], fg=T["band"], anchor="w",
+                        justify="left", font=(T["ui_font"], 9, "bold"), wraplength=1000)
+        show = not self.opt.bare                     # 地図だけのときも、部品は作る（値の持ち方は同じ）。置かない
+        if show:
+            band.pack(fill="x", padx=8, pady=(4, 0))
         self.bind("<Configure>", lambda e: band.configure(wraplength=max(400, e.width - 24)), add="+")
 
-        bar = tk.Frame(self, bg=BG_MID, pady=3)
-        bar.pack(fill="x")
-        lab = dict(bg=BG_MID, fg=FG_WHITE, font=("Segoe UI", 9))
+        bar = tk.Frame(self, bg=T["mid"], pady=3)
+        if show:
+            bar.pack(fill="x")
+        lab = dict(bg=T["mid"], fg=T["text"], font=(T["ui_font"], 9))
         tk.Label(bar, text="SKU:", **lab).pack(side="left", padx=(8, 2))
         self._sku_var = tk.StringVar(value=ALL)
         self._sku_cb = ttk.Combobox(bar, textvariable=self._sku_var, values=[ALL], width=18,
-                                    state="readonly", font=("Segoe UI", 8))
+                                    state="readonly", font=(T["ui_font"], 8))
         self._sku_cb.pack(side="left")
         self._sku_cb.bind("<<ComboboxSelected>>", lambda _e: self._on_selection())
         tk.Label(bar, text="  表示:", **lab).pack(side="left")
         self._mode_var = tk.StringVar(value=MODE_SHIP)
         for v, t in ((MODE_SHIP, "出荷"), (MODE_TRANSIT, "輸送中")):
             tk.Radiobutton(bar, text=t, value=v, variable=self._mode_var, command=self._on_mode,
-                           bg=BG_MID, fg=FG_WHITE, selectcolor=BG_LIGHT, activebackground=BG_MID,
-                           font=("Segoe UI", 9)).pack(side="left")
+                           bg=T["mid"], fg=T["text"], selectcolor=T["light"], activebackground=T["mid"],
+                           font=(T["ui_font"], 9)).pack(side="left")
         self._handoff_var = tk.BooleanVar(value=False)
         tk.Checkbutton(bar, text="MOM→supply point（仮想の受け渡し）", variable=self._handoff_var,
-                       command=self._on_selection, bg=BG_MID, fg=FG_WHITE, selectcolor=BG_LIGHT,
-                       activebackground=BG_MID, font=("Segoe UI", 8)).pack(side="left", padx=6)
-        btn = dict(bg=BG_LIGHT, fg=FG_WHITE, relief="flat", font=("Segoe UI", 8))
+                       command=self._on_selection, bg=T["mid"], fg=T["text"], selectcolor=T["light"],
+                       activebackground=T["mid"], font=(T["ui_font"], 8)).pack(side="left", padx=6)
+        btn = dict(bg=T["light"], fg=T["text"], relief="flat", font=(T["ui_font"], 8))
         tk.Button(bar, text="World", command=lambda: self.go("World"), **btn).pack(side="left", padx=2)
         tk.Button(bar, text="拠点の範囲", command=lambda: self.go("Nodes"), **btn).pack(side="left", padx=2)
         self._btn_missing = tk.Button(bar, text="座標なし —", command=self._show_missing,
-                                      bg=BG_LIGHT, fg="#FFAB91", relief="flat", font=("Segoe UI", 8))
+                                      bg=T["light"], fg="#FFAB91", relief="flat", font=(T["ui_font"], 8))
         self._btn_missing.pack(side="right", padx=6)
 
-        wk = tk.Frame(self, bg=BG_MID, pady=2)
-        wk.pack(fill="x")
-        b = dict(width=3, relief="flat", font=("Segoe UI", 9), state="disabled")
+        wk = tk.Frame(self, bg=T["mid"], pady=2)
+        if show:
+            wk.pack(fill="x")
+        b = dict(width=3, relief="flat", font=(T["ui_font"], 9), state="disabled")
         self._btn_play = tk.Button(wk, text="▶", command=self.play, bg="#1B5E20", fg="white", **b)
-        self._btn_pause = tk.Button(wk, text="⏸", command=self.pause, bg=BG_LIGHT, fg=FG_WHITE, **b)
-        self._btn_stop = tk.Button(wk, text="⏹", command=self.stop, bg=BG_LIGHT, fg=FG_WHITE, **b)
+        self._btn_pause = tk.Button(wk, text="⏸", command=self.pause, bg=T["light"], fg=T["text"], **b)
+        self._btn_stop = tk.Button(wk, text="⏹", command=self.stop, bg=T["light"], fg=T["text"], **b)
         for x in (self._btn_play, self._btn_pause, self._btn_stop):
             x.pack(side="left", padx=(6 if x is self._btn_play else 2, 2))
         self._slider_var = tk.DoubleVar(value=0)
@@ -155,33 +186,34 @@ class WorldMapPanel(tk.Frame):
                                  command=self._on_slider, length=420, state="disabled")
         self._slider.pack(side="left", padx=8)
         self._week_var = tk.StringVar(value="—")
-        tk.Label(wk, textvariable=self._week_var, bg=BG_MID, fg=FG_ACC, width=26, anchor="w",
-                 font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Label(wk, textvariable=self._week_var, bg=T["mid"], fg=T["accent"], width=26, anchor="w",
+                 font=(T["ui_font"], 9, "bold")).pack(side="left")
         tk.Label(wk, text="1 週 =", **lab).pack(side="left", padx=(8, 2))
         self._speed_var = tk.StringVar(value="1000")
         ttk.Combobox(wk, textvariable=self._speed_var, values=SPEEDS, width=5, state="readonly",
-                     font=("Segoe UI", 8)).pack(side="left")
+                     font=(T["ui_font"], 8)).pack(side="left")
         tk.Label(wk, text="ms", **lab).pack(side="left", padx=(2, 8))
         self._perf_var = tk.StringVar(value="")
-        tk.Label(wk, textvariable=self._perf_var, bg=BG_MID, fg="#90A4AE",
-                 font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(wk, textvariable=self._perf_var, bg=T["mid"], fg=T["dim"],
+                 font=(T["ui_font"], 8)).pack(side="left")
 
-        paned = tk.PanedWindow(self, orient="horizontal", bg=BG_DARK, sashwidth=5)
+        paned = tk.PanedWindow(self, orient="horizontal", bg=T["dark"], sashwidth=5)
         paned.pack(fill="both", expand=True)
-        mapf = tk.Frame(paned, bg=BG_DARK)
-        paned.add(mapf, minsize=640, stretch="always")
-        side = tk.Frame(paned, bg=BG_DARK)
-        paned.add(side, minsize=230)
+        mapf = tk.Frame(paned, bg=T["dark"])
+        paned.add(mapf, minsize=640 if show else 60, stretch="always")
+        side = tk.Frame(paned, bg=T["dark"])
+        if show:
+            paned.add(side, minsize=230)
 
-        self.fig = Figure(facecolor=C_OCEAN)
+        self.fig = Figure(facecolor=T["ocean"])
         self.ax = self.fig.add_axes([0, 0, 1, 1])
         ax = self.ax
-        ax.set_facecolor(C_OCEAN)
+        ax.set_facecolor(T["ocean"])
         ax.set_axis_off()
         ax.set_aspect("equal", adjustable="datalim")
-        self.a_land = PolyCollection([], facecolors=C_LAND, edgecolors="none", zorder=1)
-        self.a_coast = LineCollection([], colors=C_COAST, linewidths=0.6, zorder=2)
-        self.a_border = LineCollection([], colors=C_BORDER, linewidths=0.5, linestyles="--", zorder=2)
+        self.a_land = PolyCollection([], facecolors=T["land"], edgecolors="none", zorder=1)
+        self.a_coast = LineCollection([], colors=T["coast"], linewidths=0.6, zorder=2)
+        self.a_border = LineCollection([], colors=T["border"], linewidths=0.5, linestyles="--", zorder=2)
         self.a_static = LineCollection([], colors=C_EDGE_STATIC, linewidths=1.2, alpha=0.55, zorder=3)
         self.a_handoff = LineCollection([], colors="#7E57C2", linewidths=0.9, linestyles=":", zorder=3)
         self.a_flow = LineCollection([], linewidths=0, zorder=4, capstyle="round")
@@ -190,13 +222,20 @@ class WorldMapPanel(tk.Frame):
         self.a_sp = ax.scatter([], [], s=70, marker="D", facecolors="none", edgecolors="#4527A0",
                                linewidths=1.6, zorder=5)
         self.a_nodes = ax.scatter([], [], s=30, zorder=6, edgecolors="white", linewidths=0.8)
-        self.a_co = ax.scatter([], [], s=200, facecolors="none", edgecolors=C_CO, linewidths=2.0, zorder=7)
-        self.a_week = ax.text(0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left", fontsize=10, fontfamily=FONT,
+        self.a_co = ax.scatter([], [], s=200, facecolors="none", edgecolors=T["alert"], linewidths=2.0, zorder=7)
+        self.a_week = ax.text(0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left", fontsize=10, fontfamily=T["map_font"],
                               color="#263238", zorder=9,
                               bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="none", alpha=0.85))
         self._labels: Dict[str, object] = {}
         self._sales_txt: Dict[str, object] = {}
         self._animated = [self.a_flow, self.a_nodes, self.a_co, self.a_week]
+        if self.opt.bare:
+            self.a_week.set_visible(False)
+            self.a_pick = ax.scatter([], [], s=170, facecolors="none", edgecolors=T["pick"], linewidths=2.2, zorder=7.5)
+            self.a_pick_edge = LineCollection([], colors=T["pick"], linewidths=1.6, linestyles=(0, (4, 2)), zorder=4.5)
+            ax.add_collection(self.a_pick_edge)
+            for a in (self.a_pick, self.a_pick_edge):
+                a.set_animated(True)
         for a in self._animated:
             a.set_animated(True)
 
@@ -204,35 +243,36 @@ class WorldMapPanel(tk.Frame):
         w = self.canvas.get_tk_widget()
         w.pack(fill="both", expand=True)
         self.canvas.mpl_connect("draw_event", self._on_draw)
-        self.canvas.mpl_connect("scroll_event", self._on_scroll)
+        if self.opt.fixed_box is None:
+            self.canvas.mpl_connect("scroll_event", self._on_scroll)
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
         w.bind("<Configure>", self._on_resize, add="+")
 
-        tk.Label(side, text="拠点・区間の情報（押すと出ます）", bg=BG_DARK, fg=FG_ACC,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=8, pady=(6, 2))
-        self._info = tk.Text(side, bg=BG_MID, fg=FG_WHITE, font=("Segoe UI", 9), relief="flat",
+        tk.Label(side, text="拠点・区間の情報（押すと出ます）", bg=T["dark"], fg=T["accent"],
+                 font=(T["ui_font"], 9, "bold")).pack(anchor="w", padx=8, pady=(6, 2))
+        self._info = tk.Text(side, bg=T["mid"], fg=T["text"], font=(T["ui_font"], 9), relief="flat",
                              wrap="word", state="disabled", width=34)
         self._info.pack(fill="both", expand=True, padx=6, pady=4)
-        leg = tk.LabelFrame(side, text=" 凡例 ", bg=BG_DARK, fg=FG_ACC, font=("Segoe UI", 8, "bold"))
+        leg = tk.LabelFrame(side, text=" 凡例 ", bg=T["dark"], fg=T["accent"], font=(T["ui_font"], 8, "bold"))
         leg.pack(fill="x", padx=6, pady=4)
         for key, txt in (("procurement", "Procurement"), ("mother_plant", "Mother plant (MOM)"),
                          ("sku_supplier", "Supplier"), ("region_dc", "DC"), ("marketing", "Market")):
-            r = tk.Frame(leg, bg=BG_DARK)
+            r = tk.Frame(leg, bg=T["dark"])
             r.pack(fill="x", padx=4)
-            tk.Label(r, text="●", fg=NODE_STYLE[key][0], bg=BG_DARK).pack(side="left")
-            tk.Label(r, text=txt, bg=BG_DARK, fg=FG_WHITE, font=("Segoe UI", 8)).pack(side="left")
+            tk.Label(r, text="●", fg=NODE_STYLE[key][0], bg=T["dark"]).pack(side="left")
+            tk.Label(r, text=txt, bg=T["dark"], fg=T["text"], font=(T["ui_font"], 8)).pack(side="left")
         for sym, col, txt in (("◇", "#B39DDB", "supply point（仮想のノード）"),
                               ("━", "#1E88E5", "OutBound の流れ"), ("━", "#43A047", "InBound の流れ"),
-                              ("○", C_CO, "注文残（CO）のある市場")):
-            r = tk.Frame(leg, bg=BG_DARK)
+                              ("○", T["alert"], "注文残（CO）のある市場")):
+            r = tk.Frame(leg, bg=T["dark"])
             r.pack(fill="x", padx=4)
-            tk.Label(r, text=sym, fg=col, bg=BG_DARK).pack(side="left")
-            tk.Label(r, text=txt, bg=BG_DARK, fg=FG_WHITE, font=("Segoe UI", 8)).pack(side="left")
+            tk.Label(r, text=sym, fg=col, bg=T["dark"]).pack(side="left")
+            tk.Label(r, text=txt, bg=T["dark"], fg=T["text"], font=(T["ui_font"], 8)).pack(side="left")
         tk.Label(side, text="線の太さ：計画の全期間の最大を基準に固定\n拠点の大きさ：その週の在庫（I）\n"
-                            "市場の数字：その週の販売の lot 数", bg=BG_DARK, fg="#90A4AE", justify="left",
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=8, pady=(0, 6))
+                            "市場の数字：その週の販売の lot 数", bg=T["dark"], fg=T["dim"], justify="left",
+                 font=(T["ui_font"], 8)).pack(anchor="w", padx=8, pady=(0, 6))
 
     def _set_band(self, msg: str) -> None:
         self._band_var.set(f"World Map（Natural Earth・手元のデータだけ）　｜　{msg}")
@@ -261,6 +301,10 @@ class WorldMapPanel(tk.Frame):
             self.layout = None
             self._set_band(f"拠点を読めませんでした：{exc}")
             return
+        for nid, nd in self.layout.nodes.items():
+            nd.name = self.opt.names.get(nid, nd.name)
+            for role in sorted(nd.tree_types):
+                nd.colour = self.opt.node_colours.get(role, nd.colour)
         values = [ALL] + self.layout.products
         self._sku_cb["values"] = values
         if self._sku_var.get() not in values:
@@ -286,7 +330,9 @@ class WorldMapPanel(tk.Frame):
         self.set_current_plan(run_id)
         self.clear_flows("出荷の記録を作成中…（今の計画の実出荷から。地図と静止した線は使えます）")
 
-    def set_flows(self, run_id: str, flows: Optional[FlowData], problem: Optional[str] = None) -> bool:
+    def set_flows(self, run_id: str, flows: Optional[FlowData], problem: Optional[str] = None,
+                  week: Optional[int] = None) -> bool:
+        """week: the week to show first (the start of the reporting period when omitted)."""
         if run_id != self._current_run_id:
             print(f"[WorldMap] flows of an older plan ignored ({run_id})")
             return False
@@ -302,7 +348,7 @@ class WorldMapPanel(tk.Frame):
                        f"　｜　報告の開始週 {flows.week_labels[self._report_idx]}（{self._report_src}）{mode}")
         self._controls(True)
         self._btn_pause.config(state="disabled")
-        self._week = self._report_idx
+        self._week = self._report_idx if week is None else week
         self._on_selection(fit=False)
         return True
 
@@ -319,6 +365,51 @@ class WorldMapPanel(tk.Frame):
             self._set_band(message)
         if self.layout is not None:
             self._on_selection(fit=False)
+
+    # ── 外から選ぶ（デモの画面が使う） ─────────────────────────────────
+    def select_product(self, product: str) -> None:
+        if self.layout is None or product not in self.layout.products:
+            raise ValueError(f"知らない製品 {product!r}")
+        if self._sku_var.get() != product:
+            self._sku_var.set(product)
+            self._on_selection()
+
+    def set_scales(self, scales: Optional[dict]) -> None:
+        """The largest numbers {"ship", "transit", "imax", "umax"} of the plans to compare: 同じ数は同じ太さと大きさ。"""
+        self._scales = scales
+        if self._sel is not None:
+            self._sel.update(self._max_of(self._sel))
+
+    def select(self, what: Optional[tuple]) -> bool:
+        """Pick ("node", node) or ("edge", (from, to)) without telling on_pick. False when it is not on this map."""
+        pick = None
+        if what is not None:
+            if what[0] == "node":
+                pick = what if what[1] in self._node_idx else None
+            else:
+                pick = ("edge", self._geo.index(tuple(what[1]))) if tuple(what[1]) in self._geo else None
+        self._pick = pick
+        self._place_pick()
+        self._blit()
+        return pick is not None or what is None
+
+    def picked(self) -> Optional[tuple]:
+        if self._pick is None or self._pick[0] == "node":
+            return self._pick
+        return "edge", self._geo[self._pick[1]]
+
+    def _place_pick(self) -> None:
+        xy, segs = np.zeros((0, 2)), []
+        if self._pick is not None:
+            kind, key = self._pick
+            if kind == "node":
+                nd = self.layout.nodes[key]
+                xy = np.array([[nd.x, nd.y]])
+            else:
+                segs = [s for s, k in zip(self._segs, self._seg_edge) if k == key]
+        self.a_pick.set_offsets(xy)
+        self.a_pick.set_visible(len(xy) > 0)           # 空の散布図は、左下の角に 1 つ描かれる
+        self.a_pick_edge.set_segments(segs)
 
     # compatibility with the app's model-change hook
     def clear_timeline(self) -> None:
@@ -340,6 +431,8 @@ class WorldMapPanel(tk.Frame):
             node_ids = list(L.nodes)
         else:
             node_ids = [n for n in L.nodes if n in L.tree_nodes.get(sku, set())]
+        if self.opt.hide_supply_point:
+            node_ids = [n for n in node_ids if not L.nodes[n].is_supply_point]
         self._node_ids = node_ids
         self._node_idx = {n: i for i, n in enumerate(node_ids)}
         nodes = [L.nodes[n] for n in node_ids]
@@ -347,6 +440,7 @@ class WorldMapPanel(tk.Frame):
         geo: Dict[Tuple[str, str], int] = {}
         geo_side: List[str] = []
         geo_members: List[List[Tuple[str, str]]] = []
+        picked = self.picked() if self.opt.bare else None
         for e in L.edges:
             if e.product not in prods:
                 continue
@@ -356,6 +450,10 @@ class WorldMapPanel(tk.Frame):
                 geo_members.append([])
             geo_members[k].append((e.product, e.edge))
         self._geo = list(geo)
+        if self.opt.bare:                              # 区間の番号は選び方で変わる：名前で選び直す
+            self._pick = None if picked is None or (picked[0] == "node" and picked[1] not in self._node_idx) or \
+                (picked[0] == "edge" and picked[1] not in geo) else \
+                picked if picked[0] == "node" else ("edge", geo[picked[1]])
         self._geo_members = geo_members
         segs, seg_edge = [], []
         for k, (a, b) in enumerate(self._geo):
@@ -365,7 +463,7 @@ class WorldMapPanel(tk.Frame):
                 seg_edge.append(k)
         self._seg_edge = np.array(seg_edge, dtype=int)
         self._segs = segs
-        self._seg_base = np.array([C_FLOW_IN if geo_side[k] == "in" else C_FLOW_OUT for k in seg_edge]) \
+        self._seg_base = np.array([self.T["flow_in"] if geo_side[k] == "in" else self.T["flow_out"] for k in seg_edge]) \
             if seg_edge else np.zeros((0, 3))
         self.a_static.set_segments(segs)
         self.a_flow.set_segments(segs)
@@ -385,20 +483,29 @@ class WorldMapPanel(tk.Frame):
         self.a_nodes.set_sizes(np.full(len(plain), 34.0))
         self.a_sp.set_offsets(np.array([[n.x, n.y] for n in sps]) if sps else np.zeros((0, 2)))
         self.a_co.set_offsets(np.zeros((0, 2)))
+        if self.opt.hide_supply_point:
+            self.a_sp.set_visible(False)
 
         for t in list(self._labels.values()) + list(self._sales_txt.values()):
             t.remove()
         self._labels, self._sales_txt = {}, {}
+        if self.opt.number is not None:
+            self._number_labels(nodes)
+            nodes = []
         for n in nodes:
             self._labels[n.node_id] = self.ax.text(
-                n.x, n.y, f"  {n.name}", fontsize=7.5, fontfamily=FONT, color="#263238", va="center", ha="left",
+                n.x, n.y, f"  {n.name}", fontsize=self.T["label_size"], fontfamily=self.T["map_font"], color=self.T["map_text"], va="center", ha="left",
                 zorder=8, clip_on=True)
             if n.is_market:
-                t = self.ax.text(n.x, n.y, "", fontsize=8, fontfamily=FONT, color="#B71C1C", fontweight="bold",
+                t = self.ax.text(n.x, n.y, "", fontsize=self.T["number_size"], fontfamily=self.T["map_font"], color=self.T["market_number"], fontweight="bold",
                                  va="top", ha="center", zorder=9, clip_on=True)
                 t.set_animated(True)
                 self._sales_txt[n.node_id] = t
         self._animated = [self.a_flow, self.a_nodes, self.a_co, self.a_week] + list(self._sales_txt.values())
+        if self.opt.number is not None:
+            self._animated += list(self._labels.values())
+        if self.opt.bare:
+            self._animated += [self.a_pick_edge, self.a_pick]
 
         self._prepare_arrays(prods)
         if fit or self._view is None:
@@ -407,7 +514,67 @@ class WorldMapPanel(tk.Frame):
             x0, y0, x1, y1 = self._view
             self.set_view(x0, y0, x1, y1, draw=False)
         self._apply_week(self._week)
+        if self.opt.bare:
+            self._place_pick()
         self.full_draw()
+
+    def _number_labels(self, nodes) -> None:
+        """名前（1 行目）と、週で変わる数字（2 行目）。小窓に出す拠点は、場所の名前にまとめる。"""
+        spots = [(n.node_id, n.name, n.x, n.y) for n in nodes if n.node_id not in self.opt.hidden_text]
+        for pid, (lon0, lat0, lon1, lat1) in self.opt.places.items():
+            spots.append((pid, self.opt.names.get(pid, pid), (lon0 + lon1) / 2,
+                          float(merc_y((lat0 + lat1) / 2))))
+        self._spots = {k: (x, y) for k, _n, x, y in spots}
+        for k, nm, x, y in spots:
+            kw = dict(fontfamily=self.T["map_font"], va="center", zorder=9, clip_on=True, textcoords="offset points",
+                      linespacing=1.15)
+            self._labels[k] = self.ax.annotate(f"{nm}\n ", (x, y), fontsize=self.T["label_size"],
+                                               color=self.T["map_text"], xytext=(9, 0), **kw)
+            self._sales_txt[k] = self.ax.annotate("", (x, y), fontsize=self.T["label_size"], fontweight="bold",
+                                                  xytext=(9, 0), **kw)
+            for a in (self._labels[k], self._sales_txt[k]):      # 線の上でも読めるように、白い縁を付けて前に描く
+                a.set_path_effects([withStroke(linewidth=2.6, foreground="white")])
+                a.set_animated(True)
+
+    def _place_number_labels(self) -> None:
+        """名前と数字の組を、重ならない側（右・左・上・下）に置く。"""
+        tr, (x0, y0, x1, y1) = self.ax.transData, self._view
+        px = self.fig.dpi / 72.0
+        size = self.T["label_size"]
+        dots = [tr.transform(xy) for xy in self._spots.values()]
+        lines = np.concatenate([np.linspace(tr.transform(s[0]), tr.transform(s[-1]), 80) for s in self._segs]
+                               or [np.zeros((0, 2))])
+        placed: list = []
+        for k, xy in self._spots.items():
+            seen = x0 <= xy[0] <= x1 and y0 <= xy[1] <= y1
+            self._labels[k].set_visible(seen)
+            self._sales_txt[k].set_visible(seen)
+            if not seen:
+                continue
+            cx, cy = tr.transform(xy)
+            nm = self._labels[k].get_text().split("\n")[0]
+            wd = max(sum(size if ord(c) > 0x2E7F else size * 0.56 for c in nm), size * 8.5) * px
+            nd = self.layout.nodes.get(k)
+            ht, g = size * 2.6 * px, (17 if nd is None or nd.is_market else 10) * px     # 赤い丸に重ならない間
+            best = None
+            for ha, dx, dy in (("left", g, 0), ("right", -g, 0), ("center", 0, g + ht / 2), ("center", 0, -g - ht / 2),
+                               ("left", g, ht * 0.6), ("left", g, -ht * 0.6), ("right", -g, ht * 0.6),
+                               ("right", -g, -ht * 0.6)):
+                a = cx + dx - {"left": 0, "right": wd, "center": wd / 2}[ha]
+                box = (a, cy + dy - ht / 2, a + wd, cy + dy + ht / 2)
+                bad = sum(not (box[2] < q[0] or box[0] > q[2] or box[3] < q[1] or box[1] > q[3]) for q in placed) * 10
+                bad += sum(box[0] < d[0] < box[2] and box[1] < d[1] < box[3] for d in dots)
+                bad += 0.15 * int(((lines[:, 0] > box[0]) & (lines[:, 0] < box[2]) & (lines[:, 1] > box[1])
+                                   & (lines[:, 1] < box[3])).sum())
+                bb = self.ax.bbox
+                bad += 5 * (box[0] < bb.x0 or box[2] > bb.x1 or box[1] < bb.y0 or box[3] > bb.y1)
+                if best is None or bad < best[0]:
+                    best = (bad, ha, dx / px, dy / px, box)
+            _b, ha, dx, dy, box = best
+            placed.append(box)
+            for a in (self._labels[k], self._sales_txt[k]):
+                a.set_position((dx, dy))
+                a.set_ha(ha)
 
     def _prepare_arrays(self, prods) -> None:
         F = self.flows
@@ -438,11 +605,25 @@ class WorldMapPanel(tk.Frame):
                 if i is not None:
                     psi[:, j] += F.psi[:, i]
                     sales[:, j] += F.sales[:, i]
+        if self.opt.hide_supply_point:                 # 工場の在庫：Supply Point の I を、工場の所に 1 回だけ
+            for e in self.layout.handoff:
+                i = nidx.get((e.product, e.b))
+                if e.product in prods and i is not None and e.a in self._node_idx:
+                    psi[:, self._node_idx[e.a], I_IDX] = F.psi[:, i, I_IDX]
+        unmet = None
+        if F.unmet is not None:
+            unmet = np.zeros((n_w, n_n), dtype=np.int64)
+            for j, nid in enumerate(self._node_ids):
+                unmet[:, j] = sum(F.unmet[:, nidx[(p, nid)]] for p in prods if (p, nid) in nidx)
         plain_j = [self._node_idx[n] for n in self._plain_ids]
-        self._sel = {"ship": ship, "transit": trans, "psi": psi, "sales": sales, "plain_j": plain_j,
-                     "max": {MODE_SHIP: max(int(ship.max()) if ship.size else 0, 1),
-                             MODE_TRANSIT: max(int(trans.max()) if trans.size else 0, 1)},
-                     "imax": max(int(psi[:, plain_j, 2].max()) if psi.size and plain_j else 0, 1)}
+        self._sel = {"ship": ship, "transit": trans, "psi": psi, "sales": sales, "plain_j": plain_j, "unmet": unmet}
+        self._sel.update(self._max_of(self._sel))
+
+    def _max_of(self, S: dict) -> dict:
+        psi, plain_j, sc = S["psi"], S["plain_j"], self._scales or {}
+        top = lambda k, a: max(int(sc.get(k, a.max() if a is not None and a.size else 0)), 1)
+        return {"max": {MODE_SHIP: top("ship", S["ship"]), MODE_TRANSIT: top("transit", S["transit"])},
+                "imax": top("imax", psi[:, plain_j, I_IDX] if plain_j else None), "umax": top("umax", S["unmet"])}
 
     # ══ weeks ════════════════════════════════════════════════════════
     def _apply_week(self, w: int) -> None:
@@ -470,17 +651,29 @@ class WorldMapPanel(tk.Frame):
             rgba[:, 3] = np.where(on, 0.35 + 0.65 * rs, 0.0)
         self.a_flow.set_color(rgba)
         pj = S["plain_j"]
-        inv = S["psi"][w, pj, 2].astype(float) if pj else np.zeros(0)
+        inv = np.maximum(S["psi"][w, pj, I_IDX], 0).astype(float) if pj else np.zeros(0)
         self.a_nodes.set_sizes(28.0 + 320.0 * inv / S["imax"])
-        co_xy = []
-        for nid, t in self._sales_txt.items():
-            j = self._node_idx[nid]
-            s = int(S["sales"][w, j])
-            t.set_text(f"{s:,}" if s else "")
-            if S["psi"][w, j, 1] > 0:
-                nd = self.layout.nodes[nid]
-                co_xy.append((nd.x, nd.y))
-        self.a_co.set_offsets(np.array(co_xy) if co_xy else np.zeros((0, 2)))
+        if self.opt.number is not None:
+            for nid, a in self._sales_txt.items():
+                txt, red = self.opt.number(nid, w)
+                a.set_text(f" \n{txt}")
+                a.set_color(self.T["alert"] if red else self.T["map_text"])
+        else:
+            for nid, a in self._sales_txt.items():
+                s = int(S["sales"][w, self._node_idx[nid]])
+                a.set_text(f"{s:,}" if s else "")
+        if S["unmet"] is not None:                    # 週末の未納：赤い丸の大きさが lot
+            u = S["unmet"][w]
+            at = [(self.layout.nodes[n], int(u[j])) for n, j in self._node_idx.items() if u[j] > 0]
+            self.a_co.set_offsets(np.array([(nd.x, nd.y) for nd, _u in at]) if at else np.zeros((0, 2)))
+            self.a_co.set_visible(bool(at))
+            self.a_co.set_sizes([90.0 + 700.0 * x / S["umax"] for _nd, x in at] or [90.0])
+            self.a_co.set_facecolor(self.T["alert"])
+            self.a_co.set_alpha(0.8)
+        else:
+            co = [self.layout.nodes[n] for n in self._sales_txt
+                  if n in self._node_idx and S["psi"][w, self._node_idx[n], CO_IDX] > 0]
+            self.a_co.set_offsets(np.array([(nd.x, nd.y) for nd in co]) if co else np.zeros((0, 2)))
         phase = "報告" if w >= self._report_idx else "助走"
         label = f"{F.week_labels[w]}（{phase}）"
         self.a_week.set_text(f"{label}  {w + 1}/{n}　{'出荷' if mode == MODE_SHIP else '輸送中'}")
@@ -496,6 +689,14 @@ class WorldMapPanel(tk.Frame):
         """Show week w; returns the ms it took (update + drawing on the screen)."""
         t0 = time.perf_counter()
         self._apply_week(w)
+        self._blit()
+        self.update_idletasks()
+        ms = (time.perf_counter() - t0) * 1000.0
+        self._week_ms = (self._week_ms + [ms])[-50:]
+        self._perf_var.set(f"描画 {np.median(self._week_ms):.1f} ms/週（中央値）")
+        return ms
+
+    def _blit(self) -> None:
         if self._bg is not None:
             self.canvas.restore_region(self._bg)
             for a in self._animated:
@@ -503,11 +704,6 @@ class WorldMapPanel(tk.Frame):
             self.canvas.blit(self.fig.bbox)
         else:
             self.canvas.draw()
-        self.update_idletasks()
-        ms = (time.perf_counter() - t0) * 1000.0
-        self._week_ms = (self._week_ms + [ms])[-50:]
-        self._perf_var.set(f"描画 {np.median(self._week_ms):.1f} ms/週（中央値）")
-        return ms
 
     def _on_slider(self, _v=None):
         if self._slider_lock or self.flows is None:
@@ -560,7 +756,9 @@ class WorldMapPanel(tk.Frame):
 
     # ══ view ═════════════════════════════════════════════════════════
     def go(self, name: str, draw: bool = True) -> None:
-        if name == "World" or self.layout is None:
+        if self.opt.fixed_box is not None:
+            box = _xy_box(*self.opt.fixed_box)
+        elif name == "World" or self.layout is None:
             box = _xy_box(*WORLD)
         else:
             box = self.layout.extent(getattr(self, "_node_ids", None))
@@ -613,6 +811,9 @@ class WorldMapPanel(tk.Frame):
         """Show as many names as fit without overlapping (MOM and DC first)."""
         if not self._labels or self.layout is None:
             return
+        if self.opt.number is not None:
+            self._place_number_labels()
+            return
         tr = self.ax.transData
         x0, y0, x1, y1 = self._view
         placed: List[Tuple[float, float, float, float]] = []
@@ -651,7 +852,9 @@ class WorldMapPanel(tk.Frame):
 
     def _after_resize(self):
         self._resize_after = None
-        if self._view is not None:
+        if self.opt.fixed_box is not None and self._view is not None:
+            self.go("Nodes")
+        elif self._view is not None:
             x0, y0, x1, y1 = self._view
             self.set_view(x0, y0, x1, y1)
 
@@ -670,7 +873,7 @@ class WorldMapPanel(tk.Frame):
             self._drag = (e.x, e.y, self.ax.get_xlim(), self.ax.get_ylim(), False)
 
     def _on_motion(self, e):
-        if not self._drag or e.x is None:
+        if not self._drag or e.x is None or self.opt.fixed_box is not None:
             return
         px, py, (x0, x1), (y0, y1), _moved = self._drag
         if abs(e.x - px) + abs(e.y - py) < 4:
@@ -721,6 +924,11 @@ class WorldMapPanel(tk.Frame):
                     best, bd = ("edge", int(k)), d
         self._pick = best
         self._show_pick()
+        if self.opt.bare:
+            self._place_pick()
+            self._blit()
+        if self.opt.on_pick is not None:
+            self.opt.on_pick(self.picked())
         return best
 
     def _show_pick(self) -> None:
@@ -747,7 +955,8 @@ class WorldMapPanel(tk.Frame):
                 lines.append(f"\n{F.week_labels[w]} の lot 数（{self._sku_var.get()}）")
                 if j is not None:
                     s, co, i, p = (int(x) for x in S["psi"][w, j])
-                    lines.append(f"P {p:,}　S {s:,}　I {i:,}　CO {co:,}")
+                    lines.append("　".join(f"{k} {v:,}" if v > UNKNOWN else f"{k} 未取得"
+                                          for k, v in (("P", p), ("S", s), ("I", i), ("CO", co))))
                     if nd.is_market:
                         lines.append(f"販売（消費者への出荷）{int(S['sales'][w, j]):,}")
                     if nd.is_supply_point:

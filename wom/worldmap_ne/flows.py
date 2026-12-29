@@ -26,6 +26,7 @@ import pandas as pd
 from wom.worldmap_ne.data import project
 
 S_IDX, CO_IDX, I_IDX, P_IDX = 0, 1, 2, 3
+UNKNOWN = -1                  # psi の、取っていない項目（FlowData.missing に名前がある）。0 とは違う
 
 # node_master.csv node_type -> colour (the same as the World Map tab's _MAP_NODE_STYLE)
 NODE_STYLE = {
@@ -254,6 +255,8 @@ class FlowData:
     handoff: np.ndarray = None                   # (n_weeks, n_handoff)
     n_shipments: int = 0
     lot_flow_mode: str = ""
+    unmet: Optional[np.ndarray] = None           # (n_weeks, n_nodes) 週末の未納。保存済みの表から作るデモの地図だけ
+    missing: Tuple[str, ...] = ()                # psi の、取っていない項目（"S"・"CO"）
 
     @classmethod
     def from_records(cls, records, sc_tree=None) -> "FlowData":

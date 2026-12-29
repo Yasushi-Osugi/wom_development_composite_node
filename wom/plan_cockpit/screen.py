@@ -365,6 +365,7 @@ class QuantitySection:
     def __init__(self, parent, key: str, on_select, wrap: int = 820):
         self.key, self.data, self.on_select = key, None, on_select
         self.product: Optional[str] = None             # 押して選んだ製品（前提を変えても、そのまま）
+        self.mark: Optional[tuple] = None              # (週, 週の文, 拠点)：地図で見ている週と拠点（接続デモ）。普段は無い
         self.btns: Dict[str, tk.Label] = {}
         self.panels: List[_Panel] = []
         self.shown: List[_Panel] = []
@@ -430,7 +431,19 @@ class QuantitySection:
             for x in self.shown:
                 x.frame.pack(fill="x")
         for x, p in zip(self.shown, rows):
+            if self.mark and self.mark[0] in q["weeks"]:
+                p = dict(p, mark=q["weeks"].index(self.mark[0]), mark_label=self.mark[1],
+                         chosen=p["key"].partition(":")[2] == self.mark[2])
             x.fill(q, p)
+
+    def set_mark(self, product: str, week: str, label: str, node: Optional[str]):
+        self.product, self.mark = product, (week, label, node)
+        if self.data is not None:
+            self._show()
+
+    def chosen(self) -> Optional[tk.Widget]:
+        """The frame of the first panel of the marked node."""
+        return next((x.frame for x in self.shown if x.data and x.data[1].get("chosen")), None)
 
     def texts(self) -> dict:
         on = [b.cget("text") for b in self.btns.values() if b.cget("bg") == GREEN]
@@ -440,10 +453,17 @@ class QuantitySection:
 
 
 class PlanCockpit(tk.Frame):
-    def __init__(self, master, plan_dir: str, values: Optional[Dict[str, dict]] = None, loader=None):
+    """link（地図のデモから開くとき。省けば今の画面）: {"text": 画面 -> 上の行の文, "back": 地図に戻る,
+    "premise": 前提を変えた知らせ, "product": 製品を変えた知らせ, "view": set_view に渡す dict}。"""
+
+    def __init__(self, master, plan_dir: str, values: Optional[Dict[str, dict]] = None, loader=None,
+                 link: Optional[dict] = None):
         super().__init__(master, bg="white")
         self.master = master
+        self.link = link
         self.plan = PL.read_plan(plan_dir)
+        self.judged: Optional[tuple] = None            # 基準の案を中心に見るときの、判断の元（view_model.build）
+        self.scale_values: Optional[dict] = None
         self.sel = PL.default_selection(self.plan)
         self.screen = "overview"
         self.cache: Dict[str, dict] = dict(values or {})
@@ -458,11 +478,45 @@ class PlanCockpit(tk.Frame):
         self._later: Optional[str] = None
         self._flow_data, self._flow_stale = None, False
         self._stale: set = set()                      # 前提を変えた後、まだ作り直していない（隠れている）画面
+        if link:
+            self._apply_view(link["view"])
         self._build()
         if len(self.cache) < len(self.plan["results"]):
             self._start_loading()
         else:
             self.render()
+
+    # ── 地図のデモとのつなぎ ─────────────────────────────────────────────
+    def _apply_view(self, v: dict):
+        self.plan, self.cache, self.sel = v["plan"], v["values"], dict(v["sel"])
+        self.judged, self.scale_values = v["judged"], v["scale_values"]
+
+    def set_view(self, v: dict, product: str, week: str, week_label: str, node: Optional[str]):
+        """中心に見る案・前提・製品・週・拠点を、まとめて替える（値は読み込み済み）。"""
+        t = time.perf_counter()
+        same = v["plan"] is self.plan and v["sel"] == self.sel and self.vm is not None
+        self._apply_view(v)
+        self.quantity.set_mark(product, week, week_label, node)
+        if same:
+            self._draw_page(self.screen)
+            self._say_link()
+        else:
+            self.render()
+        self.last_switch_seconds = time.perf_counter() - t
+
+    def show_chosen(self):
+        """選んだ拠点の段が見えるように、供給の画面を送る。"""
+        w = self.quantity.chosen()
+        self.update_idletasks()
+        if w is not None and self.screen == "supply":
+            y = w.winfo_rooty() - self.page.winfo_rooty()
+            if y + w.winfo_height() > self.canvas.winfo_height():
+                self.canvas.yview_moveto(max(y - 40, 0) / max(self.page.winfo_height(), 1))
+                self._draw_page("supply")
+
+    def _say_link(self):
+        if self.link:
+            _set(self.link_lbl, text=self.link["text"](self.screen))
 
     # ── 読み込み ──────────────────────────────────────────────────────
     def _start_loading(self):
@@ -529,6 +583,15 @@ class PlanCockpit(tk.Frame):
     # ── 枠 ────────────────────────────────────────────────────────────
     def _build(self):
         self.pack(fill="both", expand=True)
+        if self.link:
+            row = tk.Frame(self, bg=YELLOW)
+            row.pack(fill="x")
+            b = tk.Button(row, text="← 地図に戻る", font=f(10, True), fg="white", bg=GREEN, relief="flat", padx=14, pady=4,
+                          command=self.link["back"])
+            b.pack(side="left", padx=(28, 14), pady=5)
+            self.link_lbl = tk.Label(row, text="", font=f(10, True), bg=YELLOW, fg="#222", anchor="w", justify="left",
+                                     wraplength=1220)
+            self.link_lbl.pack(side="left", fill="x", expand=True)
         head = tk.Frame(self, bg=GREEN)
         head.pack(fill="x")
         top = tk.Frame(head, bg=GREEN)
@@ -588,9 +651,10 @@ class PlanCockpit(tk.Frame):
         self._win = self.canvas.create_window(0, 0, window=self.page, anchor="nw")
         self.page.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
-        self.canvas.bind_all("<MouseWheel>", self._wheel)
+        self.winfo_toplevel().bind("<MouseWheel>", self._wheel, add="+")    # この窓だけ（ほかの窓のホイールで動かない）
         self.pages: Dict[str, tk.Frame] = {}
         self.footers: List[tk.Label] = []
+        self.judge_lbls: List[tk.Label] = []
         self._build_overview()
         self._build_cash()
         self._build_people()
@@ -749,6 +813,10 @@ class PlanCockpit(tk.Frame):
         tk.Frame(parent, bg="#222", height=3).pack(fill="x", pady=(pad, 0))
         tk.Label(parent, text="この計画を支える判断", font=f(13, True), bg="white", anchor="w").pack(fill="x",
                                                                                               pady=(8, 4))
+        if self.link:                                  # 基準の案を中心に見るとき：判断の表は増産の案の計画
+            lb = tk.Label(parent, text="", font=f(9, True), bg="white", fg=RED, anchor="w", justify="left", wraplength=500)
+            lb.pack(fill="x")
+            self.judge_lbls.append(lb)
         box = tk.Frame(parent, bg="white", width=520)
         box.pack(fill="x")
         return box
@@ -782,6 +850,7 @@ class PlanCockpit(tk.Frame):
             self.canvas.yview_moveto(0)
         self._draw_page(s)
         self._paint_tabs()
+        self._say_link()
 
     def _draw_page(self, s: str):
         """見えている図を先に描き、窓の下に隠れている図は、少し後に描く（前提の切り替えを 1 秒以内にするため）。"""
@@ -809,6 +878,8 @@ class PlanCockpit(tk.Frame):
     def _draw_quantity(self):
         """製品を替えたとき（ほかの節は変わらない）。"""
         self._draw_page("supply")
+        if self.link:
+            self.link["product"](self.quantity.product)
 
     def _draw_later(self):
         """隠れている図を 1 つずつ描く（間に、窓の操作を受け付ける）。"""
@@ -840,6 +911,8 @@ class PlanCockpit(tk.Frame):
         self.render()
         self.update_idletasks()
         self.last_switch_seconds = time.perf_counter() - t
+        if self.link:
+            self.link["premise"](dict(self.sel))
 
     def open_compare(self):
         """「案を比べて、決める」：今の比較の画面を、選んでいる需要の作業・基準・案で開く。"""
@@ -849,13 +922,14 @@ class PlanCockpit(tk.Frame):
         top = tk.Toplevel(self)
         top.title("経営コックピット — 事業計画の比較")
         top.geometry("1440x900")
-        CompareScreen(top, ws if v else None, self.plan["base_case"], self.plan["case"])
+        CompareScreen(top, ws if v else None, self.plan["base_case"], self.plan.get("plan_case") or self.plan["case"])
         self.compare_windows.append(top)
 
     # ── 描く ──────────────────────────────────────────────────────────
     def render(self):
         values = RS.get(self.cache, self.plan, self.sel, loader=self._loader)
-        self.vm = vm = VM.build(self.plan, values, self.sel, self.cache if self.loaded() else None)
+        self.vm = vm = VM.build(self.plan, values, self.sel, self.cache if self.loaded() else None, judged=self.judged,
+                                scale_values=self.scale_values)
         p = vm["plan"]
         _set(self.sub_lbl, text=f"{p['subtitle']}　{p['period']}")
         if vm["review_total"]:
@@ -868,6 +942,8 @@ class PlanCockpit(tk.Frame):
             for oid, b in self.opt_btns[pr["id"]].items():
                 on = oid == pr["selected"]
                 _set(b, bg=GREEN if on else "white", fg="white" if on else GREEN)
+        for lb in self.judge_lbls:
+            _set(lb, text=vm["judgement_note"])
         self._render_band(vm)
         self._stale = set(PL.TAB_ORDER)                # 隠れている画面は、開いたときに作り直す
         if self.screen in self._stale:
@@ -879,6 +955,7 @@ class PlanCockpit(tk.Frame):
 
     def _render_band(self, vm):
         if getattr(self, "_band_shown", None) == vm["band_items"]:
+            _set(self.band_title, text=vm["band_title"])
             return
         self._band_shown = [dict(b) for b in vm["band_items"]]
         if not vm["band_items"]:

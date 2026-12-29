@@ -229,7 +229,11 @@ def npv(plan: dict, values: dict, rate: Optional[dict], oh: Optional[dict], sc: 
              row("④ 期末に残る在庫（帳簿の額。③に足さない）", fl["case"]["end_inventory"], fl["base"]["end_inventory"])]
     if abs(fl["case"]["end_fixed_asset"]) > 0.5 or abs(fl["base"]["end_fixed_asset"]) > 0.5:
         cells.append(row("④ 期末に残る固定資産（帳簿の額。③に足さない）", fl["case"]["end_fixed_asset"], fl["base"]["end_fixed_asset"]))
-    if a["total"] is not None and b["total"] is not None:
+    alone = bool(plan.get("plan_case"))                # 基準の案を中心に見るとき（地図のデモ）：比べる相手は無い
+    if alone:
+        cells = [["中身", f"基準の案\n（案 {plan['case']}、万円）"]] + [r[:2] for r in cells[1:]]
+        head = "この画面は、基準の案だけの値。増産の案との差は、増産の案に切り替えるか、案の比較の画面で見る"
+    elif a["total"] is not None and b["total"] is not None:
         d, d0 = a["total"] - b["total"], raw[0]["total"] - raw[1]["total"]
         t = lambda v: "同じ" if round(v / 1e4) == 0 else f"{abs(round(v / 1e4)):,}万円{'多い' if v > 0 else '少ない'}"
         head = f"{rate['label']}で割り引くと、この計画のNPVは、基準の案{'と' if round(d / 1e4) == 0 else 'より'}{t(d)}{tag}。割り引かなければ、{t(d0)}"
@@ -251,7 +255,7 @@ def npv(plan: dict, values: dict, rate: Optional[dict], oh: Optional[dict], sc: 
     notes += [f"{n}：{g}" for n, k in (("この計画", "case"), ("基準の案", "base")) for g in fl[k]["gaps"]]
     notes.append(VQ.ROUND_NOTE)
     table = {"computed": True, "title": NPV_TITLE, "sub": "時間の価値を入れて、入金と支払を今の額に直して足したもの",
-             "conclusion": head, "groups": [], "views": {"": {"cells": cells, "bold": [0, 3], "bold_col": 3, "end_col": None}},
+             "conclusion": head, "groups": [], "views": {"": {"cells": cells, "bold": [0, 3], "bold_col": 1 if alone else 3, "end_col": None}},
              "notes": notes}
 
     bk = _buckets(fl["case"]["weeks"])

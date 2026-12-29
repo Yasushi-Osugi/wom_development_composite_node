@@ -62,8 +62,8 @@ PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
 FILES = {"plan": "plan.csv", "premises": "premises.csv", "results": "results.csv", "cost": "cost.csv",
          "finance_params": "finance_params.csv", "overhead": "overhead.csv", "decisions": "decisions.csv",
          "conditions": "conditions.csv", "milestones": "milestones.csv", "nodes": "nodes.csv",
-         "markets": "markets.csv"}
-OPTIONAL = ("milestones", "nodes", "markets")
+         "markets": "markets.csv", "demo_marks": "demo_marks.csv"}
+OPTIONAL = ("milestones", "nodes", "markets", "demo_marks")
 COLS = {"plan": ["key", "value"],
         "premises": ["premise", "premise_label", "role", "option", "option_label", "value", "default"],
         "results": ["option", "workspace", "how_to_make"],
@@ -72,7 +72,7 @@ COLS = {"plan": ["key", "value"],
         "decisions": ["id", "screen", "kind", "question", "owner", "state", "note", "action"],
         "conditions": ["decision_id", "value", "op", "threshold", "new_state", "reason"],
         "milestones": ["week", "label"], "nodes": ["node_id", "role", "show_as", "order"],
-        "markets": ["channel", "market", "region"]}
+        "markets": ["channel", "market", "region"], "demo_marks": ["week", "label", "note"]}
 PLAN_KEYS = ("title", "period_start", "period_end", "currency", "case", "base_case")
 
 
@@ -315,7 +315,39 @@ def read_plan(folder: str) -> dict:
     plan["milestones"] = ms
     plan["nodes"] = _read_nodes(t["nodes"])
     plan["markets"] = _read_markets(t["markets"], plan["nodes"])
+    plan["map"] = _read_map(kv, t["demo_marks"], plan)
     return plan
+
+
+def _read_map(kv: Dict[str, str], marks: List[dict], plan: dict) -> dict:
+    """What the map demo reads (接続デモ §6): the insets, the first product, the marks, and names only for the map."""
+    insets = []
+    for k, v in kv.items():
+        if not k.startswith("map_inset:"):
+            continue
+        try:
+            lat0, lat1, lon0, lon1 = (float(x) for x in v.split())
+        except ValueError:
+            raise PlanError(f"plan.csv の {k} {v!r} は、南の緯度・北の緯度・西の経度・東の経度の 4 つの数（空白で区切る）") from None
+        if not (-90 <= lat0 < lat1 <= 90 and -180 <= lon0 < lon1 <= 180):
+            raise PlanError(f"plan.csv の {k} {v!r} の範囲が、南 < 北、西 < 東 になっていない")
+        nid = k[len("map_inset:"):]
+        insets.append({"id": nid, "name": plan["names"].get(nid, nid), "box": (lon0, lat0, lon1, lat1)})
+    product = kv.get("map_product", "")
+    if product and product not in plan["sku_names"]:
+        raise PlanError(f"plan.csv の map_product {product!r} が sku_name に無い（今ある品目：{sorted(plan['sku_names'])}）")
+    out = []
+    for i, r in enumerate(marks):
+        if not is_week(r["week"]):
+            raise _err("demo_marks.csv", i, f"週 {r['week']!r} が週のラベルでない")
+        if not week_ord(plan["period_start"]) <= week_ord(r["week"]) <= week_ord(plan["period_end"]):
+            raise _err("demo_marks.csv", i, f"週 {r['week']} が、計画の期間に入っていない")
+        if not r["label"]:
+            raise _err("demo_marks.csv", i, "label が空")
+        out.append({k: r[k] for k in COLS["demo_marks"]})
+    pick = lambda pre: {k[len(pre):]: v for k, v in kv.items() if k.startswith(pre)}
+    return {"insets": insets, "product": product, "marks": sorted(out, key=lambda m: week_ord(m["week"])),
+            "names": pick("map_name:"), "case_names": pick("case_name:"), "question": kv.get("map_question", "")}
 
 
 def _read_nodes(rows: List[dict]) -> List[dict]:
@@ -366,6 +398,12 @@ def _read_markets(rows: List[dict], nodes: List[dict]) -> List[dict]:
     if bad:
         raise PlanError("markets.csv の " + "／".join(bad))
     return out
+
+
+def base_view(plan: dict) -> dict:
+    """The same plan seen from its base case (接続デモ §3)：基準の案の数字を中心に出す。計画の増産の費用（cost.csv）は当てず、
+    基準の案が自分で持つ費用だけを使う。判断の表は増産の案の計画なので、画面はそう書く（view_model.build の judged）。"""
+    return dict(plan, case=plan["base_case"], cost_rows=[], plan_case=plan["case"])
 
 
 def default_selection(plan: dict) -> Dict[str, str]:

@@ -166,6 +166,17 @@ def run_cockpit_plan(plan=None) -> None:
         sys.exit(1)
 
 
+def run_demo_map(plan=None) -> None:
+    """地図と 5 画面を行き来するデモの画面（`wom/plan_cockpit/map_demo.py`）を起動する。"""
+    try:
+        from wom.plan_cockpit.map_demo import launch
+        launch(plan)
+    except ImportError as e:
+        print(f"Map demo could not start: {e}")
+        print("Install requirements: pip install -r requirements.txt")
+        sys.exit(1)
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Argument parser
 # ──────────────────────────────────────────────────────────────────────
@@ -188,7 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
     cmp_.add_argument("--alt", default=None, help="case id to compare with, e.g. C06")
     p.add_argument("--cockpit-plan", action="store_true",
                    help="Open the five-screen cockpit of one business plan (wom/plan_cockpit/screen.py)")
-    p.add_argument("--plan", default=None, help="plan folder for --cockpit-plan, e.g. data/plans/cosmetics-sg-th")
+    p.add_argument("--demo-map", action="store_true",
+                   help="Open the map demo: two calculated cases on the map, and the five screens (wom/plan_cockpit/map_demo.py)")
+    p.add_argument("--plan", default=None,
+                   help="plan folder for --cockpit-plan and --demo-map, e.g. data/plans/cosmetics-sg-th")
 
     # CLI-only options
     cli = p.add_argument_group("CLI options (only used with --cli)")
@@ -236,6 +250,8 @@ def main():
         run_cockpit_compare(args.ws, args.base, args.alt)
     elif args.cockpit_plan:
         run_cockpit_plan(args.plan)
+    elif args.demo_map:
+        run_demo_map(args.plan)
     else:
         # Default: GUI
         run_gui()

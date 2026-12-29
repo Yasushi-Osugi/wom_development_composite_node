@@ -87,7 +87,8 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
     except (PS.PsiError, OSError, ValueError, KeyError) as e:
         not_started = str(e)
     res = {}
-    for cid, rows in ((plan["base_case"], None), (plan["case"], plan["cost_rows"])):
+    # plan_case があれば、基準の案を中心に見る計画（plan.base_view）：計画の増産の費用を当てない
+    for cid, rows in ((plan["base_case"], None), (plan["case"], None if plan.get("plan_case") else plan["cost_rows"])):
         try:
             if cid not in C.case_ids(ws):
                 out["reasons"].append(f"{name}計算結果のフォルダ {r['workspace']} に案 {cid} が無い")

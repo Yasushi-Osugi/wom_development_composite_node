@@ -606,7 +606,8 @@ def draw_quantity(fig: Figure, q: dict, p: dict):
         fig.clear()
         ax = fig.add_axes([0.045, 0.15, 0.945, 0.56])
         fig._quantity_frame = None
-    fig.text(0.0, 0.97, p["title"], fontsize=11, fontweight="bold", va="top")
+    fig.text(0.0, 0.97, ("▶ " if p.get("chosen") else "") + p["title"], fontsize=11, fontweight="bold", va="top",
+             color=RED if p.get("chosen") else "black")
     if "reason" in p:
         fig.text(0.045, 0.5, p["reason"], fontsize=10, color=GRAY)
         ax.axis("off")
@@ -630,6 +631,11 @@ def draw_quantity(fig: Figure, q: dict, p: dict):
         ls.append("未納がある週")
     fig.legend(hs, ls, loc="upper right", bbox_to_anchor=(0.995, 1.0), ncol=len(hs), fontsize=8, frameon=False,
                handlelength=1.6, columnspacing=1.1, borderpad=0.2, borderaxespad=0)
+    if p.get("mark") is not None:                # 地図で見ている週（接続デモ）
+        ax.plot([p["mark"]] * 2, [0, p["ylim"]], color="#222222", linewidth=1.4, linestyle=(0, (5, 2)), zorder=8)
+        x = (p["mark"] + 0.5) / n
+        fig.text(0.045 + 0.945 * x, 0.70, " " + p["mark_label"] + " ", fontsize=8, fontweight="bold", color="#222222",
+                 ha="left" if x < 0.85 else "right", va="top")
     if p.get("unmet"):
         fig.text(0.045, 0.725, p["unmet"], fontsize=8.5, color=RED, va="bottom")
     if fig._quantity_frame == frame:
