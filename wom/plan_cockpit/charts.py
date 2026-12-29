@@ -503,6 +503,77 @@ def draw_rate(fig: Figure, d: dict):
     _done(fig, key)
 
 
+def draw_days(fig: Figure, d: dict):
+    """四半期の日数の線（在庫・回収・支払は細く、CCC は太く）。1 年を超える日数は、図の上の端に数字で書く。"""
+    n = len(d["labels"])
+    names = [s["name"] for s in d["series"]]
+    key = _key("days", n, d["ticks"], d["ylim"], names)
+    (ax,), fresh = _begin(fig, key, _one(fig))
+    end, nan = d["end"], float("nan")
+    cols = [SERIES[1], SERIES[2], SERIES[3], TEAL]
+    if d.get("baseline") is not None:
+        ax.plot(range(n), [nan if v is None else v for v in d["baseline"]], color=BASE, linestyle=(0, (3, 2)), linewidth=1.4, zorder=2)
+    for k, (s, c) in enumerate(zip(d["series"], cols)):
+        ys = [nan if v is None else v for v in s["values"]]
+        last = k == len(cols) - 1
+        st = dict(color=c, linewidth=3.2 if last else 1.7, marker="o", markersize=5 if last else 3, zorder=5 if last else 3)
+        ax.plot(range(end), ys[:end], **st)
+        ax.plot([end - 1, end], [ys[end - 1], ys[end]] if end else [nan, ys[end]], alpha=END_ALPHA, **st)
+        if last:
+            for i, v in enumerate(s["values"]):
+                if v is not None:
+                    ax.annotate(f"{v:,.0f}".replace("-", "−"), (i, v), xytext=(0, 6), textcoords="offset points", ha="center",
+                                va="bottom", fontsize=8, color=c, fontweight="bold")
+    for o in d["over"]:
+        ax.text(o["index"] - 0.45, 0.97, o["text"], transform=ax.get_xaxis_transform(), ha="left", va="top", fontsize=8, color=GRAY)
+    ax.axhline(0, color="#222", linewidth=0.8, zorder=2)
+    _end(ax, end)
+    if fresh:
+        from matplotlib.ticker import MaxNLocator
+        ax.set_ylim(*d["ylim"])
+        ax.yaxis.set_major_locator(MaxNLocator(5))
+        ax.yaxis.set_major_formatter(lambda v, _p: f"{v:g}日".replace("-", "−"))
+        _legend(ax, names, cols)
+        _clean(ax)
+        ax.grid(axis="y", color="#e8e8e8", linewidth=0.7, zorder=0)
+        _xticks(ax, d["ticks"], n)
+        fig.subplots_adjust(left=0.07, right=0.99, top=0.87, bottom=0.11)
+    _done(fig, key)
+
+
+def draw_pv(fig: Figure, d: dict):
+    """四半期の出入りの現在価値（棒）と累計（線）。期間の後の決済は、色を分けて右に 1 本足し、線は点線で③につなぐ。"""
+    n = len(d["values"])
+    key = _key("pv", n, d["ticks"], d["ylim"])
+    (ax,), fresh = _begin(fig, key, _one(fig))
+    yen = lambda xs: [x / 1e4 for x in xs]
+    vals = yen(d["values"])
+    _bars(ax, vals, [TEAL_L if v >= 0 else COST for v in vals], d["end"])
+    cum = yen(d["cum"])
+    ax.axhline(0, color="#222", linewidth=0.8, zorder=4)
+    ax.plot(range(n), cum, color=TEAL, linewidth=2.6, marker="o", markersize=4, zorder=5)
+    ax.annotate(d["inside_label"], (n - 1, cum[-1]), xytext=(-8, 4), textcoords="offset points", ha="right", va="bottom",
+                fontsize=9, fontweight="bold", color=TEAL)
+    if d["after"] is not None:
+        _rects(ax, [0.0] * n + yen([d["after"]]), None, zorder=3, linewidths=0, facecolors=BLUE)
+        ax.plot([n - 1, n], [cum[-1], d["total"] / 1e4], color=BLUE, linewidth=2, linestyle=(0, (3, 2)), marker="o", markersize=4, zorder=5)
+        ax.annotate(d["total_label"], (n, d["total"] / 1e4), xytext=(8, 0), textcoords="offset points", ha="left", va="center",
+                    fontsize=9, fontweight="bold", color=BLUE)
+        ax.text(n + 0.45, d["after"] / 2e4, "期間の後の決済", ha="left", va="center", fontsize=8, color=BLUE)
+    _end(ax, d["end"])
+    if fresh:
+        from matplotlib.ticker import MaxNLocator
+        ax.set_ylim(*yen(d["ylim"]))
+        ax.yaxis.set_major_locator(MaxNLocator(5))
+        ax.yaxis.set_major_formatter(lambda v, _p: "0" if abs(v) < 1 else f"{v / 1e4:g}億".replace("-", "−"))
+        _clean(ax)
+        ax.grid(axis="y", color="#e8e8e8", linewidth=0.7, zorder=0)
+        _xticks(ax, d["ticks"], n)
+        ax.set_xlim(-0.6, n + 3.0)
+        fig.subplots_adjust(left=0.07, right=0.99, top=0.96, bottom=0.11)
+    _done(fig, key)
+
+
 # ── 数量編（段3 §4.1） ─────────────────────────────────────────────────
 PANEL_H = 140                                   # 1 段の高さ（px）
 LINE_STYLE = {"capable": dict(color="#222222", linewidth=1.8), "request": dict(color="#e0a33a", linewidth=3.2),

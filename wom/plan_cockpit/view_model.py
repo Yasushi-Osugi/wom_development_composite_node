@@ -19,6 +19,7 @@ import numpy as np
 
 from wom.plan_cockpit import overhead as OH
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import view_cash as VC
 from wom.plan_cockpit import view_goods as VG
 from wom.plan_cockpit import view_psi as VP
 from wom.plan_cockpit import view_quarters as VQ
@@ -267,6 +268,8 @@ def scales(plan: dict, all_values: Dict[str, dict]) -> dict:
     pad = lambda lo, hi: [round((lo - (hi - lo) * 0.08) / 1e4, 1), round((hi + (hi - lo) * 0.08) / 1e4, 1)]
     out["cash_overview"] = pad(lo_o, hi_o)
     out["cash"] = pad(lo_c, hi_c)
+    ohs = [OH.compute(plan["overhead_rows"], ai, vs[0]["weeks"]) if ai is not None else None for ai in ais]
+    out.update(VC.scales(plan, vs, [[float(x) for x in o["weekly"]] if o and o["computed"] else None for o in ohs]))
     return out
 
 
@@ -279,7 +282,8 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     cf, after, decisions = c["cf"], c["after"], c["decisions"]
     base_sel = PL.default_selection(plan)
     base = None
-    if all_values is not None and sel != base_sel:
+    rate_only = plan.get("discount_premise")        # 割引率だけの違いは、NPV のほかの数字を変えない（違いを出さない）
+    if all_values is not None and any(sel[k] != base_sel[k] for k in sel if k != rate_only):
         bopt = base_sel[plan["results_premise"]] if plan["results_premise"] else ""
         if bopt in all_values:
             base = _core(plan, all_values[bopt], base_sel)
@@ -318,6 +322,11 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     vm["cash"] = _cash(plan, cf, after, oh, vals, decisions, head, prov, ok)
     _cash_extras(vm["cash"], plan, c, base, sc)
     vm["cash"]["waterfall"] = VG.waterfall(plan, g, values, c["oh_total"], prov, sc) if ok else None
+    vm["cash"].update(ccc=None, ccc_table=None, npv=None, npv_chart=None)
+    if ok:
+        bv = all_values[base_sel[plan["results_premise"]] if plan["results_premise"] else ""] if base is not None else None
+        vm["cash"]["ccc"], vm["cash"]["ccc_table"] = VC.ccc(values, bv, sc)
+        vm["cash"]["npv"], vm["cash"]["npv_chart"] = VC.npv(plan, values, VC.discount(plan, sel), oh, sc)
     vm["people"] = {"title": PL.SCREENS["people"], "figure": NEXT_STAGE,
                     "decisions": [d for d in decisions if d["screen"] == "people"]}
     vm["supply"] = VG.supply(plan, g, gd, gbase, sc, decisions) if ok else \
@@ -715,6 +724,8 @@ def text_report(vm: dict) -> str:
         L += ["    " + "　".join(f"{r['label']} {r['text']}" for r in wf["rows"])] if wf["computed"] else \
             ["    " + x for x in wf["reasons"]]
         L += ["    ※ " + x for x in wf.get("notes", [])]
+    if vm["cash"]["ccc"]:
+        L += VC.report_lines(vm["cash"])
     L += _decision_lines(vm, "cash")
     L.append("")
     L.append(f"■ 人員とAI　（{NEXT_STAGE}）")

@@ -24,6 +24,7 @@ import numpy as np
 from wom.finance import FinanceError
 from wom.finance import increment as I
 from wom.finance.weeks import week_ord
+from wom.plan_cockpit import cash_value as CV
 from wom.plan_cockpit import goods as GD
 from wom.plan_cockpit import psi as PS
 
@@ -150,6 +151,10 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
     out["profit_weekly"] = w.profit.tolist()
     out["common_weekly"] = {"raise": cw.cost_accrual.tolist(), "fixed": cw.fixed_cost_accrual.tolist(),
                             "depreciation": w.depreciation.tolist()}
+    # 回転の日数と現在価値に要る値（段4 §5・§6。同じ計算の結果から渡す。計算し直さない）
+    out["cycle"] = CV.gather_cycle(case, case["vc_dir"])
+    out["flows"] = {k: CV.gather_flows(x, os.path.join(C.case_dir(ws, x["case"]), "inputs"))
+                    for k, x in (("case", case), ("base", base))}
     # モノの動きと、工場・販路の数字（段2 §5）。読めなくても、資金の数字はそのまま出す
     g = GD.load(C.case_dir(ws, plan["case"]), weeks, plan["flow_weeks"], _summary(ws, plan["case"]))
     if g["computed"]:

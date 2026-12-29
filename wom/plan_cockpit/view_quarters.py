@@ -23,7 +23,6 @@ from typing import Dict, List, Optional
 from wom.plan_cockpit import view_goods as VG
 
 NO_RATE = "—"
-OUT = "対象外"
 UNCLASSIFIED = "地域未分類"
 MAX_QUARTERS = 14             # 四半期の表に一度に並べる列の数。超える計画は、表示する年を選ぶ
 FLAT_PT = 1.0                 # 粗利率の動きがこれ未満なら「ほぼ変わらない」（ポイント）
@@ -328,7 +327,7 @@ def markets(plan, g, values, oh, prov, base) -> dict:
 
     def cost_line(name, x, b, ix):
         a = sum(x[i] for i in ix)
-        return [name, OUT, OUT, OUT, cell(man(a), d_man(a, None if b is None else sum(b[i] for i in ix))), OUT, OUT]
+        return [name, "", "", "", cell(man(a), d_man(a, None if b is None else sum(b[i] for i in ix))), "", ""]   # 利益の欄だけ
 
     every = list(range(len(bk)))
     views = {}
@@ -345,7 +344,7 @@ def markets(plan, g, values, oh, prov, base) -> dict:
         for c in t["common"]:
             cells.append(cost_line(f"　うち {cname[c['kind']]}", c["values"], bcommon.get(c["kind"]), ix))
         if t["unset"]:
-            cells.append(["　うち 間接部門の人とAI", OUT, OUT, OUT, "未設定", OUT, OUT])
+            cells.append(["　うち 間接部門の人とAI", "", "", "", "未設定", "", ""])
         bold.append(len(cells))
         cells.append(cost_line("間接部門の費用を引く前の利益" if t["unset"] else "全体の残る利益" + tag, t["profit"],
                                bt["profit"] if bt else None, ix))
@@ -386,7 +385,9 @@ def report_lines(d: Optional[dict]) -> List[str]:
         return L
     names = [{o["id"]: o["label"] for o in gr["options"]} for gr in d["groups"]]
     for key, v in d["views"].items():
-        L.append("    [" + "　".join(n[x] for n, x in zip(names, key.split("|"))) + "]")
+        if names:
+            L.append("    [" + "　".join(n[x] for n, x in zip(names, key.split("|"))) + "]")
         for i, row in enumerate(v["cells"]):
-            L.append("      " + "　".join(_flat(x, i == 0) for x in row))
+            only = not any(row[1:])                      # 見出しだけの行
+            L.append("      " + (_flat(row[0], i == 0) if only else "　".join(_flat(x, i == 0) or "（空欄）" for x in row)))
     return L + ["    ※ " + x for x in d.get("notes", [])]

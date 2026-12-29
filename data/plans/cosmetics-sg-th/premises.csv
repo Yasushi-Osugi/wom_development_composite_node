@@ -9,3 +9,6 @@ raise_fund,増産に使える資金,value,5m,500万円,5000000,1
 raise_fund,増産に使える資金,value,6m,600万円,6000000,
 raise_support,増産の応援,value,yes,続けられる,,1
 raise_support,増産の応援,value,no,続けられない,,
+discount,割引率（仮）,discount,r5,5%,0.05,
+discount,割引率（仮）,discount,r8,8%,0.08,1
+discount,割引率（仮）,discount,r12,12%,0.12,

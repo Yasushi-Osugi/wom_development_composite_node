@@ -111,6 +111,9 @@ def test_unset_overhead_is_not_zero(small):
     cells = m["views"]["all"]["cells"]
     assert cells[-2][0].endswith("間接部門の人とAI") and cells[-2][4] == "未設定"
     assert cells[-1][0] == "間接部門の費用を引く前の利益"
+    for r in cells[-4:]:                                     # 共通の費用と残る利益の行：利益以外の欄は空（大杉さんの決定、2026-12-29）
+        assert r[1:4] + r[5:] == [""] * 5 and r[4], r
+    assert not any("対象外" in x for v in m["views"].values() for r in v["cells"] for x in r)
 
 
 def test_q5_t8_delivered_and_unmet_by_quarter(tmp_path):

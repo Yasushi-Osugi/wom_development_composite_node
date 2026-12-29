@@ -347,7 +347,7 @@ def test_fix2_waterfall_is_on_the_cash_screen(cache):
     wf = a["cash"]["waterfall"]
     assert [(r["label"], r["text"]) for r in (wf["rows"][0], wf["rows"][-1])] == [("売上", "11.2"), ("残る利益（仮）", "4.1")]
     assert "waterfall" not in a["supply"]
-    assert [k for k, *_ in S.CASH_SECTIONS] == ["waterfall"]
+    assert S.CASH_SECTIONS[0][0] == "waterfall"
     assert [k for k, *_ in S.SUPPLY_SECTIONS] == ["quantity", "balance", "util_ship", "factory_gp"]
     assert b["cash"]["waterfall"]["rows"] != wf["rows"] != n["cash"]["waterfall"]["rows"]
     assert wf["xmax"] == b["cash"]["waterfall"]["xmax"] == n["cash"]["waterfall"]["xmax"]

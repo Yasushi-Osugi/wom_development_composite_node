@@ -82,6 +82,7 @@ AREAS = {
     "test_plan_cockpit_stage2.py": ("ppc",),
     "test_plan_cockpit_stage3.py": ("ppc", "gui"),
     "test_plan_cockpit_stage4.py": ("ppc", "gui"),
+    "test_plan_cockpit_stage4_cash.py": ("ppc", "gui"),
     "test_finance_shock.py": ("ppc",),
     "test_ppc_bom_qty.py": ("ppc",),
     "test_ppc_multi_supplier.py": ("ppc",),

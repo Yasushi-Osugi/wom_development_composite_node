@@ -54,7 +54,7 @@ def test_sample_plan_reads():
     p = PL.read_plan(PLAN)
     assert len(p["decisions"]) == 15
     assert {d["screen"] for d in p["decisions"]} == {"cash", "people", "demand", "supply"}
-    assert [x["id"] for x in p["premises"]] == ["demand", "ai_ratio", "raise_fund", "raise_support"]
+    assert [x["id"] for x in p["premises"]] == ["demand", "ai_ratio", "raise_fund", "raise_support", "discount"]
     assert p["case"] == "C03" and p["base_case"] == "C01"
     assert len(p["cost_rows"]) == 1 and p["cost_rows"][0]["weekly_amount"] == "46000"
 

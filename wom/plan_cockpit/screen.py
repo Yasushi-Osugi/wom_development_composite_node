@@ -72,7 +72,9 @@ def _month(w):
 # 節の表：(view model の鍵, 描く関数 か "table" か "choice"（ボタンで選ぶ表）, 図の高さ px)。並べ替え・追加はここだけ。
 OVERVIEW_SECTIONS = [("money", lambda fig, d: CH.draw_cash_overview(fig, d, _month), 330),
                      ("goods", CH.draw_goods_overview, 360)]
-CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280)]       # 資金の累計と不足の中身の下
+CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280),       # 資金の累計と不足の中身の下
+                 ("ccc", CH.draw_days, 260), ("ccc_table", "choice", 0),
+                 ("npv", "choice", 0), ("npv_chart", CH.draw_pv, 260)]
 SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250)]
@@ -326,7 +328,8 @@ class ChoiceTable(Section):
         size = 9 if d and d.get("compact") else 10
         for i, (row, lbs) in enumerate(zip(rows, old)):
             for j, (txt, lb) in enumerate(zip(row, lbs)):
-                _set(lb, text=txt, font=f(size, i in view["bold"]), fg="#999999" if j == view["end_col"] or txt == VQ.OUT else "#222")
+                _set(lb, text=txt, font=f(size, i in view["bold"] or j == view.get("bold_col")),
+                     fg="#999999" if j == view["end_col"] else "#222")
 
     def texts(self) -> dict:
         out = super().texts()
@@ -1140,7 +1143,8 @@ def expected_snapshot(vm: dict, product: Optional[str] = None, chosen: Optional[
         return t
 
     secs = {"overview": [sec({"money": o["chart"], "goods": o["goods"]}[k]) for k, _d, _h in OVERVIEW_SECTIONS],
-            "cash": [sec(vm["cash"][k]) for k, _d, _h in CASH_SECTIONS], "people": [],
+            "cash": [choice_texts(vm["cash"][k], (chosen or {}).get(k)) if d == "choice" else sec(vm["cash"][k])
+                     for k, d, _h in CASH_SECTIONS], "people": [],
             "supply": [quantity_texts(sp["quantity"], product)] +
             [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS[1:]],
             "demand": [choice_texts(dm.get(k) if dm.get("computed") else None, (chosen or {}).get(k)) if d == "choice" else

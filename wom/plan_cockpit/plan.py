@@ -6,7 +6,8 @@
                        （段3）quantity_note（数量編の図の下に書く、この計画だけの注）
                        （段2）flow_start・flow_end（モノの流れを見る期間）、name:<拠点か販路> （画面に出す名前）
     premises.csv       premise,premise_label,role,option,option_label,value,default
-                       role：results（計算結果のフォルダを選ぶ）・ai_ratio（間接部門の AI の比率を選ぶ）・value（条件で見るだけ）
+                       role：results（計算結果のフォルダを選ぶ）・ai_ratio（間接部門の AI の比率を選ぶ）・value（条件で見るだけ）・
+                       discount（NPV の割引率。value は年の実効率、8% なら 0.08。1 つまで。無い計画は NPV に理由だけを出す）
     results.csv        option,workspace,how_to_make     結果の前提の選択肢ごとの、WOM の実行済みの作業（リポジトリから
                        の相対パスか絶対パス）。結果の前提が無い計画は、option が空の 1 行
     cost.csv           案の追加費用（fixed_cost.csv の形）。計画に 1 つ。どの需要でも同じ行を使う
@@ -42,7 +43,7 @@ SCREENS = {"overview": "全体", "cash": "資金", "people": "人員とAI", "dem
 TAB_ORDER = ["overview", "cash", "people", "demand", "supply"]
 DECISION_SCREENS = ("cash", "people", "demand", "supply")
 PLAN_STATES = ("決定", "条件待ち", "未検討")
-ROLES = ("results", "ai_ratio", "value")
+ROLES = ("results", "ai_ratio", "value", "discount")
 OPS = {"eq": "＝", "ne": "≠", "gt": "＞", "ge": "≧", "lt": "＜", "le": "≦"}
 ACTIONS = ("", "compare")
 # 条件で見てよい計算した値（設計 §4：増産の必要資金、届かない量、残る利益）
@@ -205,6 +206,14 @@ def read_plan(folder: str) -> dict:
             raise PlanError(f"plan.csv の {key} {pid!r} が premises.csv に role={role} の前提として無い")
         if not pid and any(p["role"] == role for p in prem.values()):
             raise PlanError(f"premises.csv に role={role} の前提があるのに、plan.csv に {key} が無い")
+
+    disc = [p for p in prem.values() if p["role"] == "discount"]
+    if len(disc) > 1:
+        raise PlanError(f"premises.csv：role=discount の前提が {len(disc)} つある（割引率は 1 つ）")
+    for o in disc[0]["options"] if disc else []:
+        if o["value"] is None or not 0 <= o["value"] < 1:
+            raise PlanError(f"premises.csv：割引率 {o['id']} の value {o['value']} は、0 以上 1 未満の数にする（8% なら 0.08）")
+    plan["discount_premise"] = disc[0]["id"] if disc else ""
 
     # 計算結果のフォルダ
     res = {}
