@@ -356,6 +356,23 @@ def test_fix2_waterfall_is_on_the_cash_screen(cache):
 
 
 @real
+def test_fix4_note_under_the_waterfall(cache, root):
+    """直し 4（P1・P2）：資金と利益の違いの 1 行が、図の下と道具の文に出る。前提を変えても同じで、数字を入れない。"""
+    plan, c = cache
+    note = ("残る利益は、売上から費用を引いたもの。資金の累計は、期間中に入金と支払が済んだお金。"
+            "差は、期末に残る売掛金や在庫と、まだ払っていない買掛金など、お金の出入りがまだ済んでいない分です。")
+    app = S.PlanCockpit(root, PLAN, values=c)
+    app.show("cash")
+    sec = app.sections["cash"][0]
+    for k, v in (("demand", "minus20"), ("ai_ratio", "none"), ("raise_fund", "6m"), ("demand", "expected")):
+        app.select(k, v)
+        root.update()
+        assert sec.notes.cget("text") == "※" + note and sec.notes.winfo_ismapped()
+        assert sec.notes.winfo_rooty() >= sec.canvas.get_tk_widget().winfo_rooty() + 280      # 図の下
+        assert VM.text_report(app.vm).count(note) == 1
+
+
+@real
 def test_h4_problem_texts(cache):
     plan, c = cache
     vm = _vm(plan, c)

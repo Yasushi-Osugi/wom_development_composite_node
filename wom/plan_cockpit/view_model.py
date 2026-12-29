@@ -710,6 +710,7 @@ def text_report(vm: dict) -> str:
         L.append(f"  {wf['title']}")
         L += ["    " + "　".join(f"{r['label']} {r['text']}" for r in wf["rows"])] if wf["computed"] else \
             ["    " + x for x in wf["reasons"]]
+        L += ["    ※ " + x for x in wf.get("notes", [])]
     L += _decision_lines(vm, "cash")
     L.append("")
     L.append(f"■ 人員とAI　（{NEXT_STAGE}）")

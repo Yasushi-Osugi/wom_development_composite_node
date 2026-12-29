@@ -325,6 +325,9 @@ def supply(plan, g, d, base, sc, decisions) -> dict:
 
 # ── 資金：金額の流れ（売上から、会社全体に残る利益まで） ────────────────────────
 WATERFALL_TITLE = "金額：売上は、どこへ流れて、いくら残るか（億円）"
+# 資金の累計と残る利益が同じ画面に並ぶので、違いを書く（どの事業でも同じ意味。数字は入れない）
+WATERFALL_NOTE = ("残る利益は、売上から費用を引いたもの。資金の累計は、期間中に入金と支払が済んだお金。"
+                  "差は、期末に残る売掛金や在庫と、まだ払っていない買掛金など、お金の出入りがまだ済んでいない分です。")
 
 
 def waterfall(plan, g, values, oh_total, prov, sc) -> dict:
@@ -352,7 +355,7 @@ def waterfall(plan, g, values, oh_total, prov, sc) -> dict:
         r["value"] = round(r["value"], 2)
     note = "" if oh_total is not None else "間接部門の費用は入れていない"
     return {"computed": True, "title": WATERFALL_TITLE, "rows": rows,
-            "xmax": sc.get("waterfall", 1.0), "note": note}
+            "xmax": sc.get("waterfall", 1.0), "note": note, "notes": [WATERFALL_NOTE]}
 
 
 # ── 需要（4P）：販路の数字 ─────────────────────────────────────────────
