@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; font-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WOM 事業の地図 — 画面ドラフト v0.1</title>
+<style>
+html{color-scheme:light dark}
+body{margin:0;padding:16px;background:light-dark(#f3f5f2,#111b18)}
+#wom-business-map-draft{max-width:1200px;margin:0 auto}
+@media(max-width:650px){body{padding:8px}}
+</style>
+</head>
+<body>
+<div id="wom-business-map-draft" lang="ja">
+<style>
+#wom-business-map-draft{color-scheme:light dark;--wom-bg:light-dark(#f3f5f2,#111b18);--wom-paper:light-dark(#ffffff,#1a2722);--wom-ink:light-dark(#233a31,#e5eee8);--wom-muted:light-dark(#56685f,#acbdb2);--wom-line:light-dark(#d9e2da,#3b4c42);--wom-accent:light-dark(#1c6449,#80ccb0);--wom-accent-surface:light-dark(#e5f0e8,#203e30);--wom-green:light-dark(#277348,#90d6a7);--wom-green-bg:light-dark(#eef6ee,#203b2b);--wom-yellow:light-dark(#8c6004,#efcd76);--wom-yellow-bg:light-dark(#fff6df,#423718);--wom-red:light-dark(#ac3b36,#f0aaa5);--wom-red-bg:light-dark(#fcece8,#472b29);--wom-neutral:light-dark(#f1f3f1,#28342d);font-family:'Yu Gothic UI','Hiragino Kaku Gothic ProN',system-ui,sans-serif;font-size:14px;line-height:1.55;color:var(--wom-ink);background:var(--wom-paper);border:1px solid var(--wom-line);border-radius:12px;overflow:hidden;width:100%;box-sizing:border-box}
+#wom-business-map-draft *{box-sizing:border-box}
+#wom-business-map-draft button,#wom-business-map-draft input,#wom-business-map-draft select{font:inherit;color:inherit}
+#wom-business-map-draft button{cursor:default}
+#wom-business-map-draft button:disabled{opacity:.55}
+#wom-business-map-draft .wom-top{padding:14px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--wom-accent-surface);border-bottom:1px solid var(--wom-line);flex-wrap:wrap}
+#wom-business-map-draft .wom-brand{font-size:18px;font-weight:500;letter-spacing:.08em;color:var(--wom-accent)}
+#wom-business-map-draft .wom-brand span{font-size:12px;letter-spacing:0;font-weight:400;margin-left:10px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-draft{font-size:12px;color:var(--wom-muted);margin-right:65px}
+#wom-business-map-draft .wom-body{padding:22px 24px;display:grid;gap:20px}
+#wom-business-map-draft h1,#wom-business-map-draft h2,#wom-business-map-draft h3,#wom-business-map-draft p{margin:0}
+#wom-business-map-draft h1{font-size:25px;font-weight:500;letter-spacing:.04em}
+#wom-business-map-draft h2{font-size:17px;font-weight:500}
+#wom-business-map-draft h3{font-size:14px;font-weight:500}
+#wom-business-map-draft .wom-sub{font-size:12px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-headline{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#wom-business-map-draft .wom-headline>div{display:grid;gap:4px}
+#wom-business-map-draft .wom-context{border:1px solid var(--wom-line);border-radius:8px;background:var(--wom-paper);padding:14px 16px;display:grid;gap:14px}
+#wom-business-map-draft .wom-casebar{display:flex;gap:8px;align-items:flex-start;flex-direction:column}
+#wom-business-map-draft .wom-casepick{display:flex;gap:5px;padding:3px;border:1px solid var(--wom-line);border-radius:7px;flex-wrap:wrap;background:var(--wom-bg)}
+#wom-business-map-draft .wom-case{padding:8px 13px;border:0;background:transparent;border-radius:5px;white-space:nowrap}
+#wom-business-map-draft .wom-case[aria-pressed=true]{background:var(--wom-accent);color:var(--wom-paper);font-weight:500}
+#wom-business-map-draft .wom-scenario-note{font-size:12px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-time{display:grid;grid-template-columns:108px 1fr;gap:15px;align-items:center}
+#wom-business-map-draft .wom-week{font-size:19px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+#wom-business-map-draft .wom-time-right{min-width:0;display:grid;gap:4px}
+#wom-business-map-draft .wom-range-row{display:flex;align-items:center;gap:8px}
+#wom-business-map-draft .wom-control{padding:5px 10px;background:var(--wom-paper);border:1px solid var(--wom-line);border-radius:5px;min-height:34px;white-space:nowrap}
+#wom-business-map-draft .wom-range-row input{width:100%;min-width:40px;accent-color:var(--wom-accent);margin:0}
+#wom-business-map-draft .wom-ticks{display:flex;justify-content:space-between;color:var(--wom-muted);font-size:11px;padding-left:112px;padding-right:42px}
+#wom-business-map-draft .wom-jumps{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#wom-business-map-draft .wom-jumps button{border:0;background:var(--wom-neutral);padding:3px 9px;border-radius:4px;font-size:12px}
+#wom-business-map-draft .wom-jumps span{font-size:12px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-matrix-area{display:grid;gap:9px}
+#wom-business-map-draft .wom-matrix-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#wom-business-map-draft .wom-status-count{font-size:12px;font-variant-numeric:tabular-nums;color:var(--wom-muted)}
+#wom-business-map-draft .wom-table-scroll{overflow-x:auto;width:100%}
+#wom-business-map-draft table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:640px}
+#wom-business-map-draft th{font-weight:500;text-align:center;font-size:13px;padding:8px 6px}
+#wom-business-map-draft .wom-stub{width:114px;text-align:left;padding-left:12px}
+#wom-business-map-draft .wom-sum-head{width:72px}
+#wom-business-map-draft .wom-region{font-size:11px;color:var(--wom-muted);letter-spacing:.08em;padding:0 0 4px}
+#wom-business-map-draft .wom-country{border-bottom:1px solid var(--wom-line);color:var(--wom-muted);font-size:12px}
+#wom-business-map-draft .wom-country.wom-th{border-left:2px solid var(--wom-line)}
+#wom-business-map-draft .wom-col-th{border-left:2px solid var(--wom-line)}
+#wom-business-map-draft tbody th{vertical-align:middle;border-top:1px solid var(--wom-line)}
+#wom-business-map-draft tbody th small{display:block;font-weight:400;font-size:11px;color:var(--wom-muted);margin-top:2px}
+#wom-business-map-draft td{padding:4px;border-top:1px solid var(--wom-line);vertical-align:middle}
+#wom-business-map-draft td.wom-total{font-size:21px;text-align:center;font-variant-numeric:tabular-nums;color:var(--wom-ink)}
+#wom-business-map-draft .wom-cell{width:100%;height:118px;min-height:118px;border:2px solid transparent;border-radius:6px;padding:10px 6px;display:grid;justify-items:center;align-content:center;gap:2px;background:var(--wom-neutral);color:var(--wom-ink)}
+#wom-business-map-draft .wom-cell[aria-pressed=true]{border-color:var(--wom-accent)}
+#wom-business-map-draft .wom-cell-status{font-size:12px;min-height:34px;display:flex;align-items:center;justify-content:center;line-height:1.35}
+#wom-business-map-draft .wom-cell-number{font-size:28px;line-height:1.2;font-weight:500;font-variant-numeric:tabular-nums}
+#wom-business-map-draft .wom-cell-unit{font-size:11px;opacity:.85}
+#wom-business-map-draft .wom-cell.red{background:var(--wom-red-bg)}
+#wom-business-map-draft .wom-cell.yellow{background:var(--wom-yellow-bg)}
+#wom-business-map-draft .wom-cell.green{background:var(--wom-green-bg)}
+#wom-business-map-draft .wom-cell.unknown{background:repeating-linear-gradient(135deg,var(--wom-neutral) 0px,var(--wom-neutral) 6px,var(--wom-paper) 6px,var(--wom-paper) 11px)}
+#wom-business-map-draft .wom-cell.red .wom-cell-status{color:var(--wom-red)}
+#wom-business-map-draft .wom-cell.yellow .wom-cell-status{color:var(--wom-yellow)}
+#wom-business-map-draft .wom-cell.green .wom-cell-status{color:var(--wom-green)}
+#wom-business-map-draft .wom-legend{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-legend span{display:inline-flex;align-items:center;gap:5px}
+#wom-business-map-draft .wom-dot{width:9px;height:9px;display:inline-block;border-radius:50%;flex:0 0 auto}
+#wom-business-map-draft .wom-dot.red{background:var(--wom-red)}
+#wom-business-map-draft .wom-dot.yellow{background:var(--wom-yellow)}
+#wom-business-map-draft .wom-dot.green{background:var(--wom-green)}
+#wom-business-map-draft .wom-dot.unknown{border:1px solid var(--wom-muted);background:var(--wom-neutral)}
+#wom-business-map-draft .wom-selection{border-top:2px solid var(--wom-accent);padding-top:15px;display:grid;gap:14px}
+#wom-business-map-draft .wom-selection-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+#wom-business-map-draft .wom-selection-head>div{display:grid;gap:3px}
+#wom-business-map-draft .wom-selection-number{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#wom-business-map-draft .wom-tabs{display:flex;gap:4px;border-bottom:1px solid var(--wom-line);flex-wrap:wrap}
+#wom-business-map-draft .wom-tab{border:0;border-bottom:2px solid transparent;padding:8px 13px;background:transparent;font-size:13px}
+#wom-business-map-draft .wom-tab[aria-selected=true]{color:var(--wom-accent);border-bottom-color:var(--wom-accent);font-weight:500}
+#wom-business-map-draft .wom-panel{display:grid;gap:10px;min-width:0}
+#wom-business-map-draft .wom-panel[hidden]{display:none}
+#wom-business-map-draft .wom-panel-heading{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#wom-business-map-draft .wom-route,#wom-business-map-draft .wom-plot{width:100%;min-width:0;background:var(--wom-paper)}
+#wom-business-map-draft .wom-route svg,#wom-business-map-draft .wom-plot svg{display:block;width:100%}
+#wom-business-map-draft .wom-compare-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:var(--wom-bg);border-radius:5px;font-size:13px;font-variant-numeric:tabular-nums}
+#wom-business-map-draft .wom-compare-line strong{font-weight:500}
+#wom-business-map-draft .wom-finance{margin:0;display:grid;grid-template-columns:minmax(160px,1fr) 2fr;border-top:1px solid var(--wom-line)}
+#wom-business-map-draft .wom-finance dt,#wom-business-map-draft .wom-finance dd{padding:11px 0;margin:0;border-bottom:1px solid var(--wom-line)}
+#wom-business-map-draft .wom-finance dd{font-variant-numeric:tabular-nums}
+#wom-business-map-draft .wom-finance dd small{display:block;font-size:12px;color:var(--wom-muted)}
+#wom-business-map-draft .wom-strategy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#wom-business-map-draft .wom-strategy>div{border:1px solid var(--wom-line);border-radius:6px;padding:13px;display:grid;gap:7px;background:var(--wom-paper)}
+#wom-business-map-draft .wom-strategy ul{padding-left:18px;margin:0;font-size:13px}
+#wom-business-map-draft .wom-foot{border-top:1px solid var(--wom-line);padding:12px 24px;background:var(--wom-bg);font-size:11px;color:var(--wom-muted);display:grid;gap:4px}
+#wom-business-map-draft .wom-foot details{margin:0}
+#wom-business-map-draft .wom-foot summary{padding:3px 0}
+#wom-business-map-draft a{color:var(--wom-accent)}
+#wom-business-map-draft .wom-no-wrap{white-space:nowrap}
+#wom-business-map-draft .wom-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:650px){#wom-business-map-draft .wom-body{padding:16px 12px;gap:17px}#wom-business-map-draft .wom-top{padding:12px}#wom-business-map-draft .wom-brand span{display:none}#wom-business-map-draft .wom-draft{margin-right:0;font-size:11px}#wom-business-map-draft .wom-time{grid-template-columns:1fr;gap:8px}#wom-business-map-draft .wom-casepick{width:100%}#wom-business-map-draft .wom-case{flex:1;padding:8px 9px}#wom-business-map-draft .wom-context{padding:12px}#wom-business-map-draft .wom-strategy{grid-template-columns:1fr}#wom-business-map-draft .wom-finance{grid-template-columns:1fr}#wom-business-map-draft .wom-finance dt{border-bottom:0;padding-bottom:0}#wom-business-map-draft .wom-finance dd{padding-top:4px}#wom-business-map-draft .wom-tabs{gap:0}#wom-business-map-draft .wom-tab{padding:9px 10px}#wom-business-map-draft .wom-foot{padding:12px}#wom-business-map-draft .wom-scenario-note{width:100%}}
+@media(pointer:coarse){#wom-business-map-draft button{min-height:44px}#wom-business-map-draft input[type=range]{min-height:44px}}
+</style>
+<header class="wom-top">
+  <div class="wom-brand">WOM <span>Weekly Operation Model</span></div>
+  <div class="wom-draft">経営コックピット · 入口の画面案</div>
+</header>
+<div class="wom-body">
+  <div class="wom-headline">
+    <div><div class="wom-sub">シンガポール・タイの化粧品事業</div><h1>事業の地図</h1><div class="wom-sub">製品 × 販路の位置を固定して、週ごとの計画を俯瞰</div></div>
+    <div class="wom-sub">2 製品 × 4 販路 ／ 架空の事業・計画値</div>
+  </div>
+  <section class="wom-context" aria-label="案と表示週">
+    <div class="wom-casebar">
+      <div class="wom-casepick" role="group" aria-label="比較する案">
+        <button type="button" class="wom-case cursor-interaction" data-case="base" aria-pressed="true">C01 · 増産しない</button>
+        <button type="button" class="wom-case cursor-interaction" data-case="raise" aria-pressed="false">C03 · 88週だけ増産</button>
+      </div>
+      <div class="wom-scenario-note" id="wom-draft-case-note">需要：見込みどおり ／ 基準の案</div>
+    </div>
+    <div class="wom-time">
+      <div><div class="wom-sub">表示週</div><div class="wom-week" id="wom-draft-week">2029-W30</div></div>
+      <div class="wom-time-right">
+        <div class="wom-range-row">
+          <button type="button" class="wom-control cursor-interaction" id="wom-draft-prev" aria-label="前の週">‹</button>
+          <button type="button" class="wom-control cursor-interaction" id="wom-draft-play" aria-pressed="false">▶ 再生</button>
+          <input type="range" id="wom-draft-slider" min="1" max="52" step="1" value="30" aria-label="2029年の表示週">
+          <button type="button" class="wom-control cursor-interaction" id="wom-draft-next" aria-label="次の週">›</button>
+        </div>
+        <div class="wom-ticks"><span>W01</span><span>W13</span><span>W26</span><span>W39</span><span>W52</span></div>
+      </div>
+    </div>
+    <div class="wom-jumps"><span>基準案の見どころ</span><button type="button" class="cursor-interaction" data-week="2">W02 · 予告</button><button type="button" class="cursor-interaction" data-week="10">W10 · 未納の始まり</button><button type="button" class="cursor-interaction" data-week="30">W30 · 販路に広がる</button><button type="button" class="cursor-interaction" data-week="52">W52 · 計画末</button></div>
+  </section>
+  <section class="wom-matrix-area" aria-label="製品と販路の固定マトリクス">
+    <div class="wom-matrix-head"><h2>どの製品が、どの販路に届かないか</h2><div id="wom-draft-counts" class="wom-status-count" role="status" aria-live="polite">週末未納を表示</div></div>
+    <div class="wom-table-scroll">
+      <table aria-label="製品×販路の週末未納。単位はlot">
+        <thead>
+          <tr><th class="wom-stub" rowspan="3" scope="col">製品</th><th class="wom-region" colspan="4" scope="colgroup">東南アジア</th><th class="wom-sum-head" rowspan="3" scope="col">未納計<br><span class="wom-sub">lot</span></th></tr>
+          <tr><th class="wom-country" colspan="3" scope="colgroup">シンガポール</th><th class="wom-country wom-th" scope="colgroup">タイ</th></tr>
+          <tr><th scope="col">代理店</th><th scope="col">公式 EC</th><th scope="col">直営店</th><th scope="col" class="wom-col-th">代理店</th></tr>
+        </thead>
+        <tbody>
+          <tr data-product-row="COS_Cream"><th class="wom-stub" scope="row">クリーム<small>COS_Cream</small></th>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Cream|0" aria-pressed="true"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Cream|1" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Cream|2" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td class="wom-col-th"><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Cream|3" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td><td class="wom-total" id="wom-draft-total-cream"></td>
+          </tr>
+          <tr data-product-row="COS_Serum"><th class="wom-stub" scope="row">美容液<small>COS_Serum</small></th>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Serum|0" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Serum|1" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Serum|2" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td>
+            <td class="wom-col-th"><button type="button" class="wom-cell cursor-interaction" data-cell="COS_Serum|3" aria-pressed="false"><span class="wom-cell-status"></span><span class="wom-cell-number"></span><span class="wom-cell-unit"></span></button></td><td class="wom-total" id="wom-draft-total-serum"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="wom-legend" aria-label="状態の凡例"><span><i class="wom-dot red"></i>赤：今週末に未納あり</span><span><i class="wom-dot yellow"></i>黄：8週以内に計画上の未納</span><span><i class="wom-dot green"></i>緑：今と先8週に未納なし</span><span><i class="wom-dot unknown"></i>模様：先8週を確認できない</span></div>
+    <div class="wom-sub">数値は今週末の未納 lot。黄の大きな数字は、最初の未納までの週数。色は市場の魅力度や実績の評価を表しません。</div>
+  </section>
+  <section class="wom-selection" aria-label="選択した組の詳細">
+    <div class="wom-selection-head"><div><div class="wom-sub">選択中の事業</div><h2 id="wom-draft-selection">クリーム × シンガポール・代理店</h2><div class="wom-sub" id="wom-draft-selection-note"></div></div><div class="wom-selection-number" id="wom-draft-selected-number"></div></div>
+    <div class="wom-tabs" role="tablist" aria-label="選択した事業の確認先">
+      <button type="button" class="wom-tab cursor-interaction" id="wom-draft-tab-network" role="tab" aria-selected="true" aria-controls="wom-draft-panel-network" data-panel="network">地図・供給網</button>
+      <button type="button" class="wom-tab cursor-interaction" id="wom-draft-tab-psi" role="tab" aria-selected="false" aria-controls="wom-draft-panel-psi" data-panel="psi">週次 PSI・未納</button>
+      <button type="button" class="wom-tab cursor-interaction" id="wom-draft-tab-money" role="tab" aria-selected="false" aria-controls="wom-draft-panel-money" data-panel="money">利益・資金</button>
+      <button type="button" class="wom-tab cursor-interaction" id="wom-draft-tab-strategy" role="tab" aria-selected="false" aria-controls="wom-draft-panel-strategy" data-panel="strategy">戦略・根拠</button>
+    </div>
+    <div class="wom-panel" id="wom-draft-panel-network" role="tabpanel" aria-labelledby="wom-draft-tab-network">
+      <div class="wom-panel-heading"><h3>この需要を支える供給網</h3><span class="wom-sub">模式図 ／ 地理上の位置・流量は未表示</span></div>
+      <div class="wom-route" id="wom-draft-route"></div>
+      <div class="wom-compare-line" id="wom-draft-route-summary"></div>
+      <div class="wom-sub">4販路を残した全体計画から選択。拠点の在庫・制約の確認は、既存WOM地図への接続対象です。</div>
+    </div>
+    <div class="wom-panel" id="wom-draft-panel-psi" role="tabpanel" aria-labelledby="wom-draft-tab-psi" hidden>
+      <div class="wom-panel-heading"><h3>二つの案の、週末未納の推移</h3><span class="wom-sub">要求の ID と納品週から数えた値</span></div>
+      <div class="wom-plot" id="wom-draft-plot"></div>
+      <div class="wom-compare-line" id="wom-draft-psi-summary"></div>
+      <div class="wom-sub">この画面案で取得済みなのは未納の系列です。生産・出荷・在庫の系列は、既存WOMの数量編に接続します。</div>
+    </div>
+    <div class="wom-panel" id="wom-draft-panel-money" role="tabpanel" aria-labelledby="wom-draft-tab-money" hidden>
+      <div class="wom-panel-heading"><h3>事業全体の利益・資金へ</h3><span class="wom-sub">選択セルへの配賦はしていません</span></div>
+      <dl class="wom-finance"><dt>表示中の案</dt><dd id="wom-draft-fin-case"></dd><dt>増産の確保費（仮）</dt><dd id="wom-draft-fin-cost"></dd><dt>増分 NPV の参考値</dt><dd id="wom-draft-fin-npv"></dd><dt>資金曲線・追加必要資金</dt><dd>未接続<small>選択した案と同じ財務前提で、既存WOMの資金画面へ引き継ぐ設計です。</small></dd></dl>
+      <div class="wom-sub">財務の対象は事業全体・2026-W37〜2029-W52。現在のマトリクスの表示週や、一つの製品・販路だけの採算ではありません。</div>
+    </div>
+    <div class="wom-panel" id="wom-draft-panel-strategy" role="tabpanel" aria-labelledby="wom-draft-tab-strategy" hidden>
+      <div class="wom-panel-heading"><h3>同じマスで、戦略の仮説と計画の根拠を確認</h3><span class="wom-sub">戦略属性は未登録</span></div>
+      <div class="wom-strategy"><div><h3>戦略上の狙い</h3><ul><li>対象顧客・用途：未登録</li><li>既存／新規の区分：未登録</li><li>競合・市場規模：未取得</li></ul></div><div><h3>数量計画の根拠</h3><ul><li>需要の前提：見込みどおり</li><li id="wom-draft-strategy-change"></li><li>全販路を含めた計画の比較</li></ul></div><div><h3>採用前の確認</h3><ul><li>需要と費用の仮定</li><li>他の製品・販路への影響</li><li>供給・利益・資金の条件</li></ul></div></div>
+      <div class="wom-sub">供給が緑でも、成長市場やブルーオーシャンを意味しません。顧客価値と外部情報を別に記録する構成です。</div>
+    </div>
+  </section>
+</div>
+<footer class="wom-foot">
+  <div>画面ドラフト ／ 週と案の切替は共有済みの調査結果の再表示です。WOMエンジンの実行・既存アプリへの起動は接続していません。</div>
+  <details><summary>数値の出典と判定範囲</summary><div>週末未納：地図接続デモ調査報告、ws_100のC01/C03、2029年の52週。開始週以前の未納0と、C03のクリームの全週未納0は報告に基づきます。先行表示はこの系列から算出した8週の案です。需要0・未取扱の判定は行っていません。</div><div>増産費用は週46,000円×88週。NPVは共有台本の概数を参考表示し、独立再計算していません。</div><a href="https://github.com/Yasushi-Osugi/wom_development_composite_node/blob/7f828c8aec99157bd432e5684d298261ec595efc/docs/development/WOM_MapCockpit_ConnectedDemo_Survey_Report.md" target="_blank" rel="noopener noreferrer">調査報告（固定版）</a></details>
+</footer>
+<script type="application/json" id="wom-draft-data">{"COS_Cream":[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[1,0,0,0],[2,0,0,0],[3,0,0,0],[4,1,0,0],[6,1,0,0],[6,2,0,0],[8,2,0,0],[9,3,0,0],[10,3,0,0],[11,4,0,0],[13,4,0,0],[13,5,0,0],[15,5,0,0],[16,6,0,0],[17,6,0,0],[18,6,0,0],[19,7,1,0],[20,8,2,0],[21,8,3,0],[23,8,3,0],[24,9,4,0],[25,9,4,0],[26,10,5,0],[28,10,6,0],[28,11,7,0],[30,11,7,0],[31,12,8,0],[32,12,8,0],[33,12,9,0],[34,13,10,0],[36,13,11,0],[36,14,12,0],[38,14,12,0],[39,15,13,0],[40,15,14,0],[41,16,14,1],[43,16,15,1],[44,16,15,2],[44,17,16,3],[46,18,17,3],[47,18,18,4],[47,18,18,4],[47,18,19,4]],"COS_Serum":[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,1,0,0],[0,2,0,0],[1,2,0,0],[2,3,0,0],[3,4,0,0],[5,4,0,0],[6,5,0,0],[7,6,0,0],[9,6,0,0],[10,7,0,0],[12,8,0,0],[13,9,0,0],[15,9,0,0],[16,10,0,0],[17,11,0,0],[19,12,0,0],[21,12,1,0],[22,13,1,0],[23,14,2,0],[25,14,3,0],[26,15,4,0],[27,16,5,0],[29,16,6,0],[30,17,7,0],[32,18,8,0],[33,19,9,0],[34,19,9,0],[36,20,10,0],[37,20,12,0],[38,22,13,0],[40,22,14,0],[42,23,14,0],[43,23,16,0],[44,24,16,2],[46,25,18,2],[47,26,18,3],[49,26,19,4],[50,27,20,5],[50,27,21,5],[50,27,22,5]]}</script>
+<script>
+(function(){
+  const root=document.getElementById('wom-business-map-draft');
+  const data=JSON.parse(root.querySelector('#wom-draft-data').textContent);
+  const q=(id)=>root.querySelector('#wom-draft-'+id);
+  const channels=[{id:'SG_Distributor',name:'シンガポール・代理店',short:'SG 代理店',kind:'代理店への納品（着いた週）'},{id:'SG_EC',name:'シンガポール・公式 EC',short:'SG 公式 EC',kind:'消費者への販売（計画）'},{id:'SG_Store',name:'シンガポール・直営店',short:'SG 直営店',kind:'消費者への販売（計画）'},{id:'TH_Distributor',name:'タイ・代理店',short:'TH 代理店',kind:'代理店への納品（着いた週）'}];
+  const names={COS_Cream:'クリーム',COS_Serum:'美容液'};
+  const state={week:30,scenario:'base',sku:'COS_Cream',channel:0,panel:'network',timer:null};
+  const weekLabel=(w)=>'2029-W'+String(w).padStart(2,'0');
+  const backlog=(scenario,sku,channel,w)=>scenario==='raise'&&sku==='COS_Cream'?0:data[sku][w-1][channel];
+  function status(scenario,sku,channel,w){
+    const value=backlog(scenario,sku,channel,w);
+    if(value>0)return {kind:'red',label:'未納あり',number:value,unit:'lot 未納',value};
+    for(let next=w+1;next<=Math.min(52,w+8);next++)if(backlog(scenario,sku,channel,next)>0)return {kind:'yellow',label:'未納の予告',number:next-w,unit:'週後に未納',value};
+    if(w+8>52)return {kind:'unknown',label:'先行確認の範囲外',number:0,unit:'現在の未納 lot',value};
+    return {kind:'green',label:'未納なし',number:0,unit:'lot 未納',value};
+  }
+  function firstWeek(scenario,sku,channel){for(let w=1;w<=52;w++)if(backlog(scenario,sku,channel,w)>0)return w;return null;}
+  function stop(){if(state.timer){clearInterval(state.timer);state.timer=null;}q('play').textContent='▶ 再生';q('play').setAttribute('aria-pressed','false');q('counts').setAttribute('aria-live','polite');}
+  function render(){
+    q('week').textContent=weekLabel(state.week);q('slider').value=state.week;q('slider').setAttribute('aria-valuetext',weekLabel(state.week));
+    q('prev').disabled=state.week===1;q('next').disabled=state.week===52;
+    q('case-note').textContent='需要：見込みどおり ／ '+(state.scenario==='base'?'基準の案':'クリームを週1 lot、88週だけ増産');
+    root.querySelectorAll('[data-case]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.case===state.scenario)));
+    const counts={red:0,yellow:0,green:0,unknown:0};let total=0;
+    root.querySelectorAll('[data-cell]').forEach(b=>{
+      const [sku,ci]=b.dataset.cell.split('|');const c=Number(ci);const st=status(state.scenario,sku,c,state.week);
+      b.className='wom-cell cursor-interaction '+st.kind;b.setAttribute('aria-pressed',String(sku===state.sku&&c===state.channel));
+      b.querySelector('.wom-cell-status').textContent=(st.kind==='red'?'● ':st.kind==='yellow'?'▲ ':st.kind==='green'?'✓ ':'? ')+st.label;
+      b.querySelector('.wom-cell-number').textContent=st.number;b.querySelector('.wom-cell-unit').textContent=st.unit;
+      b.setAttribute('aria-label',names[sku]+'、'+channels[c].name+'、'+weekLabel(state.week)+'、'+st.label+'、'+st.number+st.unit);
+      counts[st.kind]++;total+=st.value;
+    });
+    q('total-cream').textContent=channels.reduce((a,_c,i)=>a+backlog(state.scenario,'COS_Cream',i,state.week),0);
+    q('total-serum').textContent=channels.reduce((a,_c,i)=>a+backlog(state.scenario,'COS_Serum',i,state.week),0);
+    q('counts').textContent='赤 '+counts.red+'組 · 黄 '+counts.yellow+'組 · 緑 '+counts.green+'組'+(counts.unknown?' · 確認範囲外 '+counts.unknown+'組':'')+' ／ 未納計 '+total+' lot';
+    const current=backlog(state.scenario,state.sku,state.channel,state.week),first=firstWeek(state.scenario,state.sku,state.channel);
+    q('selection').textContent=names[state.sku]+' × '+channels[state.channel].name;
+    q('selection-note').textContent=weekLabel(state.week)+' ／ '+channels[state.channel].kind+' ／ 最初の未納：'+(first?weekLabel(first):'計画期間内になし');
+    q('selected-number').textContent='週末未納 '+current+' lot（'+current*24+'個）';
+    const base=backlog('base',state.sku,state.channel,state.week),raise=backlog('raise',state.sku,state.channel,state.week);
+    const comparison='同じ週・同じ組の比較： 基準 '+base+' lot → 増産 '+raise+' lot ／ 差 '+(raise-base>0?'+':'')+(raise-base)+' lot';
+    q('route-summary').textContent=comparison;q('psi-summary').textContent=comparison;
+    q('fin-case').textContent=state.scenario==='base'?'C01 · 増産しない（事業全体）':'C03 · 88週だけ増産（事業全体）';
+    q('fin-cost').innerHTML=state.scenario==='base'?'0 円<small>この増産施策に固有の費用。事業全体の費用が0という意味ではありません。</small>':'4,048,000 円<small>週46,000円 × 88週。金額はモデルの仮定です。</small>';
+    q('fin-npv').innerHTML=state.scenario==='base'?'比較の基準<small>増産案との差はC03で表示します。</small>':'約 ＋604 万円<small>共有された台本の概数。割引率8%（仮）。手元資金や追加必要資金の差ではありません。</small>';
+    q('strategy-change').textContent=state.scenario==='base'?'増産の追加なし':'クリームの計画生産量を88週、11→12 lotに設定';
+    root.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.panel===state.panel)));
+    for(const p of ['network','psi','money','strategy'])q('panel-'+p).hidden=p!==state.panel;
+    if(state.panel==='network')drawRoute();if(state.panel==='psi')drawPlot();
+  }
+  const ns='http://www.w3.org/2000/svg';
+  function el(tag,attrs={},text){const x=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))x.setAttribute(k,v);if(text!==undefined)x.textContent=text;return x;}
+  function drawRoute(){
+    const host=q('route'),width=Math.max(200,host.clientWidth),narrow=width<620,height=narrow?380:250;
+    const svg=el('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':names[state.sku]+'を日本の原料・工場・倉庫からシンガポールとタイの販路へ運ぶ供給網の模式図'});
+    const selectedLeaf=['sd','ec','st','td'][state.channel];
+    const nodes=narrow?[{id:'mat',x:width/2,y:32,label:'日本の原料'},{id:'factory',x:width/2,y:104,label:'日本の工場'},{id:'wh',x:width/2,y:176,label:'判定済み倉庫'},{id:state.channel===3?'th':'sg',x:width/2,y:248,label:state.channel===3?'タイ DC':'シンガポール DC'},{id:selectedLeaf,x:width/2,y:326,label:channels[state.channel].short}]:[{id:'mat',x:width*.075,y:112,label:'日本の原料'},{id:'factory',x:width*.25,y:112,label:'日本の工場'},{id:'wh',x:width*.45,y:112,label:'判定済み倉庫'},{id:'sg',x:width*.66,y:75,label:'SG DC'},{id:'th',x:width*.66,y:204,label:'TH DC'},{id:'sd',x:width*.89,y:30,label:'SG 代理店'},{id:'ec',x:width*.89,y:91,label:'SG 公式 EC'},{id:'st',x:width*.89,y:152,label:'SG 直営店'},{id:'td',x:width*.89,y:213,label:'TH 代理店'}];
+    const byId=Object.fromEntries(nodes.map(x=>[x.id,x]));
+    const edges=narrow?nodes.slice(1).map((n,i)=>[nodes[i].id,n.id]):[['mat','factory'],['factory','wh'],['wh','sg'],['wh','th'],['sg','sd'],['sg','ec'],['sg','st'],['th','td']];
+    const chosen=new Set(['mat','factory','wh',state.channel===3?'th':'sg',selectedLeaf]);
+    for(const[a,b]of edges){const A=byId[a],B=byId[b];const active=chosen.has(a)&&chosen.has(b);const d=narrow?'M'+A.x+','+(A.y+21)+'L'+B.x+','+(B.y-21):'M'+(A.x+49)+','+A.y+'L'+(B.x-49)+','+B.y;svg.append(el('path',{d,fill:'none',stroke:active?'var(--wom-accent)':'var(--wom-line)','stroke-width':active?2:1.2}));}
+    for(const n of nodes){
+      const idx=['sd','ec','st','td'].indexOf(n.id);let color='var(--wom-ink)',fill=chosen.has(n.id)?'var(--wom-accent-surface)':'var(--wom-paper)';
+      if(idx>=0){const st=status(state.scenario,state.sku,idx,state.week);fill=st.kind==='red'?'var(--wom-red-bg)':st.kind==='yellow'?'var(--wom-yellow-bg)':st.kind==='green'?'var(--wom-green-bg)':'var(--wom-neutral)';}
+      const group=el('g');group.append(el('rect',{x:n.x-49,y:n.y-21,width:98,height:42,rx:5,fill,stroke:chosen.has(n.id)?'var(--wom-accent)':'var(--wom-line)','stroke-width':1}));
+      group.append(el('text',{x:n.x,y:n.y+(idx>=0?-3:4),'text-anchor':'middle',fill:color,'font-size':12},n.label));
+      if(idx>=0)group.append(el('text',{x:n.x,y:n.y+13,'text-anchor':'middle',fill:'var(--wom-muted)','font-size':11},'未納 '+backlog(state.scenario,state.sku,idx,state.week)+' lot'));
+      svg.append(group);
+    }
+    host.replaceChildren(svg);
+  }
+  function drawPlot(){
+    const host=q('plot'),width=Math.max(200,host.clientWidth),height=245,left=48,right=20,top=27,bottom=60;
+    const base=Array.from({length:52},(_,i)=>backlog('base',state.sku,state.channel,i+1));
+    const raise=Array.from({length:52},(_,i)=>backlog('raise',state.sku,state.channel,i+1));
+    const ymax=Math.max(1,...base,...raise)*1.15,x=w=>left+(w-1)/51*(width-left-right),y=v=>height-bottom-v/ymax*(height-top-bottom);
+    const svg=el('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':names[state.sku]+'、'+channels[state.channel].name+'、2029年の基準案と増産案の週末未納の推移。現在は'+weekLabel(state.week)});
+    svg.append(el('text',{x:left,y:14,fill:'var(--wom-muted)','font-size':12},'週末未納（lot）'));
+    for(let k=0;k<=3;k++){const value=Math.round(ymax*k/3);svg.append(el('line',{x1:left,y1:y(value),x2:width-right,y2:y(value),stroke:'var(--wom-line)','stroke-width':1}));svg.append(el('text',{x:left-8,y:y(value)+4,'text-anchor':'end',fill:'var(--wom-muted)','font-size':11},String(value)));}
+    const ticks=width<500?[1,18,35,52]:[1,13,26,39,52];for(const w of ticks)svg.append(el('text',{x:x(w),y:height-bottom+19,'text-anchor':w===1?'start':w===52?'end':'middle',fill:'var(--wom-muted)','font-size':11},'W'+String(w).padStart(2,'0')));
+    svg.append(el('text',{x:(left+width-right)/2,y:height-4,'text-anchor':'middle',fill:'var(--wom-muted)','font-size':12},'週（2029年・ISO週）'));
+    for(const [values,color,dash]of [[base,'var(--wom-muted)','5 4'],[raise,'var(--wom-accent)','']]){
+      const d=values.map((v,i)=>(i?'L':'M')+x(i+1)+','+y(v)).join(' ');svg.append(el('path',{d,fill:'none',stroke:color,'stroke-width':2.3,'stroke-dasharray':dash}));
+    }
+    svg.append(el('line',{x1:x(state.week),y1:top,x2:x(state.week),y2:height-bottom,stroke:'var(--wom-ink)','stroke-width':1}));
+    const val=backlog(state.scenario,state.sku,state.channel,state.week);svg.append(el('circle',{cx:x(state.week),cy:y(val),r:4,fill:'var(--wom-ink)'}));
+    const legendY=height-bottom+35;svg.append(el('text',{x:left,y:legendY,fill:'var(--wom-muted)','font-size':11},'破線：基準　実線：88週増産'));
+    host.replaceChildren(svg);
+  }
+  root.addEventListener('click',event=>{
+    const target=event.target.closest('button');if(!target||!root.contains(target))return;
+    if(target.dataset.case){state.scenario=target.dataset.case;render();}
+    else if(target.dataset.week){stop();state.week=Number(target.dataset.week);render();}
+    else if(target.dataset.cell){[state.sku,state.channel]=[target.dataset.cell.split('|')[0],Number(target.dataset.cell.split('|')[1])];render();}
+    else if(target.dataset.panel){state.panel=target.dataset.panel;render();}
+  });
+  q('slider').addEventListener('input',()=>{stop();state.week=Number(q('slider').value);render();});
+  q('prev').addEventListener('click',()=>{stop();state.week=Math.max(1,state.week-1);render();});
+  q('next').addEventListener('click',()=>{stop();state.week=Math.min(52,state.week+1);render();});
+  q('play').addEventListener('click',()=>{
+    if(state.timer){stop();return;}
+    if(state.week===52)state.week=1;
+    q('counts').setAttribute('aria-live','off');q('play').textContent='Ⅱ 停止';q('play').setAttribute('aria-pressed','true');
+    const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.timer=setInterval(()=>{state.week=Math.min(52,state.week+1);if(state.week===52)stop();render();},reduced?1300:750);render();
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  const observer=new ResizeObserver(()=>{if(state.panel==='network')drawRoute();if(state.panel==='psi')drawPlot();});observer.observe(q('route'));observer.observe(q('plot'));
+  root.__womDraft={snapshot:()=>({week:state.week,scenario:state.scenario,sku:state.sku,channel:state.channel,panel:state.panel}),backlog,status};
+  render();
+})();
+</script>
+</div>
+</body>
+</html>
