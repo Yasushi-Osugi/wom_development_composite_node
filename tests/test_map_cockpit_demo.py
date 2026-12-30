@@ -51,7 +51,7 @@ def root():
 def app(root, data):
     a = D.MapDemo(root, PLAN, load=False)
     a._gen, a.data = 1, dict(data)
-    a._show()
+    a.show_view("map")                                 # この試験は世界地図の見方。事業の地図は test_business_map_matrix.py
     root.update()
     return a
 
@@ -68,7 +68,7 @@ def _numbers(panel):
 def test_plan_map_rows(plan):
     m = plan["map"]
     assert [x["id"] for x in m["insets"]] == ["SG", "JP"] and m["product"] == CREAM
-    assert [x["week"] for x in m["marks"]] == ["2028-W11", "2029-W10", "2029-W30", "2029-W52"]
+    assert [x["week"] for x in m["marks"]] == ["2028-W11", "2029-W01", "2029-W10", "2029-W30", "2029-W52"]
 
 
 def _copy_plan(tmp_path, **new):
@@ -430,6 +430,8 @@ def test_wheel_stays_in_its_window(app, root):
 @real
 def test_play_and_marks(app, root):
     app.go_mark(app.axis.marks[1])
+    assert app.axis.weeks[app.ctx.week] == "2029-W01"
+    app.go_mark(app.axis.marks[2])
     assert app.axis.weeks[app.ctx.week] == "2029-W10"
     app.toggle_play()
     assert app._playing and app.ctx.week == app.axis.weeks.index("2029-W11")

@@ -316,6 +316,7 @@ def read_plan(folder: str) -> dict:
     plan["nodes"] = _read_nodes(t["nodes"])
     plan["markets"] = _read_markets(t["markets"], plan["nodes"])
     plan["map"] = _read_map(kv, t["demo_marks"], plan)
+    plan["matrix"] = _read_matrix(kv)
     return plan
 
 
@@ -348,6 +349,18 @@ def _read_map(kv: Dict[str, str], marks: List[dict], plan: dict) -> dict:
     pick = lambda pre: {k[len(pre):]: v for k, v in kv.items() if k.startswith(pre)}
     return {"insets": insets, "product": product, "marks": sorted(out, key=lambda m: week_ord(m["week"])),
             "names": pick("map_name:"), "case_names": pick("case_name:"), "question": kv.get("map_question", "")}
+
+
+def _read_matrix(kv: Dict[str, str]) -> dict:
+    """What the 事業の地図 reads (設計 事業の地図 §5). 足りない・誤った値でも止めない：理由を持ち、普段の画面と世界地図は動く。
+    lookahead は先を見る週数（使えなければ None と problem）、start は地図のデモを開いたときの見方（無ければ map）。"""
+    v, s = kv.get("matrix_lookahead_weeks", ""), kv.get("demo_start", "")
+    n = int(v) if re.fullmatch(r"[0-9]+", v) else 0
+    bad = "" if n > 0 else ("plan.csv の matrix_lookahead_weeks（黄の先を見る週数）が未設定" if not v else
+                            f"plan.csv の matrix_lookahead_weeks {v!r} が、1 以上の整数でない")
+    return {"lookahead": n or None, "problem": bad, "start": s if s in ("matrix", "map") else "map",
+            "start_problem": "" if s in ("", "matrix", "map") else
+            f"plan.csv の demo_start {s!r} は matrix か map にする（世界地図から始めた）"}
 
 
 def _read_nodes(rows: List[dict]) -> List[dict]:

@@ -11,6 +11,10 @@
 読み込みは裏で 1 回（需要の選択肢ごとに、地図の表と、2 つの案の 5 画面の値）。照合（map_data.check_*）が全部通った選択肢だけ、
 地図に数字を出す。通らなければ、数字を出さずに理由を出す。読み込みには世代があり、古い読み込みの結果は捨てる。
 地図は wom/gui/worldmap_panel.WorldMapPanel（MapOptions で見た目を渡す）を、本図と小窓に 1 つずつ使う。
+
+見方は 2 つ：事業の地図（製品 × 販路のマトリクス。matrix_grid・view_matrix）と、世界地図。同じ文脈を使い、今の見方だけを描く。
+起点のマスは（ctx.product, ctx.channel）で、地図で調べている所（ctx.selected）とは別。工場や倉庫や区間を選んでも変わらず、
+地図で別の販路を選ぶか、製品を替えると変わる。
 """
 from __future__ import annotations
 
@@ -33,6 +37,8 @@ from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import psi as PS
 from wom.plan_cockpit import results as RS
 from wom.plan_cockpit import view_map as VMAP
+from wom.plan_cockpit import view_matrix as VX
+from wom.plan_cockpit.matrix_grid import Legend, MatrixGrid
 from wom.plan_cockpit.screen import BLUE, FONT, GRAY, GREEN, LIGHT, RED, TEAL, YELLOW, PlanCockpit, f
 from wom.plan_cockpit.view_map import BASE, CASE
 from wom.worldmap_ne.data import NEMap
@@ -40,6 +46,7 @@ from wom.worldmap_ne.data import NEMap
 SPEED_MS = 700                                   # 再生の 1 週
 INSET_SIZES = {0: (400, 270), 1: (330, 190)}     # 小窓の大きさ（計画の表の順）
 SIDE_W = 372
+MATRIX, MAP = "matrix", "map"                    # 見方：事業の地図、世界地図
 SYNC_MS = 250                                    # 5 画面が開いているとき、文脈の変化を送るまでの間
 
 
@@ -62,6 +69,7 @@ class Context:
     product: str
     selected: Optional[tuple]                    # ("node", 拠点) / ("edge", (出る, 着く)) / None
     week: int
+    channel: str = ""                            # 起点のマスの販路（製品は product）
 
 
 def load_option(plan: dict, option: str, label: str, generation: int, cancel=None, loader=None) -> dict:
@@ -166,6 +174,9 @@ class MapDemo(tk.Frame):
         m = self.plan["map"]
         products = list(self.plan["sku_names"])
         self.ctx = Context(PL.default_selection(self.plan), BASE, m["product"] or (products[0] if products else ""), None, 0)
+        self.axes = VX.read_axes(self.plan)            # 行と列。計画の表だけから決まり、この後は変わらない
+        self.ctx.channel = self.axes.columns[0].channel if self.axes.columns else ""
+        self.view = self.plan["matrix"]["start"]
         self.data: Dict[str, dict] = {}                # 需要の選択肢 -> load_option の結果
         self._loader = loader
         self._gen, self._cancel = 0, threading.Event()
@@ -178,6 +189,8 @@ class MapDemo(tk.Frame):
         self.load_seconds: Dict[str, float] = {}
         self.last_switch_seconds: Optional[float] = None
         self._build()
+        self.show_view(self.view)
+        self.status.config(text=self.plan["matrix"]["start_problem"])
         if load:
             self.reload()
 
@@ -202,6 +215,7 @@ class MapDemo(tk.Frame):
                       [(BASE, f"基準の案：{names.get(self.plan['base_case'], self.plan['base_case'])}"),
                        (CASE, f"増産の案：{names.get(self.plan['case'], self.plan['case'])}")], self.set_focus)
         self._buttons(bar, "product", "製品", list(self.plan["sku_names"].items()), self.set_product)
+        self._buttons(bar, "view", "見方", [(MATRIX, "事業の地図"), (MAP, "世界地図")], self.show_view)
         g = tk.Frame(bar, bg=LIGHT)
         g.pack(side="right", padx=24, pady=6)
         tk.Label(g, text="週", font=f(9, True), bg=LIGHT).pack(anchor="w")
@@ -241,6 +255,7 @@ class MapDemo(tk.Frame):
         self._build_maps()
         self.reason = tk.Label(self.mapbox, text="", font=f(12), bg="white", fg="#222", justify="left", wraplength=820,
                                padx=30, pady=24)
+        self._build_matrix(body)
         self._paint_buttons()
 
     def _buttons(self, bar, key, label, options, command):
@@ -285,6 +300,42 @@ class MapDemo(tk.Frame):
             self.next_btns[k] = b
         self.legend.config(text="線：緑は製品、青は原料。太さは出荷の量\n丸：青は原料、緑は工場、灰は倉庫とDC、黄は販路。"
                                 "大きさは週末の在庫の量\n赤い丸：週末の未納の量\n太さと大きさの基準は、2つの案で同じ")
+
+    def _build_matrix(self, body):
+        """事業の地図：世界地図の上に重ねる（世界地図の大きさは変えない）。"""
+        self.mx = tk.Frame(body, bg="white")
+        side = tk.Frame(self.mx, bg="white", width=SIDE_W)
+        side.pack(side="right", fill="y", padx=(12, 0))
+        side.pack_propagate(False)
+        left = tk.Frame(self.mx, bg="white", highlightbackground="#c9d3d0", highlightthickness=1)
+        left.pack(side="left", fill="both", expand=True)
+        self.mx_head = tk.Label(left, text="", font=f(14, True), bg="white", fg=GREEN, anchor="w", justify="left")
+        self.mx_head.pack(fill="x", padx=12, pady=(8, 6))
+        Legend(left, self.plan["matrix"]["lookahead"]).pack(side="bottom", fill="x", padx=12, pady=(4, 6))
+        self.grid_ = MatrixGrid(left, self.plan, self.axes, self.pick_cell)
+        self.grid_.pack(fill="both", expand=True, padx=12)
+        tk.Frame(side, bg="#222", height=3).pack(fill="x")
+        lab = lambda size, bold=False, fg="#222": tk.Label(side, text="", font=f(size, bold), fg=fg, bg="white", anchor="w",
+                                                           justify="left", wraplength=SIDE_W - 8)
+        self.mx_title, self.mx_sub, self.mx_state = lab(13, True), lab(9, fg=GRAY), lab(10, True)
+        self.mx_title.pack(fill="x", pady=(6, 0))
+        self.mx_sub.pack(fill="x")
+        self.mx_state.pack(fill="x", pady=(6, 0))
+        self.mx_tbl = tk.Frame(side, bg="white")
+        self.mx_tbl.pack(fill="x", pady=(6, 0))
+        self.mx_tbl.grid_columnconfigure(0, weight=1)
+        self.mx_cells: List[List[tk.Label]] = []
+        self.mx_notes = lab(9, fg=GRAY)
+        self.mx_notes.pack(fill="x", pady=(6, 0))
+        self.mx_next = tk.Frame(side, bg="white")
+        self.mx_btns: Dict[str, tk.Button] = {}
+        for k, t, cmd in (("map", "このマスの地図を見る", self.open_map),
+                          ("supply", "この製品の供給を見る（5画面の供給）", self.open_cell_supply)):
+            b = tk.Button(self.mx_next, text=t, font=f(10, True), fg="white" if k == "map" else GREEN,
+                          bg=GREEN if k == "map" else "white", relief="solid", bd=1, pady=4, command=cmd)
+            b.pack(fill="x", pady=2)
+            self.mx_btns[k] = b
+        self.matrix: Optional[VX.Matrix] = None
 
     def _build_maps(self):
         m = self.plan["map"]
@@ -375,7 +426,7 @@ class MapDemo(tk.Frame):
         if len(self.data) < len(self.plan["results"]):
             self.after(80, self._poll, gen, q)
         else:
-            self.status.config(text="")
+            self.status.config(text=self.plan["matrix"]["start_problem"])
 
     def loaded(self) -> bool:
         return len(self.data) == len(self.plan["results"])
@@ -430,8 +481,11 @@ class MapDemo(tk.Frame):
 
     def select(self, what: Optional[tuple]):
         self.ctx.selected = what
-        for pn in self.panels():
-            pn.select(what)
+        if what and what[0] == "node" and what[1] in {c.channel for c in self.axes.columns}:
+            self.ctx.channel = what[1]                 # 販路だけが、起点のマスを変える
+        if self.view == MAP:
+            for pn in self.panels():
+                pn.select(what)
         self._texts()
         self._later_sync()
 
@@ -459,12 +513,83 @@ class MapDemo(tk.Frame):
         if not self.now():
             return
         self.ctx.week = i
-        for pn in self.panels():
-            pn.set_week(i)
+        if self.view == MAP:
+            for pn in self.panels():
+                pn.set_week(i)
         self.axis.show(i)
         self._texts()
         if not self._playing:
             self._later_sync()
+
+    # ── 事業の地図 ─────────────────────────────────────────────────────
+    def show_view(self, view: str):
+        """事業の地図か世界地図へ。案・週・前提・製品・起点のマスは、そのまま。"""
+        self.pause()
+        self.view = view
+        if view == MATRIX:
+            self.mx.place(x=0, y=0, relwidth=1, relheight=1)
+            self.mx.lift()
+        else:
+            self.mx.place_forget()
+        self._show()
+
+    def pick_cell(self, product: str, channel: str):
+        """マスを押した：起点のマスにし、地図で見る所もその販路にする。"""
+        self.pause()
+        self.ctx.product, self.ctx.channel, self.ctx.selected = product, channel, ("node", channel)
+        self._show()
+
+    def _cell_ready(self) -> bool:
+        c = self.matrix.cells.get((self.ctx.product, self.ctx.channel)) if self.matrix else None
+        return self.now() is not None and c is not None and c.lots is not None
+
+    def open_map(self):
+        if self._cell_ready():
+            self.ctx.selected = ("node", self.ctx.channel)
+            self.show_view(MAP)
+
+    def open_cell_supply(self):
+        if self._cell_ready() and self.loaded():
+            self.pause()
+            self.ctx.selected = ("node", self.ctx.channel)
+            self.open_cockpit("supply")
+
+    def _draw_matrix(self):
+        """今の文脈のマス・上の 1 行・横の欄。数を出せないときは、前の数を残さず理由だけ。"""
+        c, plan, d = self.ctx, self.plan, self.now()
+        if d is not None:
+            m = VX.build(plan, self.axes, d["cases"], c.focus, c.week)
+        else:
+            bad = self.data.get(self.option)
+            own = VX.problems(plan, self.axes)
+            m = VX.unshown(self.axes, own + (["計算結果を読み込み、5画面の数字と照らしている"] if bad is None else bad["problems"]),
+                           waiting=bad is None and not own)
+        self.matrix = m
+        self.mx_head.config(text=m.headline if self.axes.columns else "事業の地図を出せない")
+        self.grid_.show(m, (c.product, c.channel))
+        k = m.cells.get((c.product, c.channel))
+        self.mx_title.config(text=VX.title(plan, c.product, c.channel) if k else "")
+        self.mx_sub.config(text=VMAP.week_text(d["cases"][c.focus].weeks[c.week]) if d is not None and not m.reasons else "")
+        red = k is not None and k.state == VX.RED
+        rows, notes, units = [], [], 1.0
+        if m.reasons:
+            say = "数字を出さない理由" if m.headline[:len(VX.WAITING)] != VX.WAITING else VX.WAITING
+            notes = m.reasons[:8]
+        else:
+            say = f"{VX.SIGNS[k.state]} {k.word}"
+            rows, units = VX.side_rows(d["cases"], c.product, c.channel, c.week), d["cases"][c.focus].units_per_lot
+            notes = [k.reason] + (["未納：その週末までに求められて、まだ届いていない量"] if rows and not red else [])
+        self.mx_state.config(text=say, fg=RED if red else "#222")
+        self.mx_notes.config(text="\n".join("・" + x for x in notes))
+        self._fill(self.mx_tbl, self.mx_cells, rows, units)
+        if not rows:
+            self.mx_tbl.config(height=1)               # 行が無くなっても、枠は前の高さのまま残るので
+        if self._cell_ready():                         # モデルに無い組・未算定からは、進む操作を出さない
+            self.mx_btns["supply"].config(state="normal" if self.loaded() else "disabled")
+            if not self.mx_next.winfo_manager():
+                self.mx_next.pack(side="bottom", fill="x", pady=(0, 2))
+        else:
+            self.mx_next.pack_forget()
 
     def toggle_play(self):
         if self._playing:
@@ -502,7 +627,7 @@ class MapDemo(tk.Frame):
 
     # ── 描く ──────────────────────────────────────────────────────────
     def _paint_buttons(self):
-        on = {"option": self.option, "focus": self.ctx.focus, "product": self.ctx.product}
+        on = {"option": self.option, "focus": self.ctx.focus, "product": self.ctx.product, "view": self.view}
         for k, bs in self.btns.items():
             for o, b in bs.items():
                 b.config(bg=GREEN if o == on[k] else "white", fg="white" if o == on[k] else GREEN)
@@ -532,21 +657,28 @@ class MapDemo(tk.Frame):
             self._texts()
         else:
             self.reason.place_forget()
-            self._show_maps(d)
+            self._set_axis(d["cases"][self.ctx.focus])
+            if self.view == MAP:                       # 見えていない地図は、開いたときに描く
+                self._show_maps(d)
             self._texts()
+        if self.view == MATRIX:
+            self.grid_.reveal(self.ctx.product, self.ctx.channel)
         self._enable()
         self.last_switch_seconds = time.perf_counter() - t
         if sync:
             self._later_sync()
 
+    def _set_axis(self, mc):
+        if self.axis.weeks != mc.weeks:
+            self.axis.set(mc.weeks, self.plan["map"]["marks"])
+            if self.ctx.week == 0 and self.axis.marks:
+                self.ctx.week = self.axis.marks[0]["i"]
+        self.ctx.week = min(self.ctx.week, len(mc.weeks) - 1)
+        self.axis.show(self.ctx.week)
+
     def _show_maps(self, d):
         mc = d["cases"][self.ctx.focus]
         p = self.ctx.product
-        if self.axis.weeks != mc.weeks:
-            self.axis.set(mc.weeks, self.plan["map"]["marks"])
-        if self._shown_key is None and self.ctx.week == 0 and self.axis.marks:
-            self.ctx.week = self.axis.marks[0]["i"]
-        self.ctx.week = min(self.ctx.week, len(mc.weeks) - 1)
         key = (mc.flows.plan_id, p)
         if key != self._shown_key:
             sc = VMAP.scales(d["cases"], p)
@@ -568,7 +700,8 @@ class MapDemo(tk.Frame):
             self._place_insets()
         for pn in self.panels():
             pn.select(self.ctx.selected)
-        self.axis.show(self.ctx.week)
+            if pn._week != self.ctx.week:              # 事業の地図で週を動かした後
+                pn.set_week(self.ctx.week)
 
     def _inside(self, mc):
         """小窓の範囲に入る拠点（本図では、名前と数字を場所の 1 つの名前にまとめる）。"""
@@ -587,6 +720,14 @@ class MapDemo(tk.Frame):
 
     def _texts(self):
         d, c, plan = self.now(), self.ctx, self.plan
+        if self.view == MATRIX:
+            self._draw_matrix()
+            if d is not None:                          # 横の欄は、世界地図を開いたときに作り直す
+                w = d["cases"][c.focus].weeks[c.week]
+                self.week_lbl.config(text=VMAP.week_text(w))
+                self.question.config(text="どの製品が、どの販路に届かないか（行と列の位置は、週や案を変えても変わらない）")
+                self.explain.config(text=VMAP.explain(plan, d["cases"], c.focus, c.product, None, c.week))
+                return
         if d is None:
             self.week_lbl.config(text="―")
             self.question.config(text="")
@@ -609,29 +750,36 @@ class MapDemo(tk.Frame):
         self._table(VMAP.table(cs, c.product, c.selected, c.week), mc.units_per_lot)
 
     def _table(self, rows, units):
+        self._fill(self.tbl, self.cells, rows, units)
+
+    def _fill(self, tbl, cells, rows, units):
+        """2 つの案の表。数は lot と個、文字（週のラベルなど）はそのまま。"""
         plan, foc = self.plan, self.ctx.focus
         names = plan["map"]["case_names"]
         lines = [("lot（個）", names.get(plan["base_case"], plan["base_case"]), names.get(plan["case"], plan["case"]), "差")]
         for t, b, c in rows:
+            if isinstance(b, str):
+                lines.append((t, b, c, ""))
+                continue
             lines.append((t,) + tuple(f"{x:,}\n({int(round(x * units)):,})" for x in (b, c)) + (f"{c - b:+,}" if c != b else "0",))
         if not rows:
             lines = []
-        while len(self.cells) > len(lines):
-            for lb in self.cells.pop():
+        while len(cells) > len(lines):
+            for lb in cells.pop():
                 lb.destroy()
-        while len(self.cells) < len(lines):
-            r = len(self.cells)
-            row = [tk.Label(self.tbl, bg="white", justify="left" if j == 0 else "right", anchor="w" if j == 0 else "e",
+        while len(cells) < len(lines):
+            r = len(cells)
+            row = [tk.Label(tbl, bg="white", justify="left" if j == 0 else "right", anchor="w" if j == 0 else "e",
                             wraplength=132 if j == 0 else 78, padx=4, pady=2) for j in range(4)]
             for j, lb in enumerate(row):
                 lb.grid(row=r, column=j, sticky="nsew", pady=(0, 1))
-            self.cells.append(row)
-        for i, (line, row) in enumerate(zip(lines, self.cells)):
+            cells.append(row)
+        for i, (line, row) in enumerate(zip(lines, cells)):
             red = i > 0 and "未納" in line[0]
             for j, (t, lb) in enumerate(zip(line, row)):
                 here = j == (1 if foc == BASE else 2)
                 lb.config(text=t, font=f(9 if i == 0 or j == 0 else 10, i == 0 or here), bg=LIGHT if here else "white",
-                          fg=RED if red and j in (1, 2) and not t.startswith("0") else "#222" if i or here else GRAY)
+                          fg=RED if red and j in (1, 2) and not t.startswith(("0", "なし")) else "#222" if i or here else GRAY)
 
     # ── 5 画面との往復 ─────────────────────────────────────────────────
     def _view(self) -> dict:
