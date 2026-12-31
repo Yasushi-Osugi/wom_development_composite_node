@@ -309,8 +309,17 @@ class MapDemo(tk.Frame):
         side.pack_propagate(False)
         left = tk.Frame(self.mx, bg="white", highlightbackground="#c9d3d0", highlightthickness=1)
         left.pack(side="left", fill="both", expand=True)
-        self.mx_head = tk.Label(left, text="", font=f(14, True), bg="white", fg=GREEN, anchor="w", justify="left")
-        self.mx_head.pack(fill="x", padx=12, pady=(8, 6))
+        two = tk.Frame(left, bg="white")               # 上の 1 行：選んだ週末と、計画の最後の週末
+        two.pack(fill="x", padx=12, pady=(6, 0))
+        self.mx_now, self.mx_end = (tk.Label(two, text="", font=f(14, True), bg="white", fg=GREEN, anchor="w") for _ in range(2))
+        self.mx_now.pack(side="left")
+        self.mx_end.pack(side="left", padx=(36, 0))
+        two = tk.Frame(left, bg="white")               # 次の 1 行：色の数と、色が見ている期間
+        two.pack(fill="x", padx=12, pady=(0, 4))
+        self.mx_head, self.mx_span = (tk.Label(two, text="", font=f(10, b), bg="white", fg=c, anchor="w", justify="left")
+                                      for b, c in ((True, "#222"), (False, GRAY)))
+        self.mx_head.pack(side="left")
+        self.mx_span.pack(side="left", padx=(16, 0))
         Legend(left, self.plan["matrix"]["lookahead"]).pack(side="bottom", fill="x", padx=12, pady=(4, 6))
         self.grid_ = MatrixGrid(left, self.plan, self.axes, self.pick_cell)
         self.grid_.pack(fill="both", expand=True, padx=12)
@@ -566,6 +575,8 @@ class MapDemo(tk.Frame):
                            waiting=bad is None and not own)
         self.matrix = m
         self.mx_head.config(text=m.headline if self.axes.columns else "事業の地図を出せない")
+        for lb, t in ((self.mx_now, m.now_text), (self.mx_end, m.end_text), (self.mx_span, m.span_text)):
+            lb.config(text=t)
         self.grid_.show(m, (c.product, c.channel))
         k = m.cells.get((c.product, c.channel))
         self.mx_title.config(text=VX.title(plan, c.product, c.channel) if k else "")
@@ -576,7 +587,7 @@ class MapDemo(tk.Frame):
             say = "数字を出さない理由" if m.headline[:len(VX.WAITING)] != VX.WAITING else VX.WAITING
             notes = m.reasons[:8]
         else:
-            say = f"{VX.SIGNS[k.state]} {k.word}"
+            say = f"{VX.SIGNS[k.state]} {k.say}"
             rows, units = VX.side_rows(d["cases"], c.product, c.channel, c.week), d["cases"][c.focus].units_per_lot
             notes = [k.reason] + (["未納：その週末までに求められて、まだ届いていない量"] if rows and not red else [])
         self.mx_state.config(text=say, fg=RED if red else "#222")
@@ -791,14 +802,19 @@ class MapDemo(tk.Frame):
         return {"plan": self.plans[f_], "values": vals[f_], "sel": self.ctx.sel, "scale_values": both,
                 "judged": (self.plan, vals[CASE]) if f_ == BASE else None}
 
-    def link_text(self, screen: str) -> str:
+    def link_text(self, screen: str, sel: Dict[str, str]) -> str:
+        """5 画面の上の帯。需要の条件は、5 画面が今選んでいる前提 sel から（その画面の数字と、いつも同じ条件になる）。"""
         c, plan = self.ctx, self.plan
         names, pid = plan["map"]["case_names"], self.plans[c.focus]["case"]
         w = self.axis.weeks[c.week] if self.axis.weeks else ""
         prem = next((o["label"] for p in plan["premises"] if p["id"] == plan["results_premise"] for o in p["options"]
-                     if o["id"] == self.option), "")
+                     if o["id"] == RS.option_of(plan, sel)), "")
         s = (f"表示中の案：{'基準の案' if c.focus == BASE else '増産の案'}（{names.get(pid, pid)}）　需要：{prem}　"
-             f"製品：{VMAP.product_name(plan, c.product)}　選んだ所：{VMAP.selected_name(plan, c.selected)}　週：{VMAP.week_text(w)}")
+             f"製品：{VMAP.product_name(plan, c.product)}　選んだ所：{VMAP.selected_name(plan, c.selected)}　週：{VMAP.week_text(w) if w else '―'}")
+        if not self.loaded():
+            s += "　【地図は読み込み中】"
+        elif self.now() is None:
+            s += "　【地図は、この需要の数字を出していない（照合が通らない）】"
         if screen == "cash":
             s += "\n事業全体の資金（製品や販路ごとの資金ではない）"
         elif screen != "supply":

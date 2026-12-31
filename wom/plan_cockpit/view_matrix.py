@@ -27,6 +27,7 @@ END, ABSENT, UNSHOWN = "end", "absent", "unshown"                 # 模様：先
 WORDS = {RED: "未納あり", YELLOW: "この先に未納", GREEN: "未納なし", GRAY: "需要なし", END: "先を確かめられない",
          ABSENT: "モデルに無い", UNSHOWN: "未算定"}
 SIGNS = {RED: "●", YELLOW: "▲", GREEN: "✓", GRAY: "○", END: "／", ABSENT: "／", UNSHOWN: "／"}
+END_WORD, END_TEXT = "今週末の未納", "翌週から先は確かめられない"       # 斜線のマスの言葉。色は付けない（判定は変えない）
 WAITING = "読み込み中"
 NOTE = "数字は、その週末の未納 lot。色は、市場の魅力や実績の良し悪しを表さない"
 
@@ -60,10 +61,16 @@ class Cell:
     seen_to: str = ""                    # 確かめた最後の週
     ahead: Optional[int] = None          # 黄：何週後に未納か
     word: str = ""
+    short: str = ""                      # 小さな文字が、狭いマスに入らないときの短い言い方
 
     @property
     def number(self) -> str:
         return "—" if self.lots is None else f"{self.lots:,}"
+
+    @property
+    def say(self) -> str:
+        """横の欄の 1 行。斜線（先を確かめられない）は、今週末の数と、どこまで確かめられたかを分けて書く。"""
+        return f"{self.word} {self.number} lot（{self.small.replace(chr(10), '')}）" if self.state == END else self.word
 
 
 @dataclass
@@ -75,6 +82,9 @@ class Matrix:
     region_text: Dict[str, str] = field(default_factory=dict)
     headline: str = ""
     reasons: List[str] = field(default_factory=list)       # 数を出せない理由（空なら数を出している）
+    now_text: str = ""                                     # 全部の組の、選んだ週末の未納
+    end_text: str = ""                                     # 全部の組の、計画の最後の週末の未納
+    span_text: str = ""                                    # 色が見ている期間
 
 
 def read_axes(plan: dict) -> Axes:
@@ -122,8 +132,12 @@ def cell(mc, product: str, channel: str, w: int, n: int) -> Cell:
         return Cell(YELLOW, 0, f"最初の未納は {weeks[w + j]}", f"この週末は未納なし。計画の上で、{j} 週後の {weeks[w + j]} に未納が出る",
                     seen, j, f"{j} 週後に未納")
     if w + n > last:
-        return Cell(END, 0, f"{seen} まで未納なし",
-                    f"計画は {seen} で終わるので、{n} 週先まで確かめられない。確かめた {seen} までに未納は無い", seen, word=WORDS[END])
+        if w == last:
+            return Cell(END, 0, f"計画の終わりのため、\n{END_TEXT}", f"今週末（{seen}）に未納は無い。計画がこの週で終わるので、{END_TEXT}",
+                        seen, word=END_WORD, short=END_TEXT)
+        return Cell(END, 0, f"確かめられたのは {seen} まで",
+                    f"今週末に未納は無い。計画は {seen} で終わるので、{n} 週先までは確かめられない。確かめられた {seen} までに未納は無い",
+                    seen, word=END_WORD)
     if not d[w:end + 1].any():
         return Cell(GRAY, 0, f"{seen} まで需要なし", f"確かめた {seen} まで、計画の需要が無い（市場に需要が無いという意味ではない）", seen,
                     word=WORDS[GRAY])
@@ -168,6 +182,13 @@ def build(plan: dict, axes: Axes, cases: dict, focus: str, w: int) -> Matrix:
     m.market_text = {(g, k): _side_text(of(lambda c: (c.region, c.market) == (g, k))) for g, k in axes.markets()}
     m.region_text = {g: _side_text(of(lambda c: c.region == g)) for g in axes.regions()}
     m.headline = headline(list(cells.values()))
+    shown = [k for k, c in cells.items() if c.lots is not None]
+    weeks, last = mc.weeks, len(mc.weeks) - 1
+    m.now_text, m.end_text = (f"全 {len(shown)} 組｜{t} {weeks[i]}：{sum(int(mc.unmet[k][i]) for k in shown):,} lot"
+                              for t, i in (("選んだ週末", w), ("計画の最後の週末", last)))
+    m.span_text = "色が見ている期間：" + (f"{weeks[w]} だけ（計画の最後の週。先 {n} 週は無い）" if w == last else
+                                  f"{weeks[w]}〜{weeks[min(w + n, last)]}（選んだ週と、先 {n} 週" +
+                                  ("のうち計画の終わりまで）" if w + n > last else "）"))
     return m
 
 

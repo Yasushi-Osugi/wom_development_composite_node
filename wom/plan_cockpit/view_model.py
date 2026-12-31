@@ -240,12 +240,32 @@ def _core(plan: dict, values: Optional[dict], selection: Dict[str, str]) -> dict
             "n_review": sum(1 for d in decisions if d["state"] == REVIEW)}
 
 
+def _subject(plan: dict, d: dict) -> dict:
+    """赤い帯の 1 件が、どの製品の話か（問いに名前があるか、数字が製品ごとの合計のもの）と、押した後の行き先。"""
+    row = next(x for x in plan["decisions"] if x["id"] == d["id"])
+    sums = row.get("problem", "") + (row.get("problem_ok_when") or "")
+    by_sum = [s for s in plan["sku_names"] if f":{s}" in sums]
+    names = [n for s, n in plan["sku_names"].items() if s in by_sum or n in d["question"]]
+    return {"products": names, "subject": "・".join(names) + "（全販路）：" if by_sum and d["problem"] else "",
+            "goto": f"→ {PL.SCREENS[d['screen']]}の画面の、{'・'.join(names) or d['kind']}の判断の欄へ"}
+
+
+def _band_scope(plan: dict, items: List[dict]) -> str:
+    if not items:
+        return ""
+    names = [n for n in plan["sku_names"].values() if any(n in b["products"] for b in items)]
+    if any(not b["products"] for b in items):
+        names.append("製品を問わない判断")
+    return (f"事業全体の見直し｜増産の案（{plan.get('plan_case') or plan['case']}）｜{'・'.join(names)}"
+            "　※選んでいる製品や販路では、絞っていない")
+
+
 def _judge(c: dict, judged: Optional[tuple]) -> dict:
     if judged is not None:
         plan, cache = judged
         opt = c["sel"][plan["results_premise"]] if plan["results_premise"] else ""
         d = _core(plan, cache.get(opt), c["sel"])
-        c.update(decisions=d["decisions"], n_review=d["n_review"])
+        c.update(decisions=d["decisions"], n_review=d["n_review"], raise_vals=d["vals"], raise_values=cache.get(opt))
     return c
 
 
@@ -325,7 +345,8 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     if judged and rv:
         vm["band_title"] = "増産の案の計画についての知らせ：" + vm["band_title"]
     vm["band_items"] = [{"id": d["id"], "screen": d["screen"], "question": d["question"],
-                         "problem": d["problem"], "reason": "／".join(d["reasons"])} for d in rv]
+                         "problem": d["problem"], "reason": "／".join(d["reasons"]), **_subject(plan, d)} for d in rv]
+    vm["band_scope"] = _band_scope(plan, vm["band_items"])
 
     head_suffix = "" if (oh is None or oh_ok) else "（間接部門の費用は未設定のため入れていない）"
     head = headline((after or (cf["before"] if cf else None)) if ok else None, prov, head_suffix if ok else "")
@@ -343,6 +364,9 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
         bv = all_values[base_sel[plan["results_premise"]] if plan["results_premise"] else ""] if base is not None else None
         vm["cash"]["ccc"], vm["cash"]["ccc_table"] = VC.ccc(values, bv, sc)
         vm["cash"]["npv"], vm["cash"]["npv_chart"] = VC.npv(plan, values, VC.discount(plan, sel), oh, sc)
+    raised = c.get("raise_values") if judged else values
+    vm["cash"]["items"] = _cash_items(plan, c.get("raise_vals", vals), raised if ok else None, VC.discount(plan, sel), oh, head)
+    vm["cash"]["funding"] = VC.funding((raised or {}).get("raise_funding") if ok else None)
     vm["people"] = {"title": PL.SCREENS["people"], "figure": NEXT_STAGE,
                     "decisions": [d for d in decisions if d["screen"] == "people"]}
     vm["supply"] = VG.supply(plan, g, gd, gbase, sc, decisions) if ok else \
@@ -648,6 +672,29 @@ def _cash(plan, cf, after, oh, vals, decisions, head, prov, ok) -> dict:
     return out
 
 
+def _cash_items(plan, vals: dict, raised: Optional[dict], rate: Optional[dict], oh, head: str) -> List[dict]:
+    """資金の画面の上に並べる 3 つ：事業全体の資金・増産のための資金枠・増産の効果（NPV の差）。
+    後の 2 つは、いつも増産の案（基準の案を中心に見るときも、増産の案の値 raised・vals）。"""
+    seen_base = bool(plan.get("plan_case"))
+    no_raise = (plan["map"]["case_names"].get(plan["base_case"]) or (raised or {}).get("base_name") or plan["base_case"]) + "案"
+    limit = next((c["threshold"] for c in plan["conditions"] if c["value"] == "raise_required_funding"
+                  and c["threshold"].startswith("premise:")), None)          # 使える枠は、判断の条件が比べている前提
+    need = vals["raise_required_funding"]
+    over = need["value"] - vals[limit]["number"] if limit and need["value"] is not None else None
+    fd = (raised or {}).get("raise_funding")
+    say = ["" if over is None else f"枠を{yen_text(over)}超える" if over > TOL else "枠に収まる",
+           f"増産しない案と比べて資金がいちばん苦しくなる週{'（' + fd['week'] + '）' if fd else ''}までの累計"]
+    gap = VC.npv_gap(raised, rate, oh)
+    npv = VC.CV.UNKNOWN if gap is None else (VQ.signed(gap, f"{abs(round(gap / 1e4)):,}") if round(gap / 1e4) else "0") + "万円"
+    return [{"id": "business", "label": f"事業全体の資金（{no_raise if seen_base else '増産の案'}）", "text": head,
+             "note": "全部の製品と販路、間接部門を合わせた、入金と支払の累計", "link": ""},
+            {"id": "fund", "label": "増産のための資金枠", "text": f"必要 {need['text']} ／ 使える枠 {vals[limit]['text'] if limit else UNSET}",
+             "note": "。".join(x for x in say if x), "link": "必要資金の内訳"},
+            {"id": "npv", "label": "増産の効果（NPV の差）", "text": f"増産の案 − {no_raise}　{npv}",
+             "note": (f"年{rate['label']}、仮。" if rate else "") + "計画の後の予定の決済を含む。利益の差や、割り引かない資金の差ではない"
+             + ("。下の表は基準の案だけの値（差の列は、増産の案に切り替えると出る）" if seen_base else ""), "link": "下の NPV の表へ"}]
+
+
 def _footer(plan, values, oh, ok) -> List[str]:
     out = []
     if plan["footer"]:
@@ -701,6 +748,7 @@ def text_report(vm: dict) -> str:
                                                                    else ""))
     if vm["band_title"]:
         L.append("■ " + vm["band_title"])
+        L.append("  " + vm["band_scope"])
         for b in vm["band_items"]:
             L.append(f"  {b['question']}（{PL.SCREENS[b['screen']]}）"
                      + (f"｜なぜ問題か：{b['problem']}" if b["problem"] else "") + f"｜なぜ見直すか：{b['reason']}")
@@ -728,6 +776,11 @@ def text_report(vm: dict) -> str:
         L.append(f"  [{c['title']}] {c['sentence']}　{c['text']}" + (f"　{c['review_text']}" if c["review_text"] else ""))
     L.append("")
     L.append("■ 資金　" + vm["cash"]["headline"])
+    for x in vm["cash"]["items"][1:]:
+        L.append(f"  {x['label']}：{x['text']}（{x['note']}）")
+    fd = vm["cash"]["funding"]
+    L.append(f"  {fd['title']}（{fd['sub']}）")
+    L += [f"    {a}　{b}" for a, b in fd["rows"]]
     ch = vm["cash"].get("chart")
     if ch:
         L.append("  " + ch["before_label"] + (f"　／　{ch['after_label']}" if ch["after_label"] else ""))

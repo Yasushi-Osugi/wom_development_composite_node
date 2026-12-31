@@ -282,6 +282,7 @@ def test_q13_t10_only_the_npv_changes(cache):
 
     def rest(vm):
         vm = dict(vm, cash={k: v for k, v in vm["cash"].items() if k not in ("npv", "npv_chart")})
+        vm["cash"]["items"] = [x for x in vm["cash"]["items"] if x["id"] != "npv"]          # 上の「増産の効果（NPV の差）」
         for k in ("selection", "premises", "is_first_premise"):
             vm.pop(k)
         vm["values"] = {k: v for k, v in vm["values"].items() if k != "premise:discount"}
@@ -290,6 +291,9 @@ def test_q13_t10_only_the_npv_changes(cache):
         vs = {r: _vm(plan, c, demand=d, discount=r) for r in ("r5", "r8", "r12")}
         assert len({rest(v) for v in vs.values()}) == 1
         assert len({v["cash"]["npv"]["conclusion"] for v in vs.values()}) == 3
+        for v in vs.values():                          # 上の NPV の差 ＝ 下の表の ③ の差
+            t, gap = v["cash"]["items"][2]["text"], v["cash"]["npv"]["views"][""]["cells"][3][3]
+            assert t.endswith("　" + gap.replace("（仮）", "万円")), (t, gap)
         assert len({tuple(v["cash"]["npv_chart"]["ylim"]) for v in vs.values()}) == 1
         for v in vs.values():
             ch = v["cash"]["npv_chart"]

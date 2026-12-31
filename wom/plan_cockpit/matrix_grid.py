@@ -161,7 +161,8 @@ class MatrixGrid(tk.Frame):
         self.items[k] = {"rect": rect, "hatch": tag,
                          "word": cv.create_text(x, b + (d - b) * .17, font=f(10, True), width=w, justify="center"),
                          "num": cv.create_text(x, big, font=f(21, True)),
-                         "small": cv.create_text(x, b + (d - b) * .83, font=f(9), width=w, justify="center")}
+                         "small": cv.create_text(x, b + (d - b) * .83, font=f(9), width=w, justify="center"),
+                         "mid": b + (d - b) * .83, "low": d - 2}
 
     # ── マスの色と文字 ──────────────────────────────────────────────────
     def show(self, matrix: VX.Matrix, selected: Tuple[str, str]):
@@ -180,6 +181,8 @@ class MatrixGrid(tk.Frame):
             cv.itemconfigure(it["word"], text=f"{VX.SIGNS[c.state]} {c.word}", fill=ink)
             cv.itemconfigure(it["num"], text=c.number + (" lot" if c.lots is not None else ""), fill=ink if c.lots else "#444")
             cv.itemconfigure(it["small"], text=c.small, fill="#333")
+            if c.short or it.get("moved"):
+                self._fit_small(it, c)
         for p, t in self.totals.items():
             v = m.row_total[p]
             cv.itemconfigure(t, text="—" if v is None else f"{v:,} lot", fill=INK[VX.RED] if v else "#333")
@@ -189,6 +192,20 @@ class MatrixGrid(tk.Frame):
         if box:
             cv.coords(self.border, box[0] + 2, box[1] + 2, box[2] - 2, box[3] - 2)
         cv.itemconfigure(self.border, state="normal" if box else "hidden")
+
+    def _fit_small(self, it: dict, c: VX.Cell):
+        """長い小さな文字を、マスの下に収める。数字に重なるほど狭いマスでは、短い言い方にする。"""
+        cv = self.canvas
+        x = cv.coords(it["small"])[0]
+        cv.coords(it["small"], x, it["mid"])
+        it["moved"] = bool(c.short)
+        for t in (c.small, c.short) if c.short else ():
+            cv.itemconfigure(it["small"], text=t)
+            _a, top, _b, low = cv.bbox(it["small"])
+            up = max(0, low - it["low"])
+            cv.coords(it["small"], x, it["mid"] - up)
+            if top - up + 2 >= cv.bbox(it["num"])[3]:
+                break
 
     def _press(self, e):
         for k, (x0, y0, x1, y1) in self.boxes.items():

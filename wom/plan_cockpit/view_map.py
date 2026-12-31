@@ -190,9 +190,9 @@ def explain(plan: dict, cases: Dict[str, object], focus: str, product: str, sele
                 + ("この作り置きが、後の納品を支える" if less > 0 else "この需要の前提では、計画の終わりまでの未納は変わらない"))
     u = total_unmet(mc, product)
     other = total_unmet(cases[BASE if focus == CASE else CASE], product)
-    head = f"「{case_name(plan, mc)}」案："
+    head = f"「{case_name(plan, mc)}」案｜{p}（全販路）："
     if not u.any():
-        s = f"{head}{p}は、計画の期間に全部の販路へ届く"
+        s = f"{head}計画の期間に、全部届く"
         if focus == CASE and other[-1]:
             s += f"（「{case_name(plan, cases[BASE])}」案の、計画の終わりまでの未納 {int(other[-1]):,} lot が無くなる）"
         elif not other.any():
@@ -200,7 +200,7 @@ def explain(plan: dict, cases: Dict[str, object], focus: str, product: str, sele
         return s
     i = int(np.flatnonzero(u)[0])
     first = "・".join(name(plan, c) for c in channels(plan, mc, product) if mc.unmet[(product, c)][i])
-    s = f"{head}{p}は {week_text(weeks[i])}に、{first}から未納が出始め、計画の終わりまでに {int(u[-1]):,} lot が届かない"
+    s = f"{head}{week_text(weeks[i])}に、{first}から未納が出始め、計画の終わりまでに {int(u[-1]):,} lot が届かない"
     if (u == other).all():
         s += "。2つの案で同じで、まだ解けていない問題"
     if u[w]:

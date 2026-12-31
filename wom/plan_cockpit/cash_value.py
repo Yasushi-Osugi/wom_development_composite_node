@@ -63,6 +63,21 @@ def gather_flows(case: dict, inputs_dir: str = "") -> dict:
             "end_inventory": float(w.inventory.iloc[-1]), "end_fixed_asset": float(w.fixed_asset.iloc[-1]), "gaps": gaps}
 
 
+FUNDING_KEYS = ("inventory", "receivable", "payable", "prepaid_expense", "accrued_expense", "fixed_asset")
+
+
+def gather_funding(inc: dict, base: dict, case: dict) -> dict:
+    """増産の必要資金の中身：財務層の増分（increment）の週の系列の、資金がいちばん苦しい週の値（円。計算し直さない）。
+    opening は、計算の開始の時点の残高の増分（照合 A4 と同じもの）。"""
+    w = inc["weekly"]
+    i = int(w.cum_cf.to_numpy(dtype=float).argmin())
+    ob = {k: float(case["result"]["opening"][k]) - float(base["result"]["opening"][k]) for k in FUNDING_KEYS}
+    return {"week": str(w.week.iloc[i]), "cum_profit": float(w.cum_profit.iloc[i]), "cum_cf": float(w.cum_cf.iloc[i]),
+            "balances": {k: float(w[k].iloc[i]) for k in FUNDING_KEYS}, "opening": ob,
+            "required": float(inc["metrics"]["required_funding"]), "cost": float(inc["metrics"]["additional_cost_window"]),
+            "cost_weeks": int((w.cost_accrual.abs() > TOL).sum())}
+
+
 def inventory_scope(weekly, vc_dir: str) -> dict:
     """財務層の在庫（取得 − 売上原価）を、台帳の在庫の表（グループが持つ分、保管中と輸送中、原料と完成品）と週ごとに照らす。"""
     import pandas as pd

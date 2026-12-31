@@ -144,6 +144,7 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
                profit_before=float(case["operating_profit_window"]),
                raise_cost=float(inc["metrics"]["additional_cost_window"]),
                raise_required_funding=float(inc["metrics"]["required_funding"]),
+               raise_funding=CV.gather_funding(inc, base, case),
                demand=dem, delivered=dlv, undelivered=und, undelivered_by_sku=by,
                base_undelivered=bund, base_undelivered_by_sku=bby,
                case_name=case["name"], base_name=base["name"])

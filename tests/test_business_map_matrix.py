@@ -149,6 +149,39 @@ def test_x4_gray_ends_n_weeks_before_the_demand(data):
 
 
 @real
+@pytest.mark.parametrize("focus,w,now,end,head", [
+    (BASE, "2028-W11", 0, 192, "赤 0 組・黄 0 組・緑 8 組"), (BASE, "2029-W10", 1, 192, "赤 1 組・黄 3 組・緑 4 組"),
+    (BASE, "2029-W52", 192, 192, "赤 8 組・黄 0 組・緑 0 組"), (CASE, "2028-W11", 0, 104, "赤 0 組・黄 0 組・緑 8 組")])
+def test_f01_the_week_and_the_end_side_by_side(app, focus, w, now, end, head):
+    app.set_focus(focus)
+    _week(app, w)
+    assert app.mx_now.cget("text") == f"全 8 組｜選んだ週末 {w}：{now} lot"
+    assert app.mx_end.cget("text") == f"全 8 組｜計画の最後の週末 2029-W52：{end} lot"
+    assert app.mx_head.cget("text").startswith(head) and w in app.mx_span.cget("text")
+    assert "クリーム（全販路）" in app.explain.cget("text") and "88 lot" in app.explain.cget("text")
+    assert app.mx_title.cget("text") == "クリーム × 直営店" and app.mx_cells[2][1].cget("text").startswith("19\n")
+
+
+@real
+def test_f05_the_words_of_the_hatched_cells(app, root):
+    app.set_focus(CASE)
+    _week(app, "2029-W52")
+    root.update()
+    c = app.matrix.cells[(CREAM, STORE)]
+    assert (c.state, c.word, c.lots) == (VX.END, "今週末の未納", 0) and c.small.replace("\n", "") == "計画の終わりのため、翌週から先は確かめられない"
+    assert "今週末の未納 0 lot" in app.mx_state.cget("text") and app.matrix.row_total[SERUM] == 104
+    _texts_fit(app)
+    _week(app, "2029-W48")
+    root.update()
+    assert app.matrix.cells[(CREAM, STORE)].small == "確かめられたのは 2029-W52 まで"
+    assert "0 lot（確かめられたのは 2029-W52 まで）" in app.mx_state.cget("text")
+    _texts_fit(app)
+    _week(app, "2029-W30")                             # 文字の位置は、元へ戻る
+    root.update()
+    _texts_fit(app)
+
+
+@real
 def test_x5_the_end_of_the_plan_is_not_green(plan, data):
     st = lambda w, f, p: {_at(plan, data, f, w).cells[(p, x)].state for x in (STORE, EC, DIST, THAI)}
     assert st("2029-W44", CASE, CREAM) == {VX.GREEN} and st("2029-W45", CASE, CREAM) == {VX.END}
@@ -395,6 +428,12 @@ def test_x9_another_plan_needs_no_code(root, wide):
     a.set_week(WEEKS.index("2029-W30"))
     root.update()
     assert [c.channel for c in a.axes.columns] == [STORE, EC, DIST, THAI, "C5", "C6"] and a.grid_.size == (6, 3)
+    a.set_focus(CASE)                                  # 斜線（計画の終わり）が、狭いマスに入る
+    a.set_week(len(WEEKS) - 1)
+    root.update()
+    assert VX.END in {c.state for c in a.matrix.cells.values()}
+    _texts_fit(a)
+    a.set_focus(BASE)
     for w in ("2029-W30", "2028-W30", "2028-W32", "2026-W37"):          # 赤・黄・緑の、いちばん長い文字
         a.set_week(WEEKS.index(w))
         root.update()

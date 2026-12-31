@@ -155,7 +155,8 @@ class CompareScreen(ttk.Frame):
         hp.add(f2, weight=2)
         # ③ comparison
         f3 = ttk.LabelFrame(hp, text="③ 基準 ◎ と相手 ○ の比較")
-        self.cmp_msg = ttk.Label(f3, text="", foreground="#a33")
+        self.cmp_msg = ttk.Label(f3, text="", foreground="#a33", justify="left")
+        self.cmp_msg.bind("<Configure>", lambda e: self.cmp_msg.configure(wraplength=max(e.width - 8, 200)))
         self.cmp_msg.pack(fill="x")
         self.nb = ttk.Notebook(f3)
         self.nb.pack(fill="both", expand=True)
@@ -861,7 +862,7 @@ class CompareScreen(ttk.Frame):
         else:
             self.cmp = V.comparison(self.ws, self.base, self.alt)
             if not self.cmp["available"]:
-                msg = f"比較 {self.base} → {self.alt}：{self.cmp['state']}。{self.cmp['reason']}（数字は出さない）"
+                msg = f"比較 {self.base} → {self.alt}：{self.cmp.get('label') or self.cmp['state']}。{self.cmp['reason']}（数字は出さない）"
             elif self.cmp["cost_stale"]:
                 msg = f"比較 {self.base} → {self.alt}：{self.cmp['reason']}"
         self.cmp_msg.configure(text=msg)

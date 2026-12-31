@@ -16,6 +16,7 @@ from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import map_data as MD
 from wom.plan_cockpit import map_demo as D
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import screen as S
 from wom.plan_cockpit import view_map as VMAP
 from wom.plan_cockpit.view_map import BASE, CASE
 from wom.worldmap_ne.flows import CO_IDX, I_IDX, P_IDX, S_IDX, UNKNOWN, FlowData
@@ -440,3 +441,137 @@ def test_play_and_marks(app, root):
     app.toggle_explain()
     app.step(1)
     assert app.axis.weeks[app.ctx.week] == "2029-W12"
+
+
+# ── 初回利用試行の直し（`requests/WOM_BusinessMap_FirstUse_Fixes_Design_v0.1.md`） ─────────────────────
+def _npv_row(ck):
+    return next(s for s in ck.sections["cash"] if s.key == "npv").texts()["cells"][3][1:]
+
+
+@real
+@pytest.mark.parametrize("first,second", [("minus5", "expected"), ("expected", "minus5")])
+def test_f07_the_band_and_the_numbers_have_one_premise(app, root, first, second):
+    """P1〜P3：5 画面で需要を替えた直後から、帯・ボタン・見直しの件数・NPV の表・上の 3 つが同じ条件。地図へ行って戻っても残る。"""
+    want = {"expected": ("見込みどおり", 1, ["33,316（仮）", "32,712（仮）", "+604（仮）"]),
+            "minus5": ("5%減", 3, ["32,088（仮）", "32,363（仮）", "−275（仮）"])}
+    app.set_focus(CASE)
+    app.select(("node", DIST))
+    _week(app, "2029-W52")
+    here = (CASE, CREAM, ("node", DIST), app.ctx.week)
+    app.set_option(first)
+    app.open_cockpit("cash")
+    root.update()
+    ck = app.cockpit
+
+    def check(o):
+        label, n, npv = want[o]
+        assert f"需要：{label}　" in ck.link_lbl.cget("text") and ck.opt_btns["demand"][o].cget("bg") == S.GREEN
+        assert ck.badge.cget("text") == f"見直す判断　{n}件" and _npv_row(ck) == npv
+        assert npv[2].replace("（仮）", "万円") in ck.cash_items[2][1].cget("text")
+        assert (app.ctx.focus, app.ctx.product, app.ctx.selected, app.ctx.week) == here and app.option == o
+    check(first)
+    ck.opt_btns["demand"][second].event_generate("<Button-1>")          # 窓の更新を待たずに確かめる
+    check(second)
+    if ck.last_switch_seconds >= 1.0:                  # 混んだ機械のために、もう 1 回だけ測る
+        root.update()
+        ck.select("demand", first)
+        ck.select("demand", second)
+    assert ck.last_switch_seconds < 1.0
+    app.back()
+    app.open_cockpit("cash")
+    check(second)
+
+
+@real
+def test_f07_the_band_says_when_the_map_is_not_ready(app, data):
+    app.open_cockpit("cash")
+    ck = app.cockpit
+    app.data = {"expected": data["expected"]}
+    ck._say_link()
+    assert "地図は読み込み中" in ck.link_lbl.cget("text")
+    app.data = dict(data, minus5=dict(data["minus5"], problems=["①：x"]))
+    ck.select("demand", "minus5")                      # 帯は 5 画面の条件。地図が数字を出せないことも書く
+    assert "需要：5%減" in ck.link_lbl.cget("text") and "照合が通らない" in ck.link_lbl.cget("text")
+
+
+@real
+def test_the_band_follows_the_product_of_the_supply_screen(app):
+    app.open_cockpit("supply")
+    app.cockpit.quantity.select(SERUM)
+    assert "製品：美容液" in app.cockpit.link_lbl.cget("text")
+
+
+@real
+def test_f06_f08_the_top_of_the_cash_screen(app, root):
+    app.set_focus(CASE)
+    app.open_cockpit("cash")
+    ck = app.cockpit
+    root.update()
+    t = [[lb.cget("text") for lb in x] for x in ck.cash_items]
+    assert t[0][1] == ck.vm["headline"] and t[1][1] == "必要 565万円 ／ 使える枠 500万円"
+    assert t[2][1] == "増産の案 − 増産しない案　+604万円" and "年8%、仮。計画の後の予定の決済を含む" in t[2][2]
+    for x in ck.cash_items:                            # 送らずに見える
+        assert x[2].winfo_rooty() + x[2].winfo_height() < ck.canvas.winfo_rooty() + ck.canvas.winfo_height()
+    ck.cash_items[1][3].event_generate("<Button-1>")
+    root.update()
+    assert ck.funding.frame.winfo_ismapped()
+    fd = ck.vm["cash"]["funding"]
+    raw = ck.cache["expected"]["raise_funding"]
+    b = raw["balances"]
+    assert raw["cum_profit"] - b["inventory"] - b["receivable"] + b["payable"] - b["prepaid_expense"] + b["accrued_expense"] \
+        == pytest.approx(-raw["required"], abs=1)
+    assert fd["rows"][fd["bold_row"] - 1][1] == "−565" and fd["rows"][-1][1] == "405" and "88週" in fd["rows"][-1][0]
+    ck.select("raise_fund", "6m")
+    assert "使える枠 600万円" in ck.cash_items[1][1].cget("text") and "枠に収まる" in ck.cash_items[1][2].cget("text")
+    ck.cash_items[1][3].event_generate("<Button-1>")
+    ck.cash_items[2][3].event_generate("<Button-1>")   # 下の NPV の表が見える所まで送る
+    root.update()
+    w = next(s for s in ck.sections["cash"] if s.key == "npv").frame
+    assert not ck.funding.frame.winfo_ismapped() and 0 <= w.winfo_rooty() - ck.canvas.winfo_rooty() < ck.canvas.winfo_height()
+    app.set_focus(BASE)                                # 基準の案を中心に見ても、増産の 2 つは増産の案の値
+    app._push()
+    assert [x[1].cget("text") for x in ck.cash_items[1:]] == ["必要 565万円 ／ 使える枠 600万円", t[2][1]]
+
+
+def test_f08_no_table_when_the_rows_do_not_add_up():
+    from wom.plan_cockpit import view_cash as VC
+    b = dict.fromkeys(("inventory", "receivable", "payable", "prepaid_expense", "accrued_expense", "fixed_asset"), 0.0)
+    fd = {"week": "2029-W19", "cum_profit": -1e6, "cum_cf": -3e6, "balances": dict(b, inventory=3e6, payable=1e6, accrued_expense=5e5),
+          "opening": dict(b, inventory=5e5), "required": 3e6, "cost": 2e6, "cost_weeks": 4}
+    ok = VC.funding(dict(fd, cum_cf=-2e6, required=2e6))
+    assert ok["computed"] and [r[1] for r in ok["rows"]] == ["−100", "−300", "0", "+100", "+50", "+50", "−200", "200"]
+    bad = VC.funding(dict(fd, required=2.5e6, cum_cf=-2e6))
+    assert not bad["computed"] and bad["rows"] == [] and "合わない" in bad["sub"]
+    assert not VC.funding(None)["computed"] and not VC.funding(dict(fd, required=0.0))["computed"]
+
+
+@real
+def test_f02_the_warning_names_its_case_and_product(app, root):
+    app.set_focus(CASE)
+    app.set_product(SERUM)
+    app.select(("node", DIST))
+    app.open_cockpit("supply")
+    root.update()
+    ck = app.cockpit
+    assert ck.band_scope.cget("text").startswith("事業全体の見直し｜増産の案（C03）｜クリーム　")
+    q, m, _r, _s = ck.band_items[0]
+    assert q.cget("text").endswith("→ 供給の画面の、クリームの判断の欄へ") and m.cget("text").startswith("クリーム（全販路）：")
+    q.event_generate("<Button-1>")
+    root.update()
+    box = ck.supply_list
+    marked = [i for h, (i, _l) in zip(box.holders, box.items) if int(h.cget("highlightthickness"))]
+    assert marked == ["S1"] and ck.quantity.product == SERUM == app.ctx.product
+    h = box.holders[[i for i, _l in box.items].index("S1")]
+    assert ck.canvas.winfo_rooty() <= h.winfo_rooty() < ck.canvas.winfo_rooty() + ck.canvas.winfo_height()
+    ck.show("cash")
+    assert not int(h.cget("highlightthickness"))
+
+
+@real
+def test_f04_the_comparison_says_what_is_done_and_what_is_not(tmp_path):
+    from wom.cockpit import compare_view_model as V
+    ws = str(tmp_path / "ws")                          # 表がまだ無い作業（5%減と同じ形）の写し
+    shutil.copytree(os.path.join(TRIAL, "ws_95"), ws)
+    x = V.comparison(ws, "C01", "C03")
+    assert not x["available"] and x["label"] == "比べる表は未作成"
+    assert all(w in x["reason"] for w in ("C01 と C03 は、どちらも計算済み", "計画は計算し直さない", "compare/C01__C03")) and "C02" not in x["reason"]

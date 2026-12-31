@@ -56,7 +56,7 @@ DECISION_STYLE = {"question": (11, True, "#000000"), "problem": (9, True, "#222"
                   "note": (9, False, "#444"), "owner": (9, False, "#444")}
 LATER_MS = 80                  # 窓の下に隠れている図を描くまでの間（ミリ秒）
 RIGHT_W = 540                 # 右の判断の欄の幅（中身より広く固定する。中身で幅が動くと、左の図が描き直しになる）
-BAND_HEAD = ("問い（押すと、その画面へ）", "なぜ問題か", "なぜ見直すか")
+BAND_HEAD = ("問い（押すと、判断の欄へ）", "なぜ問題か", "なぜ見直すか")
 STATE_STYLE = {"見直す": (RED, "white"), "決定": (GREEN, "white"), "条件待ち": (YELLOW, "#222"),
                "未検討": ("#e3e6e5", "#222"), "今は不要": ("#e3e6e5", "#222")}
 
@@ -145,6 +145,11 @@ def decision_labels(d: dict) -> List[tuple]:
             + ([("note", d["note"])] if d["note"] else []) + [("owner", f"決める人：{d['owner']}")])
 
 
+def band_texts(b: dict) -> List[str]:
+    """赤い帯の 1 件の文：問いと行き先、なぜ問題か（どの製品の数字か）、なぜ見直すか。"""
+    return [f"{b['question']}\n{b['goto']}", (b["subject"] + b["problem"]) if b["problem"] else "―", b["reason"]]
+
+
 def kpi_note(k: dict) -> str:
     return k["delta"]["text"] if k.get("delta") else k["note"]
 
@@ -227,7 +232,7 @@ class Section:
         for i, row in enumerate(cells):
             cl = []
             for j, txt in enumerate(row):
-                bold = i == 0 or (i == len(cells) - 1 and "total" in d)
+                bold = i == 0 or (i == len(cells) - 1 and "total" in d) or i == d.get("bold_row")
                 lb = tk.Label(self.table, text=txt, font=f(10, bold), bg="#f3f5f4" if i == 0 else "white",
                               anchor="w" if j == 0 else "e", justify="right", padx=8, pady=2)
                 lb.grid(row=i, column=j, sticky="ew")
@@ -453,7 +458,7 @@ class QuantitySection:
 
 
 class PlanCockpit(tk.Frame):
-    """link（地図のデモから開くとき。省けば今の画面）: {"text": 画面 -> 上の行の文, "back": 地図に戻る,
+    """link（地図のデモから開くとき。省けば今の画面）: {"text": (画面, 今の前提) -> 上の行の文, "back": 地図に戻る,
     "premise": 前提を変えた知らせ, "product": 製品を変えた知らせ, "view": set_view に渡す dict}。"""
 
     def __init__(self, master, plan_dir: str, values: Optional[Dict[str, dict]] = None, loader=None,
@@ -515,8 +520,9 @@ class PlanCockpit(tk.Frame):
                 self._draw_page("supply")
 
     def _say_link(self):
+        """上の黄色い帯。需要の条件は、この画面が今選んでいるもの（地図の側の条件を待たない）。"""
         if self.link:
-            _set(self.link_lbl, text=self.link["text"](self.screen))
+            _set(self.link_lbl, text=self.link["text"](self.screen, self.sel))
 
     # ── 読み込み ──────────────────────────────────────────────────────
     def _start_loading(self):
@@ -634,7 +640,9 @@ class PlanCockpit(tk.Frame):
         # 赤い帯（1 件 1 行）
         self.band = tk.Frame(self, bg=RED)
         self.band_title = tk.Label(self.band, text="", font=f(11, True), bg=RED, fg="white", anchor="w")
-        self.band_title.pack(fill="x", padx=28, pady=(8, 2))
+        self.band_scope = tk.Label(self.band, text="", font=f(12, True), bg=RED, fg="white", anchor="w")
+        self.band_scope.pack(fill="x", padx=28, pady=(8, 0))
+        self.band_title.pack(fill="x", padx=28, pady=(0, 2))
         self.band_rows = tk.Frame(self.band, bg=RED)
         self.band_rows.pack(fill="x", padx=28, pady=(0, 8))
         self.band_items: List[tuple] = []
@@ -752,10 +760,28 @@ class PlanCockpit(tk.Frame):
 
     def _build_cash(self):
         fr = self._page("cash")
+        # 上の 3 つ：事業全体の資金・増産のための資金枠・増産の効果（送らずに見える所に、別の項目として並べる）
+        top = tk.Frame(fr, bg="white")
+        top.pack(fill="x", padx=28, pady=(10, 0))
+        self.cash_items: List[tuple] = []
+        for j, cmd in enumerate((None, self.toggle_funding, self.go_npv)):
+            g = tk.Frame(top, bg="white")
+            g.grid(row=0, column=j, sticky="nsew", padx=(0 if j == 0 else 22, 0))
+            top.grid_columnconfigure(j, weight=1, uniform="cash")
+            tk.Frame(g, bg="#222", height=3).pack(fill="x", pady=(0, 4))
+            lbs = [tk.Label(g, text="", font=f(*k), fg=c, bg="white", anchor="w", justify="left", wraplength=430)
+                   for k, c in (((10, True), GREEN), ((13, True), "#222"), ((9,), GRAY))]
+            lbs.append(tk.Label(g, text="", font=(FONT, 10, "bold underline"), fg=GREEN, bg="white", anchor="w", cursor="hand2"))
+            for lb in lbs[:4 if cmd else 3]:
+                lb.pack(fill="x")
+            if cmd:
+                lbs[3].bind("<Button-1>", lambda _e, c=cmd: c())
+            self.cash_items.append(tuple(lbs))
+        self.cash_head = self.cash_items[0][1]
+        self.fund_box = tk.Frame(fr, bg=LIGHT, padx=14, pady=8)          # 押すと開く、必要資金の内訳
+        self.funding = Section(self.fund_box, "funding", "table", 0, rule=False)
+        self.cash_top = top
         left, right = self._columns(fr)
-        self.cash_head = tk.Label(left, text="", font=f(15, True), bg="white", anchor="w", justify="left",
-                                  wraplength=800)
-        self.cash_head.pack(fill="x", pady=(6, 0))
         self.cash_sub = tk.Label(left, text="", font=f(9), fg=GRAY, bg="white", anchor="w")
         self.cash_sub.pack(fill="x")
         self.cash_fig = Figure(figsize=(8.0, 3.3), dpi=100)
@@ -776,6 +802,23 @@ class PlanCockpit(tk.Frame):
         self.cash_list = self._decision_box(right)
         self.cash_dirty = False
         self._footer(fr)
+
+    def toggle_funding(self):
+        if self.fund_box.winfo_manager():
+            self.fund_box.pack_forget()
+        else:
+            self.fund_box.pack(fill="x", padx=28, pady=(8, 0), after=self.cash_top)
+        self._say_items()
+
+    def go_npv(self):
+        self._scroll_to(next(x for x in self.sections["cash"] if x.key == "npv").frame)
+
+    def _say_items(self):
+        for lbs, x in zip(self.cash_items, self.vm["cash"]["items"]):
+            link = x["link"] + ("" if not x["link"] else "を閉じる" if x["id"] == "fund" and self.fund_box.winfo_manager() else
+                                "を見る" if x["id"] == "fund" else " ↓")
+            for lb, txt in zip(lbs, (x["label"], x["text"], x["note"], link)):
+                _set(lb, text=txt)
 
     def _build_people(self):
         fr = self._page("people")
@@ -848,9 +891,33 @@ class PlanCockpit(tk.Frame):
                 fr.pack_forget()
             self.pages[s].pack(fill="both", expand=True)
             self.canvas.yview_moveto(0)
+            self._mark_decision(None)
         self._draw_page(s)
         self._paint_tabs()
         self._say_link()
+
+    def go_decision(self, s: str, did: str):
+        """赤い帯の問いを押した：その画面へ移り、その判断の欄を枠で囲んで、見える所まで送る。製品の選択は変えない。"""
+        self.show(s)
+        box = getattr(self, f"{s}_list")
+        w = next((h for h, (i, _l) in zip(box.holders, box.items) if i == did), None)
+        self._mark_decision(w)
+        if w is not None:
+            self._scroll_to(w)
+
+    def _mark_decision(self, w: Optional[tk.Frame]):
+        old, self._marked = getattr(self, "_marked", None), w
+        for x, n in ((old, 0), (w, 3)):
+            if x is not None and x.winfo_exists():
+                x.config(highlightthickness=n, highlightbackground=RED)
+
+    def _scroll_to(self, w: tk.Widget):
+        """w の全体が見えていなければ、w が上に来るまで本体を送る。"""
+        self.update_idletasks()
+        y, top = w.winfo_rooty() - self.page.winfo_rooty(), self.canvas.canvasy(0)
+        if y < top or y + w.winfo_height() > top + self.canvas.winfo_height():
+            self.canvas.yview_moveto(max(y - 20, 0) / max(self.page.winfo_height(), 1))
+            self._draw_page(self.screen)
 
     def _draw_page(self, s: str):
         """見えている図を先に描き、窓の下に隠れている図は、少し後に描く（前提の切り替えを 1 秒以内にするため）。"""
@@ -880,6 +947,7 @@ class PlanCockpit(tk.Frame):
         self._draw_page("supply")
         if self.link:
             self.link["product"](self.quantity.product)
+            self._say_link()                           # 地図の側の製品が替わった後の文にする
 
     def _draw_later(self):
         """隠れている図を 1 つずつ描く（間に、窓の操作を受け付ける）。"""
@@ -913,6 +981,7 @@ class PlanCockpit(tk.Frame):
         self.last_switch_seconds = time.perf_counter() - t
         if self.link:
             self.link["premise"](dict(self.sel))
+            self._say_link()                           # 地図の側が、この前提の数字を出せるかも書く
 
     def open_compare(self):
         """「案を比べて、決める」：今の比較の画面を、選んでいる需要の作業・基準・案で開く。"""
@@ -954,6 +1023,7 @@ class PlanCockpit(tk.Frame):
         self.show(self.screen)
 
     def _render_band(self, vm):
+        _set(self.band_scope, text=vm["band_scope"])
         if getattr(self, "_band_shown", None) == vm["band_items"]:
             _set(self.band_title, text=vm["band_title"])
             return
@@ -984,10 +1054,9 @@ class PlanCockpit(tk.Frame):
             self.band_items.append((q, m, r, ""))
         for i, b in enumerate(vm["band_items"]):
             q, m, r, _s = self.band_items[i]
-            _set(q, text=b["question"])
-            _set(m, text=b["problem"] or "―")
-            _set(r, text=b["reason"])
-            q.bind("<Button-1>", lambda _e, s=b["screen"]: self.show(s))
+            for lb, txt in zip((q, m, r), band_texts(b)):
+                _set(lb, text=txt)
+            q.bind("<Button-1>", lambda _e, s=b["screen"], i=b["id"]: self.go_decision(s, i))
             self.band_items[i] = (q, m, r, b["screen"])
         if not self.band.winfo_manager():
             self.band.pack(fill="x", before=self.body)
@@ -1019,7 +1088,8 @@ class PlanCockpit(tk.Frame):
 
     def _render_cash(self, vm):
         c = vm["cash"]
-        _set(self.cash_head, text=c["headline"])
+        self._say_items()
+        self.funding.fill(c["funding"])
         _set(self.cash_sub, text=c["sub"] if c["chart"] else "")
         bd = c["breakdown"]
         _set(self.bd_title, text=bd["title"] if bd else "")
@@ -1191,7 +1261,9 @@ class PlanCockpit(tk.Frame):
             dec.update(items(getattr(self, f"{s}_list")))
         return {"badge": self.badge.cget("text"), "tabs": [self.tab_lbls[s].cget("text") for s in PL.TAB_ORDER],
                 "band": self.band_title.cget("text"),
+                "band_scope": self.band_scope.cget("text"),
                 "band_items": [[w.cget("text") for w in x[:3]] + [x[3]] for x in self.band_items],
+                "cash_items": [[lb.cget("text") for lb in x[:3]] for x in self.cash_items], "funding": self.funding.texts(),
                 "overview_headline": self.ov_head.cget("text"), "cash_headline": self.cash_head.cget("text"),
                 "kpis": [(a.cget("text"), b.cget("text"), n.cget("text")) for a, b, n in self.kpi_lbls],
                 "cards": [(t.cget("text"), s.cget("text"), n.cget("text"), r.cget("text"))
@@ -1227,7 +1299,10 @@ def expected_snapshot(vm: dict, product: Optional[str] = None, chosen: Optional[
             "demand": [choice_texts(dm.get(k) if dm.get("computed") else None, (chosen or {}).get(k)) if d == "choice" else
                        sec(dm.get(k) if dm.get("computed") else None, d == "table") for k, d, _h in DEMAND_SECTIONS]}
     return {"badge": vm["review_badge"] if vm["review_total"] else "", "tabs": [t["text"] for t in vm["tabs"]],
-            "band": vm["band_title"], "band_items": [[b["question"], b["problem"] or "―", b["reason"], b["screen"]] for b in vm["band_items"]],
+            "band": vm["band_title"], "band_scope": vm["band_scope"],
+            "band_items": [band_texts(b) + [b["screen"]] for b in vm["band_items"]],
+            "cash_items": [[x["label"], x["text"], x["note"]] for x in vm["cash"]["items"]],
+            "funding": dict(section_texts(vm["cash"]["funding"]), cells=table_cells(vm["cash"]["funding"])),
             "overview_headline": o["headline"], "cash_headline": vm["cash"]["headline"],
             "kpis": [(k["label"], k["value"], kpi_note(k)) for k in o["kpis"]],
             "cards": [(c["title"], c["sentence"], c["text"], c["review_text"]) for c in o["cards"]],

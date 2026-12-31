@@ -585,7 +585,11 @@ def comparison(ws: str, base: str, alt: str) -> dict:
     out = {"base": base, "alt": alt, "state": st, "reason": "", "available": False, "cost_stale": False}
     if st not in (C.ST_DONE, R.ST_COST_CHANGED):
         if st == C.ST_NOT_RUN:
-            out["reason"] = "この 2 案はまだ並べていない（「並べる」を押す）"
+            left = [f"{c}（{x['state']}）" for c, x in ((c, C.status(ws, c)) for c in (base, alt)) if x["state"] != C.ST_DONE]
+            out["label"] = "比べる表は未作成"
+            out["reason"] = (f"案 {'・'.join(left)} の計画の結果が、まだ使えない。その案を実行してから「並べる」を押す" if left else
+                             f"{base} と {alt} は、どちらも計算済み。比べる表だけを、まだ作っていない。「並べる」を押すと、計算済みの結果から"
+                             f"表を作り、作業の compare/{base}__{alt} に保存する（計画は計算し直さない。案の入力と結果も変えない）")
         elif st == C.ST_CHANGED:
             out["reason"] = f"比べた後に案の入力が変わったか、案を実行し直した。{RECOMPARE}"
         else:
@@ -1774,7 +1778,7 @@ def notes(ws: str, base: Optional[str], alt: Optional[str], cmp: Optional[dict] 
         return out
     cmp = cmp or comparison(ws, base, alt)
     if not cmp["available"]:
-        out.append(f"比較 {base} → {alt}：{cmp['state']}。{cmp['reason']}（数字は出さない）")
+        out.append(f"比較 {base} → {alt}：{cmp.get('label') or cmp['state']}。{cmp['reason']}（数字は出さない）")
         return out
     if cmp["cost_stale"]:
         out.append(f"比較 {base} → {alt}：{cmp['reason']}")

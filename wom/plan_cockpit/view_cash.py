@@ -197,6 +197,50 @@ def npv_scale(plan: dict, vs: List[dict], overheads: List[Optional[List[float]]]
     return [round(lo - pad), round(hi + pad)]
 
 
+def npv_gap(values: Optional[dict], rate: Optional[dict], oh: Optional[dict]) -> Optional[float]:
+    """案 − 基準の NPV の差（円）。下の表の ③ の差と同じ計算。出せなければ None（未算定）。"""
+    fl = (values or {}).get("flows")
+    if rate is None or not fl:
+        return None
+    ohw = [float(x) for x in oh["weekly"]] if oh is not None and oh["computed"] else None
+    a, b = (CV.present_values(fl[k], rate["rate"], ohw)["total"] for k in ("case", "base"))
+    return None if a is None or b is None else a - b
+
+
+# ── 増産の必要資金の内訳 ───────────────────────────────────────────────
+FUNDING_TITLE = "増産の必要資金の内訳"
+
+
+def funding(fd: Optional[dict]) -> dict:
+    """財務層の増分の、資金がいちばん苦しい週の値を並べた表。行の合計が必要資金と合わなければ、表を出さず理由を出す。"""
+    no = lambda why: {"computed": False, "title": FUNDING_TITLE, "sub": why, "reasons": [why], "head": [], "rows": []}
+    if not fd:
+        return no("内訳を出せない：財務層の増分の週の系列が無い")
+    if fd["required"] <= CV.TOL:
+        return no("増産しない案と比べて、資金は足りなくならない（必要資金は 0 円）")
+    b, ob = fd["balances"], fd["opening"]
+    sign = {"payable": 1, "accrued_expense": 1}        # 残高が増えると資金が残るもの。ほかは、増えた分だけ資金が出ている
+    eff = {k: sign.get(k, -1) * b[k] for k in b}
+    start = -math.fsum(sign.get(k, -1) * ob[k] for k in ob)
+    total = math.fsum([fd["cum_profit"], start] + list(eff.values()))
+    if abs(total - fd["cum_cf"]) > 1.0 or abs(total + fd["required"]) > 1.0:
+        return no(f"内訳を出せない：行の合計 {VQ.man(total)}万円が、必要資金 {VQ.man(fd['required'])}万円と合わない")
+    rows = [("その週までの増分の損益（累計。増産の費用を引いた後）", fd["cum_profit"]), ("増えた在庫（作り置きなど）", eff["inventory"]),
+            ("増えた売掛金（売ったが、まだ回収していない）", eff["receivable"]),
+            ("増えた買掛金（仕入れたが、まだ払っていない。資金が残る）", eff["payable"])]
+    rows += [(t, eff[k]) for k, t in (("prepaid_expense", "増えた前払の費用"), ("accrued_expense", "増えた未払の費用（資金が残る）"),
+                                      ("fixed_asset", "増えた固定資産")) if abs(eff[k]) > CV.TOL]
+    if abs(start) > CV.TOL:
+        rows.append(("計画の最初の週より前からの残高の差（戻し）", start))
+    s = lambda v: "0" if round(v / 1e4) == 0 else VQ.signed(v, f"{abs(round(v / 1e4)):,}")
+    return {"computed": True, "title": FUNDING_TITLE + f"（資金がいちばん苦しい週 {fd['week']} まで）",
+            "sub": "増産の案 − 増産しない案の差だけを足したもの。＋は資金が増える向き、−は減る向き",
+            "head": ["中身", "資金への影響（万円）"], "bold_row": len(rows) + 1,
+            "rows": [[t, s(v)] for t, v in rows] + [["＝ 増分の資金の累計（この額の − が、必要資金）", s(total)],
+                     [f"（参考）増産の費用の合計（{fd['cost_weeks']}週の全部。上の週までの額とは違い、合計に足さない）", VQ.man(fd["cost"])]],
+            "notes": [VQ.ROUND_NOTE]}
+
+
 def npv(plan: dict, values: dict, rate: Optional[dict], oh: Optional[dict], sc: dict) -> tuple:
     """(現在価値の表, 四半期の図)。oh：overhead.compute の結果（None ＝ 計画に間接部門の費用が無い）。"""
     fl = values.get("flows")
