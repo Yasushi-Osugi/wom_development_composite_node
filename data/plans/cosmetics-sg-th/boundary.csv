@@ -13,3 +13,9 @@ cost_currency,JPY,
 cost_per_week:1,46000,入力を週 1 lot 増やすときの週額（GPT-MC 見積もり v0.1、仮定）
 cost_per_week:2,92000,入力を週 2 lot 増やすときの週額（2 倍の比例の仮定。見積もりではない）
 zero_yen,1,差が 0 とみなす幅（±円）
+cost_mark:1,仮の見積もり,画面で週額に付ける印（ここから下は画面の文だけに使う。束は古くならない）
+cost_mark:2,仮定,
+end_note,終わりの週は、どの案も 2029-W46 にそろえた。計画が 2029-W52 で終わる前提で、増産が計画の期間の納品に効く、最後の生産の週,1 回目の調べ（Bundle_Report の A）
+demand_option:expected,100,5画面の「需要」の選択肢と、束の需要（%）の対応。束に無い水準も書く
+demand_option:minus5,95,
+demand_option:minus20,80,

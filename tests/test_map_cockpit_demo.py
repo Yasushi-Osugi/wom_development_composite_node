@@ -8,6 +8,7 @@ import gzip
 import json
 import os
 import shutil
+import time
 
 import numpy as np
 import pytest
@@ -575,3 +576,27 @@ def test_f04_the_comparison_says_what_is_done_and_what_is_not(tmp_path):
     x = V.comparison(ws, "C01", "C03")
     assert not x["available"] and x["label"] == "比べる表は未作成"
     assert all(w in x["reason"] for w in ("C01 と C03 は、どちらも計算済み", "計画は計算し直さない", "compare/C01__C03")) and "C02" not in x["reason"]
+
+
+# ── 判断の境目（第 2 段 A）：地図のデモから開いた資金の画面 ─────────────────────────
+@real
+def test_boundary_in_the_cash_screen_from_the_map(app, root):
+    """基準の案・増産の案のどちらを見ていても、同じ束の同じ表。開き直しても読み直さない。"""
+    from wom.plan_cockpit import view_boundary as VB
+    app.set_focus(BASE)
+    app.open_cockpit("cash")
+    ck, t = app.cockpit, time.time()
+    while ck.boundary is None and time.time() - t < 120:
+        root.update()
+        time.sleep(0.02)
+    if ck.boundary["bundle"] is None:
+        pytest.skip("束がまだ無い（tools.decision_boundary build）")
+    want = VB.parts(ck.plan, ck.boundary, ck.sel)
+    assert want["boundary"]["computed"] and {k: ck.vm["cash"][k] for k in want} == want
+    assert app._boundary is ck.boundary
+    first = want["boundary_q2"]
+    app.close_cockpit()
+    app.set_focus(CASE)
+    app.open_cockpit("cash")
+    assert app.cockpit.boundary is app._boundary and app.cockpit.vm["cash"]["boundary_q2"] == first
+    assert "（C01・C03）" in app.cockpit.vm["cash"]["boundary"]["sub"]

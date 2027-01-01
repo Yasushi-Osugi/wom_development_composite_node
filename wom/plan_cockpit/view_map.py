@@ -15,6 +15,8 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from wom.plan_cockpit import cost_ref as CR
+
 BASE, CASE = "base", "case"
 EXTERNAL = "external"
 WORD_EXTERNAL = "代理店への納品（着いた週）"
@@ -255,12 +257,13 @@ def evidence(plan: dict, cases: Dict[str, object], workspace: str) -> List[Tuple
     rel = f"{c.case}/{os.path.basename(c.model_dir)}"
     diff = [f"{rel}/{d['file']}　{d['text']}" for d in input_diff(plan, cases)] or ["2つの案の入力は同じ"]
     cost = []
-    for r in plan["cost_rows"]:
+    own = plan.get("cost_ref") == CR.REF_CASE                 # 費用の参照先（plan.csv の cost_ref）
+    for r in (CR.read_cost(os.path.dirname(os.path.dirname(c.model_dir)), c.case)[0] or []) if own else plan["cost_rows"]:
         cost.append(f"{r.get('display_name') or r['cost_item']}：{r['paid_start_week']}〜{r['paid_end_week']}、"
                     f"週 {float(r['weekly_amount']):,.0f} {'円' if r['currency'] == 'JPY' else r['currency']}"
                     + (f"（{r['note']}）" if r.get("note") else ""))
     return [(f"生産などの設定の違い（{b.case}「{case_name(plan, b)}」→ {c.case}「{case_name(plan, c)}」）", diff),
-            ("増産の費用の仮定（計画の cost.csv。増産しない案には当てない）", cost or ["費用の行は無い"]),
+            (f"増産の費用の仮定（{'案の作業の fixed_cost.csv' if own else '計画の cost.csv'}。増産しない案には当てない）", cost or ["費用の行は無い"]),
             ("計算結果の由来", [f"作業場 {workspace}。どちらの案も、済みで、入力は実行の後に変わっていない",
                          f"案の計算：{b.case} {b.source['finished']}、{c.case} {c.source['finished']}（コードの版 "
                          f"{c.source['code'][:7]}）"]),

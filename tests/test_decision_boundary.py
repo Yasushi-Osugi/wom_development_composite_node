@@ -32,12 +32,13 @@ def bundle():
 
 # ── 束の定義 ──
 def test_definition_of_the_bundle():
-    assert len(D["cases"]) == 19 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
+    assert len(D["cases"]) == 22 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
     q2 = {c["id"]: (c["from"], c["to"], c["step"], c["weeks"]) for c in D["cases"] if "q2" in c["questions"]}
     assert q2 == {"base": ("", "", 0, 0), "R88": ("2028-W11", "2029-W46", 1, 88),
                   "D1": ("2028-W24", "2029-W46", 1, 75), "D2": ("2028-W37", "2029-W46", 1, 62),
                   "D3": ("2028-W50", "2029-W46", 1, 49), "D4": ("2029-W05", "2029-W46", 1, 42),
-                  "E1": ("2028-W50", "2029-W46", 2, 49), "E2": ("2029-W05", "2029-W46", 2, 42), "E3": ("2029-W10", "2029-W46", 2, 37)}
+                  "E1": ("2028-W50", "2029-W46", 2, 49), "E2": ("2029-W05", "2029-W46", 2, 42), "E3": ("2029-W10", "2029-W46", 2, 37),
+                  "E4": ("2029-W02", "2029-W46", 2, 45), "E5": ("2029-W03", "2029-W46", 2, 44), "E6": ("2029-W04", "2029-W46", 2, 43)}
 
 
 @pytest.mark.parametrize("old,new,msg", [
@@ -185,7 +186,8 @@ def test_resolved_by_the_end_and_no_delay_are_two_answers():
 # ── 束の読み方（§6）：照合が通らない案・古い束は、結論に入らない ──
 def _bundle():
     """A synthetic bundle: the profit difference is + at 100〜98 %, − below; D1 is the latest start with 0 undelivered."""
-    und = {"base": (88, 40), "R88": (0, 0), "D1": (0, 5), "D2": (4, 9), "D3": (9, 9), "D4": (20, 9), "E1": (0, 9), "E2": (0, 9), "E3": (3, 9)}
+    und = {"base": (88, 40), "R88": (0, 0), "D1": (0, 5), "D2": (4, 9), "D3": (9, 9), "D4": (20, 9), "E1": (0, 9), "E2": (0, 9), "E3": (3, 9),
+           "E4": (0, 9), "E5": (0, 9), "E6": (0, 9)}
     cs = {}
     for c in D["cases"]:
         u, l = und[c["id"]]
@@ -227,7 +229,7 @@ def test_a_failed_candidate_does_not_enter():
                                  {"元のモデル": "m", "計画のコード": "p", "資金の前提": "new"}])
 def test_an_old_bundle_does_not_enter(now):
     c = _concl(_bundle(), now)
-    assert len(c["invalid"]) == 19 and all(w[0].startswith("古い束") for w in c["invalid"].values())
+    assert len(c["invalid"]) == 22 and all(w[0].startswith("古い束") for w in c["invalid"].values())
     assert c["q1"]["profit"]["state"] == "判断できない" and c["q2"]["期末までに解消"][1]["week"] == ""
 
 
@@ -237,7 +239,7 @@ def test_a_changed_or_missing_case_folder_does_not_enter():
 
     def gone(ws, cid):
         raise FileNotFoundError(ws)
-    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 19
+    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 22
 
 
 # ── 実物の束 ──

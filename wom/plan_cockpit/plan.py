@@ -10,7 +10,8 @@
                        discount（NPV の割引率。value は年の実効率、8% なら 0.08。1 つまで。無い計画は NPV に理由だけを出す）
     results.csv        option,workspace,how_to_make     結果の前提の選択肢ごとの、WOM の実行済みの作業（リポジトリから
                        の相対パスか絶対パス）。結果の前提が無い計画は、option が空の 1 行
-    cost.csv           案の追加費用（fixed_cost.csv の形）。計画に 1 つ。どの需要でも同じ行を使う
+    cost.csv           案の追加費用（fixed_cost.csv の形）。計画に 1 つ。どの需要でも同じ行を使う。使うのは、plan.csv の
+                       cost_ref が「計画の費用」のときだけ（「案の費用」なら、作業の中の案の fixed_cost.csv。cost_ref.py）
     finance_params.csv 資金の前提（wom/finance/params.py の形）
     overhead.csv       間接部門の表（overhead.py）
     decisions.csv      id,screen,kind,question,owner,state,note,action[,problem,problem_ok_when,problem_ok]
@@ -36,6 +37,7 @@ from typing import Dict, List
 from wom.finance import params as P
 from wom.finance.weeks import is_week, week_ord
 from wom.plan_cockpit import PlanError
+from wom.plan_cockpit import cost_ref as CR
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -73,7 +75,7 @@ COLS = {"plan": ["key", "value"],
         "conditions": ["decision_id", "value", "op", "threshold", "new_state", "reason"],
         "milestones": ["week", "label"], "nodes": ["node_id", "role", "show_as", "order"],
         "markets": ["channel", "market", "region"], "demo_marks": ["week", "label", "note"]}
-PLAN_KEYS = ("title", "period_start", "period_end", "currency", "case", "base_case")
+PLAN_KEYS = ("title", "period_start", "period_end", "currency", "case", "base_case", "cost_ref")
 
 
 def read_csv(path: str) -> List[dict]:
@@ -154,9 +156,11 @@ def read_plan(folder: str) -> dict:
             raise PlanError(f"plan.csv の {k} {kv[k]!r} が週のラベル（2027-W01 の形）でない")
     if week_ord(kv["period_end"]) < week_ord(kv["period_start"]):
         raise PlanError("plan.csv の period_end が period_start より前")
+    if kv["cost_ref"] not in CR.REFS:
+        raise PlanError(f"plan.csv の cost_ref {kv['cost_ref']!r} は {list(CR.REFS)} のどれか（計画の案の費用を読む所）")
     plan = {"folder": folder, "title": kv["title"], "subtitle": kv.get("subtitle", ""),
             "period_start": kv["period_start"], "period_end": kv["period_end"], "currency": kv["currency"],
-            "case": kv["case"], "base_case": kv["base_case"], "results_premise": kv.get("results_premise", ""),
+            "case": kv["case"], "base_case": kv["base_case"], "cost_ref": kv["cost_ref"], "results_premise": kv.get("results_premise", ""),
             "ai_premise": kv.get("ai_premise", ""), "overview_chart_end": kv.get("overview_chart_end", ""),
             "footer": kv.get("footer", ""), "quantity_note": kv.get("quantity_note", ""),
             "sku_names": {k[len("sku_name:"):]: v for k, v in kv.items() if k.startswith("sku_name:")},
@@ -233,7 +237,7 @@ def read_plan(folder: str) -> dict:
         raise PlanError("結果の前提（results_premise）が無い計画では、results.csv は option が空の 1 行")
     plan["results"] = res
 
-    plan["cost_rows"] = t["cost"]
+    plan["cost_rows"] = t["cost"] if kv["cost_ref"] == CR.REF_PLAN else []      # 使わない方の表は、画面の文にも出さない
     try:
         plan["finance_params_rows"] = P.check_rows(t["finance_params"], "finance_params.csv")
     except Exception as e:                                   # FinanceError or ValueError
@@ -416,7 +420,7 @@ def _read_markets(rows: List[dict], nodes: List[dict]) -> List[dict]:
 def base_view(plan: dict) -> dict:
     """The same plan seen from its base case (接続デモ §3)：基準の案の数字を中心に出す。計画の増産の費用（cost.csv）は当てず、
     基準の案が自分で持つ費用だけを使う。判断の表は増産の案の計画なので、画面はそう書く（view_model.build の judged）。"""
-    return dict(plan, case=plan["base_case"], cost_rows=[], plan_case=plan["case"])
+    return dict(plan, case=plan["base_case"], cost_ref=CR.REF_CASE, cost_rows=[], plan_case=plan["case"])
 
 
 def default_selection(plan: dict) -> Dict[str, str]:

@@ -39,6 +39,7 @@ from wom.plan_cockpit import charts as CH
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import psi as PS
 from wom.plan_cockpit import results as RS
+from wom.plan_cockpit import view_boundary as VB
 from wom.plan_cockpit import view_model as VM
 from wom.plan_cockpit import view_quarters as VQ
 
@@ -75,6 +76,9 @@ OVERVIEW_SECTIONS = [("money", lambda fig, d: CH.draw_cash_overview(fig, d, _mon
 CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280),       # 資金の累計と不足の中身の下
                  ("ccc", CH.draw_days, 260), ("ccc_table", "choice", 0),
                  ("npv", "choice", 0), ("npv_chart", CH.draw_pv, 260)]
+# 資金の画面の一番下「判断の境目」（窓の幅いっぱい。前もって計算した束を読むだけ）
+BOUNDARY_SECTIONS = [("boundary", "table", 0), ("boundary_q1", CH.draw_boundary, 300), ("boundary_q1t", "table", 0),
+                     ("boundary_q2", "table", 0)]
 SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250)]
@@ -233,9 +237,9 @@ class Section:
             cl = []
             for j, txt in enumerate(row):
                 bold = i == 0 or (i == len(cells) - 1 and "total" in d) or i == d.get("bold_row")
-                lb = tk.Label(self.table, text=txt, font=f(10, bold), bg="#f3f5f4" if i == 0 else "white",
-                              anchor="w" if j == 0 else "e", justify="right", padx=8, pady=2)
-                lb.grid(row=i, column=j, sticky="ew")
+                lb = tk.Label(self.table, text=txt, font=f(9 if d.get("compact") else 10, bold), bg="#f3f5f4" if i == 0 else "white",
+                              anchor="w" if j == 0 else "e", justify="left" if j == 0 else "right", padx=5 if d.get("compact") else 8, pady=2)
+                lb.grid(row=i, column=j, sticky="nsew" if i == 0 else "ew")
                 cl.append(lb)
             self.cells.append(cl)
         for j in range(len(self.cells[0])):
@@ -459,11 +463,13 @@ class QuantitySection:
 
 class PlanCockpit(tk.Frame):
     """link（地図のデモから開くとき。省けば今の画面）: {"text": (画面, 今の前提) -> 上の行の文, "back": 地図に戻る,
-    "premise": 前提を変えた知らせ, "product": 製品を変えた知らせ, "view": set_view に渡す dict}。"""
+    "premise": 前提を変えた知らせ, "product": 製品を変えた知らせ, "boundary": 判断の境目の束を読み終えた知らせ（省ける）, "view": set_view に渡す dict}。"""
 
     def __init__(self, master, plan_dir: str, values: Optional[Dict[str, dict]] = None, loader=None,
-                 link: Optional[dict] = None):
+                 link: Optional[dict] = None, boundary: Optional[dict] = None):
         super().__init__(master, bg="white")
+        self.boundary = boundary                       # 判断の境目の束（view_boundary.read）。None ＝ まだ読んでいない
+        self.boundary_seconds: Optional[float] = None
         self.master = master
         self.link = link
         self.plan = PL.read_plan(plan_dir)
@@ -490,6 +496,8 @@ class PlanCockpit(tk.Frame):
             self._start_loading()
         else:
             self.render()
+            if link and boundary is None:
+                self._load_boundary()
 
     # ── 地図のデモとのつなぎ ─────────────────────────────────────────────
     def _apply_view(self, v: dict):
@@ -549,8 +557,30 @@ class PlanCockpit(tk.Frame):
 
     def reload(self):
         """計算結果を読み直す（前の読み込みが途中なら、止めて捨てる）。"""
-        self.cache = {}
+        self.cache, self.boundary = {}, None
         self._start_loading()
+
+    def _load_boundary(self):
+        """判断の境目の束を、別に読む（中身を全部確かめるので時間がかかる。ほかの画面は待たせない）。計画は回さない。"""
+        plan, gen, q, t0 = PL.read_plan(self.plan["folder"]), self._gen, queue.Queue(), time.perf_counter()
+        threading.Thread(target=lambda: q.put((VB.read(plan), time.perf_counter() - t0)), daemon=True).start()
+        self.after(100, self._poll_boundary, gen, q)
+
+    def _poll_boundary(self, gen: int, q: "queue.Queue"):
+        if gen != self._gen:
+            return
+        if q.empty():
+            self.after(100, self._poll_boundary, gen, q)
+            return
+        self.boundary, self.boundary_seconds = q.get()
+        if self.link and self.link.get("boundary"):
+            self.link["boundary"](self.boundary)       # 地図の側で持っておく（閉じて開き直しても、読み直さない）
+        if self.vm is not None:
+            self.vm["cash"].update(VB.parts(self.plan, self.boundary, self.sel))
+            if "cash" not in self._stale:
+                self._fill_boundary(self.vm["cash"])
+                if self.screen == "cash":
+                    self._draw_page("cash")
 
     def destroy(self):
         self._cancel.set()                             # 窓を閉じたら、回している計画を止める
@@ -573,6 +603,8 @@ class PlanCockpit(tk.Frame):
             self.load_seconds = done
             self._say("")
             self.render()
+            if self.boundary is None:
+                self._load_boundary()
         else:
             self.after(100, self._poll, gen, q)
 
@@ -706,10 +738,10 @@ class PlanCockpit(tk.Frame):
             s.pack(fill="x", padx=28)
         return h, s
 
-    def _sections(self, s: str, parent, specs, width=8.0):
+    def _sections(self, s: str, parent, specs, width=8.0, wrap=820):
         for key, draw, h in specs:
             self.sections[s].append(ChoiceTable(parent, key) if draw == "choice" else
-                                    Section(parent, key, draw, h, width=width))
+                                    Section(parent, key, draw, h, width=width, wrap=wrap))
 
     def _build_overview(self):
         fr = self._page("overview")
@@ -781,6 +813,10 @@ class PlanCockpit(tk.Frame):
         self.fund_box = tk.Frame(fr, bg=LIGHT, padx=14, pady=8)          # 押すと開く、必要資金の内訳
         self.funding = Section(self.fund_box, "funding", "table", 0, rule=False)
         self.cash_top = top
+        self.to_boundary = tk.Label(fr, text="需要の減り方と始まりの週を変えた比較（この画面の下の「判断の境目」）を見る ↓", font=(FONT, 9, "bold underline"),
+                                    fg=GREEN, bg="white", anchor="w", cursor="hand2")
+        self.to_boundary.pack(fill="x", padx=28, pady=(4, 0))
+        self.to_boundary.bind("<Button-1>", lambda _e: self.go_boundary())
         left, right = self._columns(fr)
         self.cash_sub = tk.Label(left, text="", font=f(9), fg=GRAY, bg="white", anchor="w")
         self.cash_sub.pack(fill="x")
@@ -801,6 +837,12 @@ class PlanCockpit(tk.Frame):
         self._sections("cash", left, CASH_SECTIONS)
         self.cash_list = self._decision_box(right)
         self.cash_dirty = False
+        wide = tk.Frame(fr, bg="white")
+        wide.pack(fill="x", padx=28, pady=(14, 0))
+        self._sections("cash", wide, BOUNDARY_SECTIONS, width=13.6, wrap=1340)
+        for sec in self.sections["cash"]:
+            if sec.key in ("boundary_q1", "boundary_q2"):
+                sec.sub.config(font=f(11, True), fg="#222")           # Q1・Q2 の答えの文
         self._footer(fr)
 
     def toggle_funding(self):
@@ -812,6 +854,9 @@ class PlanCockpit(tk.Frame):
 
     def go_npv(self):
         self._scroll_to(next(x for x in self.sections["cash"] if x.key == "npv").frame)
+
+    def go_boundary(self):
+        self._scroll_to(next(x for x in self.sections["cash"] if x.key == "boundary").frame)
 
     def _say_items(self):
         for lbs, x in zip(self.cash_items, self.vm["cash"]["items"]):
@@ -998,7 +1043,7 @@ class PlanCockpit(tk.Frame):
     def render(self):
         values = RS.get(self.cache, self.plan, self.sel, loader=self._loader)
         self.vm = vm = VM.build(self.plan, values, self.sel, self.cache if self.loaded() else None, judged=self.judged,
-                                scale_values=self.scale_values)
+                                scale_values=self.scale_values, boundary=self.boundary)
         p = vm["plan"]
         _set(self.sub_lbl, text=f"{p['subtitle']}　{p['period']}")
         if vm["review_total"]:
@@ -1094,10 +1139,21 @@ class PlanCockpit(tk.Frame):
         bd = c["breakdown"]
         _set(self.bd_title, text=bd["title"] if bd else "")
         _set(self.bd_sub, text=bd["sub"] if bd else "")
-        for sec in self.sections["cash"]:
+        for sec in self.sections["cash"][:len(CASH_SECTIONS)]:
             sec.fill(c[sec.key])
+        self._fill_boundary(c)
         self._fill_decisions(self.cash_list, c["decisions"])
         self.cash_dirty = True
+
+    def _fill_boundary(self, c):
+        """判断の境目。数字を出せないとき（読み込み中・束が無い・古い）は、見出しと理由だけを出す。"""
+        for sec in self.sections["cash"][len(CASH_SECTIONS):]:
+            sec.fill(c[sec.key])
+            if sec.key != "boundary":
+                if c[sec.key] is None:
+                    sec.frame.pack_forget()
+                elif not sec.frame.winfo_manager():
+                    sec.frame.pack(fill="x", pady=(10, 0))
 
     def _draw_cash(self, c):
         CH.draw_cash_full(self.cash_fig, c["chart"], _month)
@@ -1293,7 +1349,7 @@ def expected_snapshot(vm: dict, product: Optional[str] = None, chosen: Optional[
 
     secs = {"overview": [sec({"money": o["chart"], "goods": o["goods"]}[k]) for k, _d, _h in OVERVIEW_SECTIONS],
             "cash": [choice_texts(vm["cash"][k], (chosen or {}).get(k)) if d == "choice" else sec(vm["cash"][k])
-                     for k, d, _h in CASH_SECTIONS], "people": [],
+                     for k, d, _h in CASH_SECTIONS] + [sec(vm["cash"][k], d == "table") for k, d, _h in BOUNDARY_SECTIONS], "people": [],
             "supply": [quantity_texts(sp["quantity"], product)] +
             [sec(sp.get(k) if sp.get("computed") else None, d == "table") for k, d, _h in SUPPLY_SECTIONS[1:]],
             "demand": [choice_texts(dm.get(k) if dm.get("computed") else None, (chosen or {}).get(k)) if d == "choice" else

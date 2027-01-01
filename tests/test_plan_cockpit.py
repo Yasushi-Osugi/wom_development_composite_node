@@ -226,7 +226,7 @@ def test_f12_small_plan_without_code_change(tmp_path):
     d.mkdir()
     files = {
         "plan.csv": "key,value,note\ntitle,小さな試験の計画,\nperiod_start,2026-W37,\nperiod_end,2029-W52,\n"
-                    "currency,JPY,\ncase,C03,\nbase_case,C01,\n",
+                    "currency,JPY,\ncase,C03,\nbase_case,C01,\ncost_ref,計画の費用,\n",
         "premises.csv": "premise,premise_label,role,option,option_label,value,default\n"
                         "fund,使える資金,value,low,300万円,3000000,1\nfund,使える資金,value,high,900万円,9000000,\n",
         "results.csv": "option,workspace,how_to_make\n,ws_small,作り方の文\n",

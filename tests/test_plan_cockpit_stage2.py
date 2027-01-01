@@ -286,6 +286,8 @@ def test_g10_tool_text_matches(cache, tmp_path):
     plan, c = cache
     vm_tool, _o = T.run(PLAN, {"demand": "minus20"}, str(tmp_path / "o"))
     vm = _vm(plan, c, demand="minus20")
+    from wom.plan_cockpit import view_boundary as VB
+    vm["cash"].update(VB.parts(plan, VB.read(plan), vm["selection"]))
     assert T.to_json(vm_tool) == T.to_json(vm)
     txt = (tmp_path / "o" / "view.txt").read_text(encoding="utf-8")
     assert "2,430万円 軽い" in txt and "429 lot 減る" in txt and "施策の内容は、次の段で作ります" in txt

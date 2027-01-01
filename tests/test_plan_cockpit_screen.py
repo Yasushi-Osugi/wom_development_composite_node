@@ -15,6 +15,7 @@ from test_plan_cockpit import HAVE, PLAN, fake_values
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import results as RS
 from wom.plan_cockpit import screen as S
+from wom.plan_cockpit import view_boundary as VB
 from wom.plan_cockpit import view_model as VM
 
 
@@ -39,16 +40,16 @@ def root():
     r.destroy()
 
 
-def _app(root, values=None):
+def _app(root, values=None, boundary=None):
     plan = PL.read_plan(PLAN)
     vals = values or {o: dict(fake_values(plan), option=o) for o in plan["results"]}
-    app = S.PlanCockpit(root, PLAN, values=vals)
+    app = S.PlanCockpit(root, PLAN, values=vals, boundary=boundary)
     root.update()
     return app
 
 
 def _same(app):
-    vm = VM.build(app.plan, RS.get(app.cache, app.plan, app.sel), app.sel, app.cache)
+    vm = VM.build(app.plan, RS.get(app.cache, app.plan, app.sel), app.sel, app.cache, boundary=app.boundary)
     a = json.loads(json.dumps(app.snapshot(), ensure_ascii=False))
     b = json.loads(json.dumps(S.expected_snapshot(vm), ensure_ascii=False))
     return a == b, a, b
@@ -114,7 +115,7 @@ def test_f9_screen_equals_tool_real(root, tmp_path):
     from tools import plan_cockpit as T
     plan = PL.read_plan(PLAN)
     cache = RS.load_all(plan)
-    app = _app(root, cache)
+    app = _app(root, cache, VB.read(plan))
     for sel in ({}, {"demand": "minus20", "ai_ratio": "none"}):
         for k, v in sel.items():
             app.select(k, v)
@@ -147,7 +148,7 @@ def test_g10_g11_real_screens(root, tmp_path):
     t0 = time.perf_counter()
     cache = RS.load_all(plan)
     load_s = time.perf_counter() - t0
-    app = _app(root, cache)
+    app = _app(root, cache, VB.read(plan))
     times = []
     for scr in ("overview", "cash", "supply", "demand"):
         app.show(scr)

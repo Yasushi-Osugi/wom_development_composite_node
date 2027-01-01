@@ -180,6 +180,7 @@ class MapDemo(tk.Frame):
         self.data: Dict[str, dict] = {}                # 需要の選択肢 -> load_option の結果
         self._loader = loader
         self._gen, self._cancel = 0, threading.Event()
+        self._boundary: Optional[dict] = None          # 判断の境目の束（5 画面が読んだもの。開き直したときに使い回す）
         self._playing, self._after, self._sync = False, None, None
         self._shown_key, self._placed = None, False
         self.cockpit: Optional[PlanCockpit] = None
@@ -398,6 +399,7 @@ class MapDemo(tk.Frame):
         """全部を読み直す（前の読み込みが途中なら、止めて捨てる）。読み終わるまで、数字は出さない。"""
         self._cancel.set()
         self._gen += 1
+        self._boundary = None
         gen, cancel, q = self._gen, threading.Event(), queue.Queue()
         self._cancel, self.data, self.load_seconds = cancel, {}, {}
         self.pause()
@@ -833,7 +835,9 @@ class MapDemo(tk.Frame):
             self.cockpit = PlanCockpit(top, self.plan["folder"], link={
                 "text": self.link_text, "back": self.back, "view": self._view(),
                 "premise": lambda sel: self.set_premises(sel, from_cockpit=True),
-                "product": lambda p: self.set_product(p, from_cockpit=True)}, values={k: None for k in self.plan["results"]})
+                "product": lambda p: self.set_product(p, from_cockpit=True),
+                "boundary": lambda b: setattr(self, "_boundary", b)}, values={k: None for k in self.plan["results"]},
+                boundary=self._boundary)
         self.cockpit_win.deiconify()
         self._push()
         self.cockpit.show(screen)

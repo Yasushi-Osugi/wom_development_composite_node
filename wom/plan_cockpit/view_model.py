@@ -17,8 +17,10 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from wom.plan_cockpit import cost_ref as CR
 from wom.plan_cockpit import overhead as OH
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import view_boundary as VB
 from wom.plan_cockpit import view_cash as VC
 from wom.plan_cockpit import view_goods as VG
 from wom.plan_cockpit import view_psi as VP
@@ -305,11 +307,12 @@ def scales(plan: dict, all_values: Dict[str, dict]) -> dict:
 
 def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
           all_values: Optional[Dict[str, dict]] = None, judged: Optional[tuple] = None,
-          scale_values: Optional[Dict[str, dict]] = None) -> dict:
+          scale_values: Optional[Dict[str, dict]] = None, boundary: Optional[dict] = None) -> dict:
     """The tables of the screens. all_values = {結果の前提の選択肢: 値}（全部を読んだとき）：最初の前提との違いと、
     固定した目盛に使う。無ければ、違いは出さず、目盛はこの値だけから作る。
     judged = (計画, {選択肢: 値})：基準の案を中心に見るとき（plan.base_view）の、判断の元。判断の表は増産の案の計画なので、
-    状態も理由も、その計画の数字で決める（基準の案の数字に当てない）。scale_values：目盛をそろえる値（2 つの案の全部）。"""
+    状態も理由も、その計画の数字で決める（基準の案の数字に当てない）。scale_values：目盛をそろえる値（2 つの案の全部）。
+    boundary：判断の境目の束（view_boundary.read。None ＝ まだ読んでいない）。"""
     c = _judge(_core(plan, values, selection), judged)
     sel, ok, vals, oh, oh_ok, prov = c["sel"], c["ok"], c["vals"], c["oh"], c["oh_ok"], c["prov"]
     cf, after, decisions = c["cf"], c["after"], c["decisions"]
@@ -367,6 +370,7 @@ def build(plan: dict, values: Optional[dict], selection: Dict[str, str],
     raised = c.get("raise_values") if judged else values
     vm["cash"]["items"] = _cash_items(plan, c.get("raise_vals", vals), raised if ok else None, VC.discount(plan, sel), oh, head)
     vm["cash"]["funding"] = VC.funding((raised or {}).get("raise_funding") if ok else None)
+    vm["cash"].update(VB.parts(plan, boundary, sel))
     vm["people"] = {"title": PL.SCREENS["people"], "figure": NEXT_STAGE,
                     "decisions": [d for d in decisions if d["screen"] == "people"]}
     vm["supply"] = VG.supply(plan, g, gd, gbase, sc, decisions) if ok else \
@@ -703,7 +707,9 @@ def _footer(plan, values, oh, ok) -> List[str]:
         out.append(f"計算結果：{values['workspace']}（基準の案 {plan['case']} {values['case_name']}）。計画の増産の費用は当てていない。"
                    if plan.get("plan_case") else
                    f"計算結果：{values['workspace']}（案 {plan['case']} {values['case_name']}・基準 "
-                   f"{plan['base_case']} {values['base_name']}）。増産の費用は計画の cost.csv の行を、どの需要にも使う。")
+                   f"{plan['base_case']} {values['base_name']}）。"
+                   + ("増産の費用は、案の作業の fixed_cost.csv の行を使う。" if plan.get("cost_ref") == CR.REF_CASE else
+                      "増産の費用は計画の cost.csv の行を、どの需要にも使う。"))
     if oh is not None and oh["computed"]:
         p = oh["params"]
         dep = "、".join(f"{n}{num_text(x)}" for n, x in p["departments"])
@@ -797,6 +803,7 @@ def text_report(vm: dict) -> str:
         L += ["    ※ " + x for x in wf.get("notes", [])]
     if vm["cash"]["ccc"]:
         L += VC.report_lines(vm["cash"])
+    L += VB.report_lines(vm["cash"])
     L += _decision_lines(vm, "cash")
     L.append("")
     L.append(f"■ 人員とAI　（{NEXT_STAGE}）")

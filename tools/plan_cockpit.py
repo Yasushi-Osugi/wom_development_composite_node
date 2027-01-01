@@ -31,6 +31,7 @@ if REPO not in sys.path:
 from wom.plan_cockpit import PlanError                     # noqa: E402
 from wom.plan_cockpit import plan as PL                    # noqa: E402
 from wom.plan_cockpit import results as RS                 # noqa: E402
+from wom.plan_cockpit import view_boundary as VB           # noqa: E402
 from wom.plan_cockpit import view_model as VM              # noqa: E402
 
 
@@ -69,7 +70,7 @@ def run(plan_dir: str, sel: dict, out_dir: str = "") -> tuple:
     sel = PL.check_selection(plan, sel)
     cache = RS.load_all(plan)                      # 最初の前提との違いと、固定した目盛に、全部の結果を使う（画面と同じ）
     values = RS.get(cache, plan, sel)
-    vm = VM.build(plan, values, sel, cache)
+    vm = VM.build(plan, values, sel, cache, boundary=VB.read(plan))
     if not out_dir:
         tag = "__".join(f"{k}-{sel[k]}" for k in sorted(sel))
         out_dir = os.path.join(REPO, "output", "plan_cockpit", os.path.basename(plan["folder"]), tag)

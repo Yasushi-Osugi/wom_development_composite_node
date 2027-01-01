@@ -6,6 +6,7 @@ period_end,2029-W52,計画の最後の週
 currency,JPY,報告通貨
 case,C03,この計画の案（クリームを 88 週だけ増産する）
 base_case,C01,比べる基準の案（増産しない）
+cost_ref,計画の費用,計画の案の増産の費用を読む所（計画の費用＝このフォルダの cost.csv、案の費用＝作業の中の案の fixed_cost.csv）。もう一方は読まない
 results_premise,demand,計算結果のフォルダを選ぶ前提
 ai_premise,ai_ratio,間接部門の AI の比率を選ぶ前提
 overview_chart_end,2028-W26,全体の画面の資金の線を描く最後の週（最初の約 2 年）

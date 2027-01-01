@@ -2,8 +2,8 @@
 """
 計算結果のフォルダ（WOM の実行済みの作業）から、計画の案と基準の案の資金と利益を計算する（wom/finance をそのまま使う）。
 
-    案       increment.case_result（案の追加費用は、計画の cost.csv。作業の中の案の fixed_cost.csv は使わない）
-    基準     increment.case_result（作業の中の基準の案の fixed_cost.csv）
+    案       increment.case_result（追加費用の参照先は plan.csv の cost_ref。「計画の費用」なら計画の cost.csv だけ）
+    基準     increment.case_result（いつも「案の費用」＝作業の中の基準の案の fixed_cost.csv だけ）
     増分     increment.increment（案 − 基準）→ 増産の必要資金（required_funding）
 
 前提（finance_params.csv）は、計画の 1 つを両方に使う。納品と需要は、案の実行の記録（case.json の summary、報告期間）。
@@ -25,6 +25,7 @@ from wom.finance import FinanceError
 from wom.finance import increment as I
 from wom.finance.weeks import week_ord
 from wom.plan_cockpit import cash_value as CV
+from wom.plan_cockpit import cost_ref as CR
 from wom.plan_cockpit import goods as GD
 from wom.plan_cockpit import psi as PS
 
@@ -87,8 +88,8 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
     except (PS.PsiError, OSError, ValueError, KeyError) as e:
         not_started = str(e)
     res = {}
-    # plan_case があれば、基準の案を中心に見る計画（plan.base_view）：計画の増産の費用を当てない
-    for cid, rows in ((plan["base_case"], None), (plan["case"], None if plan.get("plan_case") else plan["cost_rows"])):
+    # 費用の参照先を、案ごとに書く。plan_case があれば、基準の案を中心に見る計画（plan.base_view）：増産の費用は無い
+    for cid, ref, raised in ((plan["base_case"], CR.REF_CASE, False), (plan["case"], plan["cost_ref"], not plan.get("plan_case"))):
         try:
             if cid not in C.case_ids(ws):
                 out["reasons"].append(f"{name}計算結果のフォルダ {r['workspace']} に案 {cid} が無い")
@@ -101,7 +102,10 @@ def _read_record(plan: dict, option: str, label: str, started: list) -> dict:
             if c["hq"] != plan["currency"]:
                 out["reasons"].append(f"案 {cid} の報告通貨 {c['hq']} が計画の {plan['currency']} と違う")
                 continue
-            fc = rows if rows is not None else c["fixed_cost"]
+            fc, no_cost = CR.resolve(ref, plan["cost_rows"], ws, cid, raised)
+            if no_cost:
+                out["reasons"].append(name + no_cost)
+                continue
             res[cid] = I.case_result(cid, c["vc_dir"], fc, plan["finance_params_rows"], c["hq"], c["name"])
         except (FinanceError, OSError, ValueError, KeyError) as e:
             out["reasons"].append(f"{name}案 {cid} を読めない：{e}")

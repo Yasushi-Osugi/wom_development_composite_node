@@ -341,7 +341,7 @@ def test_q13_q16_screen(cache, root, monkeypatch):
         monkeypatch.setattr(m, n, no)
     assert app.snapshot() == S.expected_snapshot(app.vm)
     secs = {x.key: x for x in app.sections["cash"]}
-    assert list(secs) == ["waterfall", "ccc", "ccc_table", "npv", "npv_chart"]
+    assert list(secs)[:5] == ["waterfall", "ccc", "ccc_table", "npv", "npv_chart"]          # この下は「判断の境目」
     for _ in range(2):                                            # 混んだ機械のために、もう 1 回だけ測る
         times = []
         for k, o in (("discount", "r5"), ("discount", "r12"), ("demand", "minus20"), ("ai_ratio", "none"), ("discount", "r8")):

@@ -13,6 +13,7 @@
     draw_quantity        供給の数量編の 1 段（工場・工場の在庫・倉庫・販路のどれか。週ごと、横軸をそろえる。段3）
     draw_stack           需要：販路ごとの売上・粗利（四半期の積み上げ）
     draw_rate            需要：販路ごとの粗利率（四半期の線。段4）
+    draw_boundary        資金：判断の境目の Q1（需要の水準ごとの差。計算した点だけ）
 
 新しい図は、ここに関数を 1 つ足し、screen.py の節の表（CASH_SECTIONS・SUPPLY_SECTIONS・DEMAND_SECTIONS）に 1 行足す。
 
@@ -572,6 +573,41 @@ def draw_pv(fig: Figure, d: dict):
         ax.set_xlim(-0.6, n + 3.0)
         fig.subplots_adjust(left=0.07, right=0.99, top=0.96, bottom=0.11)
     _done(fig, key)
+
+
+def draw_boundary(fig: Figure, d: dict):
+    """判断の境目 Q1：需要の水準ごとの差（点だけ。計算していない間を、線で結ばない）。0 の線と、符号が変わる区間。"""
+    from matplotlib.ticker import MaxNLocator
+    n = len(d["labels"])
+    (ax,), _fresh = _begin(fig, _key("boundary", d["labels"], d["ylim"], d["intervals"], d["selected"]), _one(fig))
+    lo, hi = d["ylim"][0] / 1e4, d["ylim"][1] / 1e4
+    ax.axhline(0, color="#222", linewidth=1.2, zorder=2)
+    for a, b in d["intervals"]:
+        ax.axvspan(a, b, color=YELLOW, alpha=0.75, zorder=1, linewidth=0)
+        ax.text((a + b) / 2, hi - (hi - lo) * 0.03, "この間で\n符号が変わる", ha="center", va="top", fontsize=9, fontweight="bold", color="#7a5a00", zorder=6)
+    for name, vals, dx, mk, col in ((d["profit_name"], d["profit"], -0.07, "s", BLUE), (d["npv_name"], d["npv"], 0.07, "o", TEAL)):
+        pts = [(i + dx, v / 1e4) for i, v in enumerate(vals) if v is not None]
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], linestyle="none", marker=mk, markersize=8, color=col, label=name, zorder=5)
+        for x, y in pts:
+            t = f"{round(y):+,}".replace("-", "−") if round(y) else "0" if y == 0 else ("+" if y > 0 else "−") + "1未満"
+            ax.annotate(t, (x, y), xytext=(-9 if dx < 0 else 9, 0), textcoords="offset points", ha="right" if dx < 0 else "left",
+                        va="center", fontsize=9, color=col, zorder=6)
+    for i, (a, b) in enumerate(zip(d["npv"], d["profit"])):
+        if a is None and b is None:
+            ax.text(i, 0, "出さない", ha="center", va="bottom", fontsize=9, color=GRAY)
+    if d["selected"] is not None:
+        ax.text(d["selected"], lo, d["selected_label"], ha="center", va="bottom", fontsize=9, color=GRAY)
+    ax.set_xlim(-0.6, n - 0.4)
+    ax.set_ylim(lo, hi)
+    ax.set_xticks(range(n))
+    ax.set_xticklabels(d["labels"], fontsize=10)
+    ax.yaxis.set_major_locator(MaxNLocator(5))
+    ax.yaxis.set_major_formatter(lambda v, _p: f"{v:,.0f}万".replace("-", "−") if abs(v) > 1e-9 else "0")
+    _clean(ax)
+    ax.grid(axis="y", color="#e8e8e8", linewidth=0.7, zorder=0)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.17), ncol=2, fontsize=9, frameon=False)
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.87, bottom=0.10)
+    _done(fig, None)
 
 
 # ── 数量編（段3 §4.1） ─────────────────────────────────────────────────

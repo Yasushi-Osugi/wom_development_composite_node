@@ -4,7 +4,7 @@
 設計 `requests/WOM_DecisionBoundary_Stage2_Design_v0.2.md`。束を作る道具は tools/decision_boundary.py。
 
     read_defs(plan_dir)     boundary.csv・boundary_cases.csv（束の定義。計画のフォルダの表）
-    read_cost(ws, cid)      案の費用。「費用なし・確定 0 円・未設定・読めない」を分ける。別のファイルの費用は当てない
+    read_cost(ws, cid)      案の費用（cost_ref.py）。別のファイルの費用は当てない
     check_capacity・check_cost   作った後の検査（能力の入力と費用の行が、束の条件と合うか）
     fingerprint・load       束の表を読み、今の入力・コードの版・前提と合わないもの（古い束）と、照合が通らない案を外す
     crossings               差の符号が変わる区間（1 つとは限らない。補間しない。未算定を 0 にしない）
@@ -24,6 +24,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from wom.finance.weeks import is_week, week_ord
 from wom.plan_cockpit import PlanError
+from wom.plan_cockpit.cost_ref import (AMOUNT, NO_COST, REF_CASE, REF_PLAN, UNREADABLE, UNSET, ZERO,  # noqa: F401
+                                       cost_state, read_cost)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFS, CASES, BUNDLE = "boundary.csv", "boundary_cases.csv", "bundle.json"
@@ -31,9 +33,8 @@ BASE = "base"
 NEED = ("source_model", "folder", "max_age_weeks", "raise_sku", "raise_node", "cost_item", "cost_name", "cost_entity",
         "cost_currency", "zero_yen")
 CASE_COLS = ("demand_pct", "id", "label", "from_week", "to_week", "step", "questions")
-# 費用の参照先（自動の後ろ盾は無い）と、費用の状態
-REF_CASE, REF_PLAN = "案の費用", "計画の費用"
-NO_COST, ZERO, AMOUNT, UNSET, UNREADABLE = "費用なし", "確定 0 円", "金額あり", "金額が未設定", "読めない"
+# 画面の文だけに使う定義（boundary.csv に書く。計画も値も変えないので、束の指紋に入れない）
+DISPLAY_KEYS = ("folder", "demand_options", "cost_mark", "end_note")
 NONE_FOUND = "該当なし"
 # 束の表の、計画を作るコードと、値を数えるコード（どちらかが変わった束は古い）
 CODE_PLAN = ("wom/engine", "wom/model", "wom/plugins", "wom/ppc", "wom/valuechain", "wom/capacity_layer",
@@ -41,7 +42,8 @@ CODE_PLAN = ("wom/engine", "wom/model", "wom/plugins", "wom/ppc", "wom/valuechai
              "wom/cockpit/case_runner.py", "tools/run_headless_from_folder.py", "tools/valuechain_run.py",
              "tools/shelf_life_check.py", "tools/compare_scenarios.py")
 CODE_VALUES = ("wom/finance", "wom/plan_cockpit/psi.py", "wom/plan_cockpit/psi_run.py", "wom/plan_cockpit/cash_value.py",
-               "wom/plan_cockpit/overhead.py", "wom/plan_cockpit/plan.py", "wom/plan_cockpit/boundary.py", "tools/decision_boundary.py")
+               "wom/plan_cockpit/overhead.py", "wom/plan_cockpit/plan.py", "wom/plan_cockpit/cost_ref.py",
+               "wom/plan_cockpit/boundary.py", "tools/decision_boundary.py")
 
 
 # ── 束の定義 ────────────────────────────────────────────────────────────
@@ -65,8 +67,11 @@ def read_defs(plan_dir: str) -> dict:
         d["max_age_weeks"], d["zero_yen"] = int(kv["max_age_weeks"]), float(kv["zero_yen"])
         d["capacity"] = {k.split(":", 1)[1]: tuple(int(x) for x in v.split()) for k, v in kv.items() if k.startswith("capacity:")}
         d["cost_per_week"] = {int(k.split(":", 1)[1]): int(v) for k, v in kv.items() if k.startswith("cost_per_week:")}
+        d["cost_mark"] = {int(k.split(":", 1)[1]): v for k, v in kv.items() if k.startswith("cost_mark:")}
+        d["demand_options"] = {k.split(":", 1)[1]: int(v) for k, v in kv.items() if k.startswith("demand_option:")}
     except ValueError as e:
         raise PlanError(f"{DEFS} の数が読めない：{e}") from e
+    d["end_note"] = kv.get("end_note", "")
     if d["raise_sku"] not in d["capacity"] or any(len(v) != 2 for v in d["capacity"].values()):
         raise PlanError(f"{DEFS}：capacity:<製品> は「max_supply cap_soft」の 2 つ。{d['raise_sku']} の行も要る")
     cases, seen = [], set()
@@ -102,41 +107,6 @@ def read_defs(plan_dir: str) -> dict:
 
 
 # ── 費用の参照（設計 §5） ───────────────────────────────────────────────
-def cost_state(rows: Optional[List[dict]], item: str) -> str:
-    """The state of the item's amount among the rows. None = the file could not be read."""
-    if rows is None:
-        return UNREADABLE
-    mine = [r for r in rows if (r.get("cost_item") or "").strip() == item]
-    if not mine:
-        return NO_COST
-    try:
-        amt = [(r.get("weekly_amount") or "").strip() for r in mine]
-        if "" in amt:
-            return UNSET
-        return ZERO if all(float(a) == 0 for a in amt) else AMOUNT
-    except ValueError:
-        return UNREADABLE
-
-
-def read_cost(ws: str, cid: str) -> Tuple[Optional[List[dict]], str]:
-    """(rows, why) of the case's own inputs/fixed_cost.csv, and nothing else. rows: [] = 費用なし, None = 読めない."""
-    from wom.cockpit import cases as C
-    fc = (C.read_case(ws, cid).get("inputs") or {}).get("fixed_cost")
-    path = os.path.join(C.case_dir(ws, cid), fc or os.path.join("inputs", C.FIXED_COST_FILE))
-    if not fc:
-        return ([], "") if not os.path.exists(path) else (None, "費用のファイルがあるのに、案の記録に無い")
-    if not os.path.exists(path):
-        return None, f"案の記録にある費用のファイル {fc} が無い"
-    try:
-        rows = C.read_fixed_cost(ws, cid)
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            head = next(csv.reader(f), [])
-        miss = [c for c in C.FIXED_COST_COLS if c not in head]
-        return (None, f"{fc} に列 {miss} が無い") if miss else (rows, "")
-    except (OSError, ValueError, StopIteration) as e:
-        return None, f"{fc} を読めない：{e}"
-
-
 def raise_row(d: dict, c: dict) -> dict:
     return {"cost_item": d["cost_item"], "entity": d["cost_entity"], "paid_start_week": c["from"], "paid_end_week": c["to"],
             "weekly_amount": str(d["cost_per_week"][c["step"]]), "currency": d["cost_currency"],
@@ -231,7 +201,7 @@ def fingerprint(plan: dict, d: dict) -> Dict[str, str]:
     disc = [p for p in plan["premises"] if p["role"] == "discount"]
     return {"元のモデル": sha_json({f: _text_sha(os.path.join(src, f)) for f in sorted(os.listdir(src))
                                   if os.path.isfile(os.path.join(src, f))}),
-            "束の定義": sha_json({k: v for k, v in d.items() if k != "folder"}),
+            "束の定義": sha_json({k: v for k, v in d.items() if k not in DISPLAY_KEYS}),
             "資金の前提": sha_json(plan["finance_params_rows"]),
             "割引率の選択肢": sha_json([[o["id"], o["value"]] for p in disc for o in p["options"]]),
             "間接部門の費用": sha_json(plan["overhead_rows"]),
@@ -362,7 +332,8 @@ def latest_start(cands: List[dict], ok: Callable[[dict], bool]) -> dict:
     later = [c["from"] for c in cs if week_ord(c["from"]) > week_ord(w)]
     nxt = later[0] if later else ""
     return {"week": w, "ids": ids, "next_fail": nxt,
-            "text": f"{tried}、最も遅い始まりは {w}" + (f"（次に試した {nxt} は満たさない。間の週は試していない）" if nxt else
+            "text": f"{tried}、最も遅い始まりは {w}" + (f"（次の週に始める {nxt} は満たさない）" if nxt and week_ord(nxt) == week_ord(w) + 1
+                                              else f"（次に試した {nxt} は満たさない。間の週は試していない）" if nxt else
                                               "（これより遅い始まりは試していない）")}
 
 
