@@ -1,0 +1,15 @@
+key,value,note
+source_model,data/sample/cosmetics-sg-th-2027-2029,束の元のモデル（写して使う。元は変えない）
+folder,output/decision_boundary,束の置き場（git に入らない）
+max_age_weeks,52,年齢の検査の上限（判断の試行と同じ）
+capacity:COS_Serum,17 14,全部の案に置く能力（max_supply cap_soft）。判断の試行の「増産しない案」と同じ
+capacity:COS_Cream,13 11,
+raise_sku,COS_Cream,増産する製品
+raise_node,Factory_JP,増産する工場
+cost_item,planned_output_raise,増産の費用の費目コード（資金の前提の pay_lag と同じ名前）
+cost_name,増産の確保費,
+cost_entity,E_JP,
+cost_currency,JPY,
+cost_per_week:1,46000,入力を週 1 lot 増やすときの週額（GPT-MC 見積もり v0.1、仮定）
+cost_per_week:2,92000,入力を週 2 lot 増やすときの週額（2 倍の比例の仮定。見積もりではない）
+zero_yen,1,差が 0 とみなす幅（±円）
