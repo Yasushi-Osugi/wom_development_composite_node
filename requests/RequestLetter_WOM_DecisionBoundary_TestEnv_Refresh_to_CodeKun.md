@@ -16,9 +16,9 @@
 2. 開発のリポジトリから、次を写す（写し先をまったく同じにする。`__pycache__` は除く）。
    - `wom/`、`tools/`、`data/`（`robocopy ... /MIR /XD __pycache__`）
    - `main.py`
-   - `output/decision_boundary/`（週 69,000 円の 22 案の束、約 330MB）
+   - `output/decision_boundary/`（その時点の最新の束。2027-01-02 17 時台は 32 案）
    - `output/judgment_trial/`
-   - 週 92,000 円の束（`output/decision_boundary_cost92k/`）は写さない。
+   - 比較用に残した束（`output/decision_boundary_cost92k/`・`output/decision_boundary_22cases/` など、`decision_boundary_` で始まるもの）は写さない。
 3. 試しのフォルダに、答えが読めるものが残っていないか確かめる。`docs/`、`requests/`、`private/`、`commit_msg*.txt`、`output/` の中の上の 2 つ以外のうち、答えの数字や判断の記録を含むものがあれば、**試しのフォルダからだけ**消す。消したものの一覧を報告に書く。
 4. 試しのフォルダで `python -m main --demo-map --plan data/plans/cosmetics-sg-th` を起動し、資金の画面の一番下の「判断の境目」に数字が出ること（「束が古い」などの理由だけになっていないこと）を、実際の窓で確かめる。確かめたら、窓をすべて閉じる。
 5. 理由しか出ないときは、先へ進まずに、その文を報告する。
