@@ -17,6 +17,7 @@ from typing import Dict, List, Optional
 
 from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import boundary as B
+from wom.plan_cockpit import prep_view as PV
 from wom.plan_cockpit import view_quarters as VQ
 
 TITLE = "判断の境目"
@@ -26,19 +27,20 @@ Q2_TITLE = "Q2　いつ始める案なら、納品が間に合うか（始まり
 Q1S_TITLE = "短期の増産の案（週+{step}）の需要別の値"
 UNKNOWN = "未算定"
 NOT_USED = "出さない"
-DEADLINE = "意思決定の期限（いつまでに決めればよいか）：未算定（準備の期間が未設定）"
+BAND_NOTE = "画面の上の赤い帯に出る「必要な資金が、使える枠を超える」は、5画面が表示している増産の案（{case}{cond}）についての知らせ。この欄の短期の案は、行ごとに枠の中か超えるかを書いている"
 
 
 def read(plan: dict) -> dict:
-    """{"defs", "bundle", "reasons"}. Never raises: without a usable bundle, the reasons say why (and how to make it)."""
+    """{"defs", "bundle", "prep", "reasons"}. Never raises: without a usable bundle, the reasons say why (and how to make it)."""
     if not os.path.isfile(os.path.join(plan["folder"], B.DEFS)):
-        return {"defs": None, "bundle": None, "cost_rows": [], "reasons": [f"この計画には、判断の境目の束の定義（{B.DEFS}）が無い"]}
+        return {"defs": None, "bundle": None, "cost_rows": [], "prep": None, "reasons": [f"この計画には、判断の境目の束の定義（{B.DEFS}）が無い"]}
     d = None
     try:
         d = B.read_defs(plan["folder"])
-        return {"defs": d, "bundle": B.load(plan, d), "cost_rows": plan["cost_rows"], "reasons": []}
+        return {"defs": d, "bundle": B.load(plan, d), "cost_rows": plan["cost_rows"],
+                "prep": PV.read(plan["folder"]), "reasons": []}
     except (PlanError, OSError, ValueError, KeyError) as e:
-        return {"defs": d, "bundle": None, "cost_rows": [], "reasons": [str(e)]}
+        return {"defs": d, "bundle": None, "cost_rows": [], "prep": None, "reasons": [str(e)]}
 
 
 # ── 表示の形 ──────────────────────────────────────────────────────────
@@ -89,6 +91,7 @@ class _View:
     def __init__(self, plan: dict, data: dict, sel: Dict[str, str]):
         self.plan, self.d, self.b, self.sel = plan, data["defs"], data["bundle"], sel
         self.zero, self.cost_rows = self.d["zero_yen"], data["cost_rows"]
+        self.prep = data["prep"]
         self.rate = _pick(plan, sel, plan.get("discount_premise") or "")
         self.ai = _pick(plan, sel, plan.get("ai_premise") or "")
         self.demand = _pick(plan, sel, plan.get("results_premise") or "")
@@ -120,6 +123,12 @@ class _View:
     def short_all(self, v: dict) -> str:
         x = v["funding_all"].get(self.ai["id"] if self.ai else "間接部門の前")
         return UNKNOWN if not x or x["shortfall"] is None else VQ.man(x["shortfall"])
+
+    def on_screen(self, c: dict) -> bool:
+        """5 画面の増産の案（計画の費用の表）と、同じ期間・同じ週額の案か。"""
+        return any((r["paid_start_week"], r["paid_end_week"]) == (c["from"], c["to"])
+                   and float(r["weekly_amount"] or "nan") == self.d["cost_per_week"][c["step"]]
+                   for r in self.cost_rows if c["step"] and r["cost_item"] == self.d["cost_item"])
 
     def questions(self, q: str) -> List[dict]:
         return [c for c in self.d["cases"] if q in c["questions"]]
@@ -228,17 +237,15 @@ def _q2(x: _View, con: dict) -> dict:
     best = {n: {s: con["q2"][n][s] for s in steps} for n in ("期末までに解消", "期中の遅れも 0")}
     line = lambda n: "、".join(f"入力+{s}は {best[n][s]['week'] or B.NONE_FOUND}" for s in steps)
     sub = [f"① 期末までに未納が解消する、試した候補のうちの最も遅い始まり：{line('期末までに解消')}",
-           f"② 期末の未納が無く、期中の遅れも0の、試した候補のうちの最も遅い始まり：{line('期中の遅れも 0')}", DEADLINE]
-    plan_row = [r for r in x.cost_rows if r["cost_item"] == d["cost_item"]]
-    same = lambda c: any((r["paid_start_week"], r["paid_end_week"]) == (c["from"], c["to"])
-                         and float(r["weekly_amount"] or "nan") == d["cost_per_week"][c["step"]] for r in plan_row)
-    head = ["束の案", "始まり〜終わり", "確保する\n週数", "良品\n（週）", "費用の合計\n（万円）", f"{x.name}の期末の未納\n（届かないまま、lot）",
+           f"② 期末の未納が無く、期中の遅れも0の、試した候補のうちの最も遅い始まり：{line('期中の遅れも 0')}",
+           PV.answer(x.prep, best["期末までに解消"])]
+    head = ["束の案", "始まり〜終わり", "確保する\n週数", PV.HEAD, "良品\n（週）", "費用の合計\n（万円）", f"{x.name}の期末の未納\n（届かないまま、lot）",
             f"遅れて届いた{x.name}\n（lot）", "最初に\n足りない週", "ほかの製品", "利益の差\n（万円）", "必要資金（万円）\n増産しない案からの増分",
             f"NPV の差\n（万円、{x.rate_text()}）"]
     rows, got = [], []
     for c in cs:
         v, rec = x.val(c), x.b["cases"].get(c["key"])
-        name = "増産しない（基準）" if not c["step"] else f"{c['id']}　入力+{c['step']}" + ("\n5画面の増産の案と同じ条件" if same(c) else "")
+        name = "増産しない（基準）" if not c["step"] else f"{c['id']}　入力+{c['step']}" + ("\n5画面の増産の案と同じ条件" if x.on_screen(c) else "")
         span = f"{c['from']}〜{c['to']}" if c["step"] else "―"
         if v is None:
             rows.append([name, span, str(c["weeks"])] + [NOT_USED] * (len(head) - 3))
@@ -247,7 +254,7 @@ def _q2(x: _View, con: dict) -> dict:
         got.append((c, s))
         good = "・".join(f"{g:g}" for g in (cap["good"] if c["step"] else cap["good_base"]))
         cost = f"{v['cost'] / 1e4:,.1f}\n週{_yen(d['cost_per_week'][c['step']])}（{mark(c['step'])}）" if c["step"] else "0"
-        rows.append([name, span, str(c["weeks"]), good, cost, f"{s['undelivered']:,}", late_cell(s), s["first_unmet"] or "無い", _others(plan, d, v)]
+        rows.append([name, span, str(c["weeks"]), PV.cell(x.prep, c), good, cost, f"{s['undelivered']:,}", late_cell(s), s["first_unmet"] or "無い", _others(plan, d, v)]
                     + (["―"] * 3 if not c["step"] else [_gap(v["profit_diff"], x.zero), x.fund(v), _gap(x.npv(v), x.zero)]))
     left = [s for _c, s in got if s["undelivered"]]
     late = [s for _c, s in got if s["late"]]
@@ -260,6 +267,9 @@ def _q2(x: _View, con: dict) -> dict:
             notes.append("② の候補は、① と同じ")
             continue
         notes += [f"{n} 入力+{s}：{best[t][s]['text']}" for s in steps]
+    short = {s: [c["from"] for c in cs if c["step"] == s and "q1_short" in c["questions"]] or [w for w in [best["期末までに解消"][s]["week"]] if w]
+             for s in steps}
+    notes += PV.notes(x.prep, steps, short)
     notes += ["試していない週の結果は言えない。「始まりの週」は、確保する週数と費用も一緒に変わる（始まりの週だけの効果ではない）"]
     if d["end_note"]:
         notes.append(d["end_note"])
@@ -269,6 +279,12 @@ def _q2(x: _View, con: dict) -> dict:
         notes.append(f"入力+{s}の費用 週{_yen(w)}は{mark(s)}。この額が変われば、入力+{s}の費用・利益・資金・NPV も変わる")
     notes.append("増産の費用は、確保した週に、作った数によらずに出ると置いた")
     return {"computed": True, "title": Q2_TITLE, "sub": "\n".join(sub), "head": head, "rows": rows, "compact": True, "note": say, "notes": notes}
+
+
+def _band_note(x: _View, case: str) -> str:
+    """赤い帯が、どの案についての知らせか。"""
+    c = next((c for c in x.d["cases"] if x.on_screen(c)), None)
+    return BAND_NOTE.format(case=case, cond=f"、{c['weeks']}週" if c else "")
 
 
 # ── 全体 ──────────────────────────────────────────────────────────────
@@ -298,7 +314,7 @@ def build(plan: dict, data: Optional[dict], sel: Dict[str, str]) -> dict:
                     + "。束を作り直す：python -m tools.decision_boundary build（コードや前提だけが変わったときは values）")
     con = B.conclusions(dict(b, invalid=dict(b["invalid"], **bad)), d)
     q1, q1t = _q1(x, con)
-    out.update(computed=True, status=where, conditions=_conditions(x), q1=q1, q1_table=q1t, q1_short=_q1_short(x, con), q2=_q2(x, con))
+    out.update(computed=True, status=where + "\n" + _band_note(x, raise_case), conditions=_conditions(x), q1=q1, q1_table=q1t, q1_short=_q1_short(x, con), q2=_q2(x, con))
     out["reasons"] = [f"{k}：{'／'.join(w)}" for k, w in bad.items()]
     out["notes"] = [f"「{NOT_USED}」の案は、照合が通らないか、束が古い。{r}" for r in out["reasons"]] + [
         "需要は、全部の製品と販路を一様に下げた仮定。販路ごとに違う下がり方は、見ていない",

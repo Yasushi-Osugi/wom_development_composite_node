@@ -856,6 +856,9 @@ class PlanCockpit(tk.Frame):
         self._scroll_to(next(x for x in self.sections["cash"] if x.key == "npv").frame)
 
     def go_boundary(self):
+        """「判断の境目」へ送る。ほかの画面から押したときは、先に資金の画面へ移る（案・製品・前提の選択は変えない）。"""
+        if self.screen != "cash":
+            self.show("cash")
         self._scroll_to(next(x for x in self.sections["cash"] if x.key == "boundary").frame)
 
     def _say_items(self):
@@ -1302,6 +1305,11 @@ class PlanCockpit(tk.Frame):
                          bg="white", anchor="w", cursor="hand2")
             a.pack(fill="x", pady=(6, 0))
             a.bind("<Button-1>", lambda _e: self.open_compare())
+            b = tk.Label(col, text="需要の減り方と始まりの週で比べる\n（資金の画面の「判断の境目」）→", font=(FONT, 10, "bold underline"), fg=GREEN,
+                         bg="white", anchor="w", justify="left", cursor="hand2")
+            b.pack(fill="x", pady=(4, 0))
+            b.bind("<Button-1>", lambda _e: self.go_boundary())
+            holder.to_boundary = b
         tk.Frame(holder, bg="#dddddd", height=1).pack(fill="x", pady=(10, 0))
         return labels
 

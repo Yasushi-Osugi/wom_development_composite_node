@@ -18,6 +18,7 @@ from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import boundary as B
 from wom.plan_cockpit import cost_ref as CR
 from wom.plan_cockpit import plan as PL
+from wom.plan_cockpit import prep_view as PV
 from wom.plan_cockpit import results as RS
 from wom.plan_cockpit import screen as S
 from wom.plan_cockpit import view_boundary as VB
@@ -114,7 +115,7 @@ def _bundle(**undelivered):
 
 
 def _data(b):
-    return {"defs": D, "bundle": b, "cost_rows": P["cost_rows"], "reasons": []}
+    return {"defs": D, "bundle": b, "cost_rows": P["cost_rows"], "prep": PV.read(PLAN), "reasons": []}
 
 
 def _parts(b=None, **sel):
@@ -212,7 +213,7 @@ def test_zero_late_is_never_shown_as_no_problem():
 def test_the_cost_of_plus2_is_a_provisional_estimate():
     p = _parts()["boundary_q2"]
     two, one = [r for r in p["rows"] if "入力+2" in r[0]], [r for r in p["rows"] if "入力+1" in r[0]]
-    assert len(two) == 6 and all("週69,000円（仮の見積もり）" in r[4] for r in two) and all("46,000円（仮の見積もり）" in r[4] for r in one)
+    assert len(two) == 6 and all("週69,000円（仮の見積もり）" in r[5] for r in two) and all("46,000円（仮の見積もり）" in r[5] for r in one)
     a, b, c = p["notes"][:3]                                       # 費用の注は、表の注の初めに 3 行
     assert all(x in a for x in ("立ち上げ・教育・終了", "最低保証", "支払の条件", "未設定で、0円ではない"))
     assert all(x in b for x in ("専任の要員", "「高」、週177,100円", "順が変わりうる")) and "週92,000円" in c and "比較用に別に残してある" in c
@@ -221,12 +222,62 @@ def test_the_cost_of_plus2_is_a_provisional_estimate():
 
 def test_two_answers_and_the_deadline():
     sub = _parts()["boundary_q2"]["sub"].split("\n")
-    assert sub[0].endswith("入力+1は 2028-W11、入力+2は 2029-W03") and sub[2] == VB.DEADLINE and "未算定（準備の期間が未設定）" in sub[2]
+    assert sub[0].endswith("入力+1は 2028-W11、入力+2は 2029-W03") 
+    assert sub[2] == ("準備期間の仮定から逆算した参考日：入力+1は 2028-W11 に始めるなら 2028-W07 の週初、入力+2は 2029-W03 に始めるなら 2028-W49 の週初。"
+                      "実行できる期限かどうかは未確認")
     none = _parts(_bundle(R88=1))["boundary_q2"]["sub"].split("\n")[0]
     assert "入力+1は 該当なし" in none
     assert any("次の週に始める 2029-W04 は満たさない" in n for n in _parts()["boundary_q2"]["notes"])
     txt = _txt(_parts())
     assert "納期の条件は、この計画に入っていない" in txt and "待つことの価値は、金額にしていない" in txt and "見合う" not in txt.replace("見合わなくなる", "")
+
+
+# ── 準備期間の仮定から逆算した参考日 ──
+def test_reference_week_is_start_minus_prep():
+    p = PV.read(PLAN)
+    assert p["problem"] == "" and p["steps"][1] == {"low": 2, "mid": 4, "high": 8} and p["steps"][2] == {"low": 3, "mid": 6, "high": 10, "year_end": 8}
+    assert [PV.reference(p, s, w) for s, w in ((1, "2028-W11"), (2, "2029-W02"), (2, "2029-W03"))] == ["2028-W07", "2028-W48", "2028-W49"]
+    assert [PV.reference(p, 2, w, "year_end") for w in ("2029-W02", "2029-W03")] == ["2028-W46", "2028-W47"]
+    assert PV.back("2021-W01", 1) == "2020-W53" and PV.back("2029-W01", 1) == "2028-W52" and PV.back("2029-W01", 0) == "2029-W01"
+
+
+def test_reference_week_in_the_q2_table_and_notes():
+    q = _parts()["boundary_q2"]
+    i = q["head"].index(PV.HEAD)
+    got = {r[0].split("　")[0]: r[i].split("\n")[0] for r in q["rows"]}
+    assert got.pop("増産しない（基準）") == "―"
+    at = {c["id"]: c for c in D["cases"] if c["pct"] == 100 and c["step"]}
+    assert len(got) == 11 and all(B.week_ord(at[k]["from"]) - B.week_ord(w) == {1: 4, 2: 6}[at[k]["step"]] for k, w in got.items())
+    txt = "\n".join(q["notes"])
+    for w in ("週初（月曜）", "前の週の会議", "+1 は 4 週、+2 は 6 週", "+1 が 2・4・8 週、+2 が 3・6・10 週", "GPT-MC 見積もり v0.1", "2 週早まる",
+              "2029-W02 に始めるなら 2028-W46、2029-W03 に始めるなら 2028-W47", "得られるとは確かめていない", "計算し直したものではない", "契約の決裁は別"):
+        assert w in txt, w
+    assert "採る" not in txt and "採らない" not in txt and "意思決定の期限" not in _txt(_parts())
+
+
+@pytest.mark.parametrize("text,why", [
+    (None, "prep_weeks.csv が無い"), ("input_step,level,weeks,note\n1,mid,,x\n2,mid,6,\n", "2 行目"), ("input_step,level,weeks,note\n2,mid,-6,\n", "2 行目"),
+    ("input_step,level,weeks,note\n2,mid,6,\n2,mid,7,\n", "2 回"), ("input_step,level,weeks,note\n2,low,3,\n", "代表値")])
+def test_missing_prep_weeks_hide_only_the_dates(tmp_path, text, why):
+    """期間が無い・読めないとき、0 週や 4・6 週で補わない。ほかの数字は消さない。"""
+    if text is not None:
+        (tmp_path / PV.FILE).write_text(text, encoding="utf-8")
+    q = VB.parts(P, dict(_data(_bundle()), prep=PV.read(str(tmp_path))), PL.default_selection(P))["boundary_q2"]
+    ok = _parts()["boundary_q2"]
+    i = q["head"].index(PV.HEAD)
+    assert {r[i] for r in q["rows"][1:]} == {PV.UNKNOWN} and "未確認" not in q["sub"] and why in "\n".join(q["notes"])
+    assert [r[:i] + r[i + 1:] for r in q["rows"]] == [r[:i] + r[i + 1:] for r in ok["rows"]]
+
+
+def test_prep_weeks_are_outside_the_fingerprint():
+    files = B.code_files(B.CODE_PLAN + B.CODE_VALUES)
+    assert not {"wom/plan_cockpit/prep_view.py", "wom/plan_cockpit/view_boundary.py", "wom/plan_cockpit/screen.py"} & set(files)
+    assert "wom/plan_cockpit/boundary.py" in files and not any("prep" in str(k) for k in D)
+
+
+def test_the_band_is_about_the_case_of_the_screens():
+    sub = _parts()["boundary"]["sub"]
+    assert "赤い帯" in sub and "C03、88週" in sub and "行ごとに枠の中か超えるか" in sub
 
 
 def test_invalid_candidates_show_no_number():
@@ -291,6 +342,24 @@ def test_b8_screen_equals_the_tables(root):  # noqa: F811
     assert app.canvas.yview()[0] > 0.3
 
 
+def test_supply_link_goes_to_the_boundary(root):  # noqa: F811
+    """供給の画面のリンク：資金の画面の「判断の境目」が見える所へ。選んだ製品・前提は変わらない。"""
+    app = _fake_app(root, _data(_bundle()))
+    app.select("demand", "minus5")
+    app.select("discount", "r12")
+    app.show("supply")
+    app.quantity.select("COS_Serum")
+    root.update()
+    was, n = (dict(app.sel), app.quantity.product, app.plan["case"]), len(app.cache)
+    (link,) = [h.to_boundary for h in app.supply_list.holders if hasattr(h, "to_boundary")]
+    link.event_generate("<Button-1>")
+    root.update()
+    sec = next(x for x in app.sections["cash"] if x.key == "boundary")
+    y = sec.frame.winfo_rooty() - app.canvas.winfo_rooty()
+    assert app.screen == "cash" and 0 <= y < app.canvas.winfo_height() / 2, y
+    assert (dict(app.sel), app.quantity.product, app.plan["case"]) == was and len(app.cache) == n
+
+
 def test_screen_without_a_bundle(root):  # noqa: F811
     app = _fake_app(root, {"defs": D, "bundle": None, "cost_rows": [], "reasons": ["束を読めない"]})
     secs = {x.key: x for x in app.sections["cash"]}
@@ -341,4 +410,4 @@ def test_real_values_on_the_screen_are_the_bundle():
                 assert row[1 + 4 * j].endswith(f"→ {v['raise_sku']['undelivered']:,}") and row[3 + 4 * j].startswith(VB.VQ.man(v["funding_increment"]))
         for row in p["boundary_q2"]["rows"][1:]:
             v = b["cases"]["100:" + row[0].split("　")[0]]["values"]
-            assert row[-1] == VB._gap(v["npv"][r]["diff"], 1.0) and row[5] == f"{v['raise_sku']['undelivered']:,}"
+            assert row[-1] == VB._gap(v["npv"][r]["diff"], 1.0) and row[6] == f"{v['raise_sku']['undelivered']:,}"
