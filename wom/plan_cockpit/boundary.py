@@ -9,7 +9,7 @@
     fingerprint・load       束の表を読み、今の入力・コードの版・前提と合わないもの（古い束）と、照合が通らない案を外す
     crossings               差の符号が変わる区間（1 つとは限らない。補間しない。未算定を 0 にしない）
     latest_start            条件を満たす、試した候補のうちの最も遅い始まり
-    conclusions             Q1・Q2 の結論。有効な案の値だけを使う
+    conclusions             Q1・Q2 の結論（q1_short ＝ 短期の増産の案の、需要別の境目）。有効な案の値だけを使う
 
 能力の入力（cap_soft）の増え方 step と、良品の数は別（良品は歩留まりで決まる）。
 """
@@ -345,10 +345,13 @@ def conclusions(bundle: dict, defs: dict) -> dict:
     q1 = [c for c in defs["cases"] if "q1" in c["questions"] and c["step"]]
     q2 = [c for c in defs["cases"] if "q2" in c["questions"] and c["step"]]
     rates = next((list(r["values"]["npv"]) for r in cs.values() if r.get("values") and r["values"].get("npv")), [])
-    pick = lambda f: [(c["pct"], None if val(c["key"]) is None else f(val(c["key"]))) for c in q1]
-    out = {"invalid": bad, "q1": {"profit": crossings(pick(lambda v: v["profit_diff"]), defs["zero_yen"])}, "q2": {}}
-    for r in rates:
-        out["q1"][f"npv:{r}"] = crossings(pick(lambda v: v["npv"][r]["diff"]), defs["zero_yen"])
+
+    def turns(group):
+        cross = lambda f: crossings([(c["pct"], None if val(c["key"]) is None else f(val(c["key"]))) for c in group], defs["zero_yen"])
+        return dict({"profit": cross(lambda v: v["profit_diff"])}, **{f"npv:{r}": cross(lambda v, r=r: v["npv"][r]["diff"]) for r in rates})
+    short = [c for c in defs["cases"] if "q1_short" in c["questions"] and c["step"]]
+    out = {"invalid": bad, "q1": turns(q1), "q2": {},
+           "q1_short": {i: turns([c for c in short if c["id"] == i]) for i in dict.fromkeys(c["id"] for c in short)}}
     cand = [dict(id=c["id"], step=c["step"], undelivered=val(c["key"])["raise_sku"]["undelivered"],
                  late=val(c["key"])["raise_sku"]["late"], others_worse=val(c["key"])["others_worse"], **{"from": c["from"]}) for c in q2 if val(c["key"]) is not None]
     for name, ok in (("期末までに解消", resolved_by_end), ("期中の遅れも 0", no_delay)):

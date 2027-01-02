@@ -78,7 +78,7 @@ CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280),       # 資金の累計�
                  ("npv", "choice", 0), ("npv_chart", CH.draw_pv, 260)]
 # 資金の画面の一番下「判断の境目」（窓の幅いっぱい。前もって計算した束を読むだけ）
 BOUNDARY_SECTIONS = [("boundary", "table", 0), ("boundary_q1", CH.draw_boundary, 300), ("boundary_q1t", "table", 0),
-                     ("boundary_q2", "table", 0)]
+                     ("boundary_q1s", "table", 0), ("boundary_q2", "table", 0)]
 SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250)]
@@ -841,7 +841,7 @@ class PlanCockpit(tk.Frame):
         wide.pack(fill="x", padx=28, pady=(14, 0))
         self._sections("cash", wide, BOUNDARY_SECTIONS, width=13.6, wrap=1340)
         for sec in self.sections["cash"]:
-            if sec.key in ("boundary_q1", "boundary_q2"):
+            if sec.key in ("boundary_q1", "boundary_q1s", "boundary_q2"):
                 sec.sub.config(font=f(11, True), fg="#222")           # Q1・Q2 の答えの文
         self._footer(fr)
 

@@ -374,6 +374,9 @@ def main(argv=None) -> int:
             c = B.conclusions(b, d)
             for k, x in c["q1"].items():
                 print(f"  Q1 {k}：{x['state']}　{x['text']}")
+            for i, by in c["q1_short"].items():
+                for k, x in by.items():
+                    print(f"  Q1 {i} {k}：{x['state']}　{x['text']}")
             for n, by in c["q2"].items():
                 for s, x in by.items():
                     print(f"  Q2 {n}（入力 +{s}）：{x['text']}")

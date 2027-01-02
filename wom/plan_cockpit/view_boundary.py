@@ -23,6 +23,7 @@ TITLE = "判断の境目"
 LEAD = "前もって計算した案の束で、2つのことを見る。① 需要がどこまで減ると、増産が見合わなくなるか。② 増産の始まりを遅らせた案では、納品と資金がどう変わるか"
 Q1_TITLE = "Q1　需要がどこまで減ると、増産が見合わなくなるか"
 Q2_TITLE = "Q2　いつ始める案なら、納品が間に合うか（始まりの週を変えた案の比較）"
+Q1S_TITLE = "短期の増産の案（週+{step}）の需要別の値"
 UNKNOWN = "未算定"
 NOT_USED = "出さない"
 DEADLINE = "意思決定の期限（いつまでに決めればよいか）：未算定（準備の期間が未設定）"
@@ -176,6 +177,46 @@ def _q1(x: _View, con: dict) -> tuple:
     return chart, table
 
 
+def _q1_short(x: _View, con: dict) -> Optional[dict]:
+    """短期の増産の案（束の定義の q1_short）の、需要の水準ごとの表。図は作らない。"""
+    d = x.d
+    cs = x.questions("q1_short")
+    if not cs:
+        return None
+    ids = {c["id"]: c for c in cs}                         # 需要のほかは、どの水準でも同じ条件
+    by = {(c["pct"], c["id"]): c for c in d["cases"]}
+    key = f"npv:{x.rate['id']}" if x.rate else ""
+
+    def say(r):
+        if r is None:
+            return "判断できない（この割引率の値が、束に無い）"
+        if r["state"] == "境目なし":
+            return "試した需要の水準では、符号は変わらない" + r["text"][r["text"].rindex("（"):]
+        return ("符号が変わる区間は、需要 " if r["state"] == "境目あり" else "") + r["text"]
+    sub = [f"{i}　NPV の差（{x.rate_text()}）：{say(con['q1_short'][i].get(key))}　／　費用を引いた利益の差：{say(con['q1_short'][i]['profit'])}" for i in ids]
+    head = ["需要"] + [h for i in ids for h in (f"{i}　{x.name}の期末の未納\n増産しない→する（lot）", f"{i}　利益の差\n（万円）",
+                                              f"{i}　必要資金の増分\n（万円）", f"{i}　NPV の差\n（万円、{x.rate_text()}）")]
+    rows, free = [], []
+    for pct in sorted({c["pct"] for c in cs}, reverse=True):
+        bv, row = x.val(by[pct, B.BASE]), [f"{pct}%" + ("　← 今の5画面の需要" if pct == x.pct else "")]
+        for i in ids:
+            v = x.val(by[pct, i]) if (pct, i) in by else None
+            row += [NOT_USED] * 4 if v is None or bv is None else [
+                f"{bv['raise_sku']['undelivered']:,} → {v['raise_sku']['undelivered']:,}", _gap(v["profit_diff"], x.zero), x.fund(v), _gap(x.npv(v), x.zero)]
+        rows.append(row)
+        if bv is not None and not bv["raise_sku"]["undelivered"]:
+            free.append(f"{pct}%")
+    steps = sorted({c["step"] for c in ids.values()})
+    notes = [f"比べる相手は、同じ需要の増産しない案。" + "、".join(f"{i} は {condition(d, c)}（{c['weeks']}週）" for i, c in ids.items())]
+    if free:
+        notes.append(f"需要{'・'.join(free)}では、増産しなくても{x.name}は期末までに全部届く。増産しても追加で届くものが無いので、利益の差には、増産の費用だけが残る")
+    notes.append("NPV の差には、増産すると先に作っておく分が減り、仕入の支払が後ろへ動く効果も入る。そのため、利益の差が負でも正になることがある")
+    notes += [f"入力+{s}の費用は 週{_yen(d['cost_per_week'][s])}（{d['cost_mark'].get(s, '仮定')}）。この額が変われば、符号が変わる区間も変わりうる" for s in steps]
+    notes.append("需要は、全部の製品と販路を一様に下げた仮定。計算した水準だけで、間は計算していない")
+    return {"computed": True, "title": Q1S_TITLE.format(step="・+".join(str(s) for s in steps)), "sub": "\n".join(sub), "head": head, "rows": rows,
+            "notes": notes}
+
+
 # ── Q2 ────────────────────────────────────────────────────────────────
 def _q2(x: _View, con: dict) -> dict:
     d, plan = x.d, x.plan
@@ -240,7 +281,7 @@ def _conditions(x: _View) -> str:
 def build(plan: dict, data: Optional[dict], sel: Dict[str, str]) -> dict:
     """The tables and the texts of the section. data = read(plan) (None ＝ まだ読んでいない)."""
     out = {"computed": False, "title": TITLE, "lead": LEAD, "status": "", "reasons": [], "conditions": "", "q1": None, "q1_table": None,
-           "q2": None, "notes": []}
+           "q1_short": None, "q2": None, "notes": []}
     if data is None:
         return dict(out, status="束が今の入力・コード・前提と合うかを、確かめています…")
     b, d = data["bundle"], data["defs"]
@@ -257,7 +298,7 @@ def build(plan: dict, data: Optional[dict], sel: Dict[str, str]) -> dict:
                     + "。束を作り直す：python -m tools.decision_boundary build（コードや前提だけが変わったときは values）")
     con = B.conclusions(dict(b, invalid=dict(b["invalid"], **bad)), d)
     q1, q1t = _q1(x, con)
-    out.update(computed=True, status=where, conditions=_conditions(x), q1=q1, q1_table=q1t, q2=_q2(x, con))
+    out.update(computed=True, status=where, conditions=_conditions(x), q1=q1, q1_table=q1t, q1_short=_q1_short(x, con), q2=_q2(x, con))
     out["reasons"] = [f"{k}：{'／'.join(w)}" for k, w in bad.items()]
     out["notes"] = [f"「{NOT_USED}」の案は、照合が通らないか、束が古い。{r}" for r in out["reasons"]] + [
         "需要は、全部の製品と販路を一様に下げた仮定。販路ごとに違う下がり方は、見ていない",
@@ -266,11 +307,11 @@ def build(plan: dict, data: Optional[dict], sel: Dict[str, str]) -> dict:
 
 
 def parts(plan: dict, data: Optional[dict], sel: Dict[str, str]) -> dict:
-    """資金の画面の 4 つの節（view model の cash に足す）：見出し・Q1 の図・Q1 の表・Q2 の表。"""
+    """資金の画面の 5 つの節（view model の cash に足す）：見出し・Q1 の図・Q1 の表・短期の案の需要別の表・Q2 の表。"""
     v = build(plan, data, sel)
     head = {"computed": v["computed"], "title": v["title"], "sub": v["status"] if not v["computed"] else v["lead"] + "\n" + v["status"],
             "note": v["conditions"], "notes": v["notes"], "head": [], "rows": []}
-    return {"boundary": head, "boundary_q1": v["q1"], "boundary_q1t": v["q1_table"], "boundary_q2": v["q2"]}
+    return {"boundary": head, "boundary_q1": v["q1"], "boundary_q1t": v["q1_table"], "boundary_q1s": v["q1_short"], "boundary_q2": v["q2"]}
 
 
 def report_lines(cash: dict) -> List[str]:
@@ -278,7 +319,7 @@ def report_lines(cash: dict) -> List[str]:
     h = cash["boundary"]
     L = ["", f"■ {h['title']}"] + ["  " + x for x in h["sub"].split("\n")] + (["  " + h["note"]] if h["note"] else [])
     one = lambda t: t.replace("\n", " ")
-    for t in (cash["boundary_q1"], cash["boundary_q1t"], cash["boundary_q2"]):
+    for t in (cash["boundary_q1"], cash["boundary_q1t"], cash["boundary_q1s"], cash["boundary_q2"]):
         if t is None:
             continue
         L += ["  " + t["title"]] if t["title"] else []

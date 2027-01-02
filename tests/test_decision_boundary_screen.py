@@ -143,6 +143,37 @@ def test_b8_everything_follows_the_rate():
     assert len({json.dumps([row[:-1] for row in x["rows"]]) for x in q2.values()}) == 1          # 率で変わるのは NPV だけ
 
 
+def test_short_raises_by_demand():
+    """短期の案の表：行は需要、E4・E5 の 4 列ずつ。今の割引率に従い、88 週の案の図と Q2 の表は変えない。"""
+    want = {"r5": "96%（正）と 95%（負）", "r8": "98%（正）と 97%（負）", "r12": "99%（正）と 98%（負）"}
+    b = _bundle()
+    for i, u in (("base", 0), ("E4", 0), ("E5", 0)):
+        b["cases"][f"95:{i}"]["values"]["raise_sku"]["undelivered"] = u
+    for r, t in want.items():
+        p = _parts(b, discount=r)
+        q = p["boundary_q1s"]
+        e4, e5 = q["sub"].split("\n")
+        assert e4.startswith("E4") and e5.startswith("E5") and t in e4 and t in e5 and "97%（正）と 96%（負）" in e4.split("／")[1]
+        assert len(q["head"]) == 9 and [row[0][:3] for row in q["rows"]] == ["100", "99%", "98%", "97%", "96%", "95%"]
+        assert q["rows"][0][1] == "88 → 0" and q["rows"][-1][1] == "0 → 0" and "枠を超える" in q["rows"][0][3]
+        assert [row[4][0] for row in q["rows"]] == ["+" if v > 0 else "−" for v in p["boundary_q1"]["npv"]] and len(p["boundary_q1"]["npv"]) == 6
+    (n,) = [n for n in q["notes"] if "増産の費用だけが残る" in n]
+    assert n.startswith("需要95%では") and any("仕入の支払が後ろへ動く効果" in n for n in q["notes"]) and any("一様に下げた仮定" in n for n in q["notes"]) and "採る" not in "".join(q["notes"])
+    assert not any("増産の費用だけが残る" in n for n in _parts()["boundary_q1s"]["notes"])
+    assert "今の5画面の需要" in _parts(demand="minus5")["boundary_q1s"]["rows"][-1][0]
+
+
+def test_short_raise_without_a_crossing_says_so():
+    b = _bundle()
+    for c in range(95, 101):
+        b["cases"][f"{c}:E5"]["values"]["profit_diff"] = 2e6
+    e4, e5 = _parts(b)["boundary_q1s"]["sub"].split("\n")
+    assert "費用を引いた利益の差：試した需要の水準では、符号は変わらない（全部正）" in e5 and "変わらない" not in e4
+    b["invalid"]["97:E4"] = ["照合 K1〜K4：合わない"]
+    q = _parts(b)["boundary_q1s"]
+    assert "判断できない" in q["sub"].split("\n")[0] and q["rows"][3][1:5] == [VB.NOT_USED] * 4 and q["rows"][3][5] != VB.NOT_USED
+
+
 def test_b8_a_rate_the_bundle_does_not_have_is_not_borrowed():
     b = _bundle()
     for r in b["cases"].values():
@@ -215,7 +246,7 @@ def test_old_missing_or_unread_bundle_shows_no_number(tmp_path):
     gone = VB.read(dict(P, folder=str(tmp_path)))
     for data, say in ((_data(b), "古い束"), (gone, "定義"), (None, "確かめています")):
         p = VB.parts(P, data, PL.default_selection(P))
-        assert p["boundary_q1"] is p["boundary_q1t"] is p["boundary_q2"] is None and say in p["boundary"]["sub"]
+        assert p["boundary_q1"] is p["boundary_q1t"] is p["boundary_q1s"] is p["boundary_q2"] is None and say in p["boundary"]["sub"]
         assert not p["boundary"]["computed"] and p["boundary"]["notes"] == [] and "万円" not in _txt(p)
 
 
@@ -254,7 +285,7 @@ def test_b8_screen_equals_the_tables(root):  # noqa: F811
     app.draw_all()
     ax = secs["boundary_q1"].fig.axes[0]
     assert all(ln.get_linestyle() == "None" for ln in ax.lines if len(ln.get_xdata()) > 2)        # 点を線で結ばない
-    for k in ("boundary_q1t", "boundary_q2"):
+    for k in ("boundary_q1t", "boundary_q1s", "boundary_q2"):
         assert secs[k].table.winfo_reqwidth() <= secs[k].frame.winfo_width(), k
     app.go_boundary()
     assert app.canvas.yview()[0] > 0.3
@@ -264,7 +295,7 @@ def test_screen_without_a_bundle(root):  # noqa: F811
     app = _fake_app(root, {"defs": D, "bundle": None, "cost_rows": [], "reasons": ["束を読めない"]})
     secs = {x.key: x for x in app.sections["cash"]}
     assert "束を読めない" in secs["boundary"].texts()["sub"] and _same(app)[0]
-    assert not any(secs[k].frame.winfo_manager() for k in ("boundary_q1", "boundary_q1t", "boundary_q2"))
+    assert not any(secs[k].frame.winfo_manager() for k in ("boundary_q1", "boundary_q1t", "boundary_q1s", "boundary_q2"))
 
 
 def _wait(root, app, s=120):  # noqa: F811
@@ -303,6 +334,11 @@ def test_real_values_on_the_screen_are_the_bundle():
     for r in ("r5", "r8", "r12"):
         p = VB.parts(P, data, dict(PL.default_selection(P), discount=r))
         assert p["boundary_q1"]["npv"] == [b["cases"][f"{x}:R88"]["values"]["npv"][r]["diff"] for x in (100, 99, 98, 97, 96, 95)]
+        for row in p["boundary_q1s"]["rows"]:
+            for j, i in enumerate(("E4", "E5")):
+                v = b["cases"][f"{row[0].split('%')[0]}:{i}"]["values"]
+                assert (row[2 + 4 * j], row[4 + 4 * j]) == (VB._gap(v["profit_diff"], 1.0), VB._gap(v["npv"][r]["diff"], 1.0))
+                assert row[1 + 4 * j].endswith(f"→ {v['raise_sku']['undelivered']:,}") and row[3 + 4 * j].startswith(VB.VQ.man(v["funding_increment"]))
         for row in p["boundary_q2"]["rows"][1:]:
             v = b["cases"]["100:" + row[0].split("　")[0]]["values"]
             assert row[-1] == VB._gap(v["npv"][r]["diff"], 1.0) and row[5] == f"{v['raise_sku']['undelivered']:,}"

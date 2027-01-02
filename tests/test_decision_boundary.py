@@ -32,13 +32,22 @@ def bundle():
 
 # ── 束の定義 ──
 def test_definition_of_the_bundle():
-    assert len(D["cases"]) == 22 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
+    assert len(D["cases"]) == 32 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
     q2 = {c["id"]: (c["from"], c["to"], c["step"], c["weeks"]) for c in D["cases"] if "q2" in c["questions"]}
     assert q2 == {"base": ("", "", 0, 0), "R88": ("2028-W11", "2029-W46", 1, 88),
                   "D1": ("2028-W24", "2029-W46", 1, 75), "D2": ("2028-W37", "2029-W46", 1, 62),
                   "D3": ("2028-W50", "2029-W46", 1, 49), "D4": ("2029-W05", "2029-W46", 1, 42),
                   "E1": ("2028-W50", "2029-W46", 2, 49), "E2": ("2029-W05", "2029-W46", 2, 42), "E3": ("2029-W10", "2029-W46", 2, 37),
                   "E4": ("2029-W02", "2029-W46", 2, 45), "E5": ("2029-W03", "2029-W46", 2, 44), "E6": ("2029-W04", "2029-W46", 2, 43)}
+
+
+def test_the_short_raises_are_the_same_at_every_demand():
+    """短期の案は、需要のほかは、どの水準でも同じ条件。88 週の案の図（q1）には入らない。"""
+    short = [c for c in D["cases"] if "q1_short" in c["questions"]]
+    assert sorted((c["id"], c["pct"]) for c in short) == [(i, p) for i in ("E4", "E5") for p in range(95, 101)]
+    same = lambda c: (c["label"], c["from"], c["to"], c["step"], c["weeks"])
+    assert all(same(c) == same(CS["100:" + c["id"]]) for c in short)
+    assert {c["id"] for c in D["cases"] if "q1" in c["questions"]} == {"base", "R88"}
 
 
 @pytest.mark.parametrize("old,new,msg", [
@@ -211,6 +220,18 @@ def test_conclusions_of_a_good_bundle():
     assert (e[1]["week"], e[2]["week"], n[1]["week"], n[2]["week"]) == ("2028-W24", "2029-W05", "2028-W11", "")
 
 
+def test_each_short_raise_has_its_own_crossing():
+    b = _bundle()
+    for p in range(95, 101):
+        b["cases"][f"{p}:E5"]["values"]["profit_diff"] = 1e6
+    c = _concl(b)
+    assert [(i["high"], i["low"]) for i in c["q1_short"]["E4"]["profit"]["intervals"]] == [(98, 97)]
+    assert c["q1_short"]["E5"]["profit"]["state"] == "境目なし" and c["q1"] == _concl(_bundle())["q1"]
+    b["cases"]["98:E4"]["problems"] = ["照合 K1〜K4：合わない"]
+    c = _concl(b)
+    assert c["q1_short"]["E4"]["profit"]["state"] == "判断できない" and c["q1_short"]["E5"]["profit"]["complete"]
+
+
 def test_a_failed_candidate_does_not_enter():
     b = _bundle()
     b["cases"]["100:D1"]["problems"] = ["照合 K1〜K4：合わない"]
@@ -222,14 +243,14 @@ def test_a_failed_candidate_does_not_enter():
     b = _bundle()                                         # 基準の案が使えなければ、その需要の差も使わない
     b["cases"]["97:base"]["problems"] = ["照合 K1〜K4：合わない"]
     c = _concl(b)
-    assert set(c["invalid"]) == {"97:base", "97:R88"} and c["q1"]["profit"]["gaps"] == [97]
+    assert set(c["invalid"]) == {"97:base", "97:R88", "97:E4", "97:E5"} and c["q1"]["profit"]["gaps"] == [97]
 
 
 @pytest.mark.parametrize("now", [{"元のモデル": "m2", "計画のコード": "p"}, {"元のモデル": "m", "計画のコード": "p2"},
                                  {"元のモデル": "m", "計画のコード": "p", "資金の前提": "new"}])
 def test_an_old_bundle_does_not_enter(now):
     c = _concl(_bundle(), now)
-    assert len(c["invalid"]) == 22 and all(w[0].startswith("古い束") for w in c["invalid"].values())
+    assert len(c["invalid"]) == 32 and all(w[0].startswith("古い束") for w in c["invalid"].values())
     assert c["q1"]["profit"]["state"] == "判断できない" and c["q2"]["期末までに解消"][1]["week"] == ""
 
 
@@ -239,7 +260,7 @@ def test_a_changed_or_missing_case_folder_does_not_enter():
 
     def gone(ws, cid):
         raise FileNotFoundError(ws)
-    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 22
+    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 32
 
 
 # ── 実物の束 ──
