@@ -213,7 +213,7 @@ def _q2(x: _View, con: dict) -> dict:
     say = "「遅れて届いた」は、届いたものだけを数える。期末まで届かない要求は入らない。遅れ0は、問題なしという意味ではない"
     if left and not late:
         say += f"。この束では、遅れて届いた lot はどの案にも無い。間に合わない要求は、遅れて届くのではなく、期末まで未納のまま残っている（増産しない案も含めて{len(left)}案）"
-    notes = [f"この表は、需要{pct}%の比較" + (f"。今の5画面は需要「{x.demand['label']}」を表示しているが、この表の数字は変わらない" if x.demand and x.pct != pct else "")]
+    notes = list(d["cost_notes"]) + [f"この表は、需要{pct}%の比較" + (f"。今の5画面は需要「{x.demand['label']}」を表示しているが、この表の数字は変わらない" if x.demand and x.pct != pct else "")]
     for n, t in (("①", "期末までに解消"), ("②", "期中の遅れも 0")):
         if n == "②" and best["期末までに解消"] == best[t]:
             notes.append("② の候補は、① と同じ")
@@ -225,9 +225,8 @@ def _q2(x: _View, con: dict) -> dict:
     notes.append("入力は、工場の能力の上限（投入）の増え方。良品の数は、歩留まりを引いた後")
     for s in steps:
         w = d["cost_per_week"][s]
-        m = w / d["cost_per_week"][1] if 1 in d["cost_per_week"] else None
-        notes.append(f"入力+{s}の費用 週{_yen(w)}は{mark(s)}" + (f"（入力+1の{m:g}倍の比例で置いた。見積もりではない）。入力+{s}の費用・利益・資金・NPV は、見積もりで変わる"
-                                                       if s != 1 and m else "") + ("" if s != 1 else "。どちらの費用も、確保した週に、作った数によらずに出ると置いた"))
+        notes.append(f"入力+{s}の費用 週{_yen(w)}は{mark(s)}。この額が変われば、入力+{s}の費用・利益・資金・NPV も変わる")
+    notes.append("増産の費用は、確保した週に、作った数によらずに出ると置いた")
     return {"computed": True, "title": Q2_TITLE, "sub": "\n".join(sub), "head": head, "rows": rows, "compact": True, "note": say, "notes": notes}
 
 

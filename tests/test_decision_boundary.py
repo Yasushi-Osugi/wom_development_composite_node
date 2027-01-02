@@ -82,7 +82,7 @@ def test_candidates_are_copied_from_the_no_raise_case(made):
         serum = lambda c: [r for r in _cap(ws, c) if r["sku_id"] == "COS_Serum"]
         assert serum(ids[k][1]) == serum(ids["100:base"][1])
         (row,) = B.read_cost(ws, ids[k][1])[0]
-        assert (row["weekly_amount"], row["paid_start_week"], row["paid_end_week"]) == (str(46000 * step), "2028-W50", "2029-W46")
+        assert (row["weekly_amount"], row["paid_start_week"], row["paid_end_week"]) == (str(D["cost_per_week"][step]), "2028-W50", "2029-W46")
     assert B.read_cost(ws, ids["100:base"][1]) == ([], "")
 
 
@@ -251,7 +251,7 @@ def test_real_bundle_is_complete_and_checked(bundle):
         assert all(r["checks"].values()) and {"入力", "K1〜K4", "費用の合計"} <= set(r["checks"]) and len(r["checks"]) >= 6
         assert (r["from"], r["to"], r["step"], r["weeks"]) == (c["from"], c["to"], c["step"], c["weeks"])
         assert r["parent"] == (None if c["id"] == B.BASE else "C01")
-        assert r["values"]["cost"] == (46000 * c["step"] * c["weeks"])               # B4
+        assert r["values"]["cost"] == (D["cost_per_week"].get(c["step"], 0) * c["weeks"])               # B4
         assert r["capacity"]["good_base"] == [10.0] and r["capacity"]["good"] == ([] if not c["step"] else [10.0 + c["step"]])
 
 

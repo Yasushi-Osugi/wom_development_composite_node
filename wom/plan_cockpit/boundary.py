@@ -34,7 +34,7 @@ NEED = ("source_model", "folder", "max_age_weeks", "raise_sku", "raise_node", "c
         "cost_currency", "zero_yen")
 CASE_COLS = ("demand_pct", "id", "label", "from_week", "to_week", "step", "questions")
 # 画面の文だけに使う定義（boundary.csv に書く。計画も値も変えないので、束の指紋に入れない）
-DISPLAY_KEYS = ("folder", "demand_options", "cost_mark", "end_note")
+DISPLAY_KEYS = ("folder", "demand_options", "cost_mark", "cost_notes", "end_note")
 NONE_FOUND = "該当なし"
 # 束の表の、計画を作るコードと、値を数えるコード（どちらかが変わった束は古い）
 CODE_PLAN = ("wom/engine", "wom/model", "wom/plugins", "wom/ppc", "wom/valuechain", "wom/capacity_layer",
@@ -68,6 +68,7 @@ def read_defs(plan_dir: str) -> dict:
         d["capacity"] = {k.split(":", 1)[1]: tuple(int(x) for x in v.split()) for k, v in kv.items() if k.startswith("capacity:")}
         d["cost_per_week"] = {int(k.split(":", 1)[1]): int(v) for k, v in kv.items() if k.startswith("cost_per_week:")}
         d["cost_mark"] = {int(k.split(":", 1)[1]): v for k, v in kv.items() if k.startswith("cost_mark:")}
+        d["cost_notes"] = [kv[k] for k in sorted((k for k in kv if k.startswith("cost_note:")), key=lambda k: int(k.split(":", 1)[1]))]
         d["demand_options"] = {k.split(":", 1)[1]: int(v) for k, v in kv.items() if k.startswith("demand_option:")}
     except ValueError as e:
         raise PlanError(f"{DEFS} の数が読めない：{e}") from e

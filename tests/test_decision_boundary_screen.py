@@ -106,7 +106,7 @@ def _bundle(**undelivered):
         cs[c["key"]] = {
             "pct": c["pct"], "id": c["id"], "workspace": f"d{c['pct']}", "case": "C01", "problems": [], "fingerprint": {},
             "capacity": {"good": [10.0 + c["step"]], "good_base": [10.0]}, "demand": {"total": c["pct"] * 40},
-            "values": {"cost": 46000 * c["step"] * c["weeks"], "profit_diff": (c["pct"] - 96.5) * 1e6 if c["step"] else 0.0, "others_worse": [],
+            "values": {"cost": D["cost_per_week"].get(c["step"], 0) * c["weeks"], "profit_diff": (c["pct"] - 96.5) * 1e6 if c["step"] else 0.0, "others_worse": [],
                        "npv": {r: {"rate": rate[r], "diff": (c["pct"] - turn[r]) * 1e6} for r in rate}, "raise_sku": dl,
                        "deliveries": {"COS_Cream:SG_EC": dl, "COS_Serum:SG_EC": {"undelivered": 104}}, "delivered_diff": 88 - u,
                        "funding_increment": 5.5e6, "funding_all": {a: {"shortfall": x} for a, x in (("ramp", 7e7), ("keep20", 8e7), ("none", 9e7))}}}
@@ -157,7 +157,8 @@ def test_b8_a_rate_the_bundle_does_not_have_is_not_borrowed():
 def test_b8_demand_choice_does_not_change_the_q2_table():
     a, b, c = (_parts(demand=o) for o in ("expected", "minus5", "minus20"))
     assert a["boundary_q2"]["rows"] == b["boundary_q2"]["rows"] == c["boundary_q2"]["rows"]
-    assert "需要100%の比較" in a["boundary_q2"]["notes"][0] and "5%減" in b["boundary_q2"]["notes"][0]
+    n = len(D["cost_notes"])
+    assert "需要100%の比較" in a["boundary_q2"]["notes"][n] and "5%減" in b["boundary_q2"]["notes"][n]
     assert (a["boundary_q1"]["selected"], b["boundary_q1"]["selected"], c["boundary_q1"]["selected"]) == (0, 5, None)
     assert "この束に無い" in c["boundary_q1t"]["notes"][0] and "80%" in c["boundary_q1t"]["notes"][0]
     assert a["boundary_q1"]["npv"] == c["boundary_q1"]["npv"]
@@ -177,11 +178,14 @@ def test_zero_late_is_never_shown_as_no_problem():
     assert "どの案にも無い" not in _parts(b)["boundary_q2"]["note"]
 
 
-def test_the_cost_of_plus2_is_an_assumption():
+def test_the_cost_of_plus2_is_a_provisional_estimate():
     p = _parts()["boundary_q2"]
     two, one = [r for r in p["rows"] if "入力+2" in r[0]], [r for r in p["rows"] if "入力+1" in r[0]]
-    assert len(two) == 6 and all("92,000円（仮定）" in r[4] for r in two) and all("46,000円（仮の見積もり）" in r[4] for r in one)
-    assert any("週92,000円は仮定" in n and "見積もりではない" in n for n in p["notes"])
+    assert len(two) == 6 and all("週69,000円（仮の見積もり）" in r[4] for r in two) and all("46,000円（仮の見積もり）" in r[4] for r in one)
+    a, b, c = p["notes"][:3]                                       # 費用の注は、表の注の初めに 3 行
+    assert all(x in a for x in ("立ち上げ・教育・終了", "最低保証", "支払の条件", "未設定で、0円ではない"))
+    assert all(x in b for x in ("専任の要員", "「高」、週177,100円", "順が変わりうる")) and "週92,000円" in c and "比較用に別に残してある" in c
+    assert not any("倍の比例で置いた" in n for n in p["notes"]) and "採る" not in "".join(p["notes"])
 
 
 def test_two_answers_and_the_deadline():
@@ -226,7 +230,7 @@ def test_missing_bundle_file_is_explained(tmp_path):
 
 def test_display_settings_do_not_make_the_bundle_old():
     a = B.fingerprint(P, D)
-    assert B.fingerprint(P, dict(D, end_note="x", cost_mark={}, demand_options={})) == a
+    assert B.fingerprint(P, dict(D, end_note="x", cost_mark={}, cost_notes=[], demand_options={})) == a
     assert B.fingerprint(P, dict(D, zero_yen=2.0))["束の定義"] != a["束の定義"]
 
 
