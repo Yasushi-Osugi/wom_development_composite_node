@@ -78,6 +78,15 @@ def gather_funding(inc: dict, base: dict, case: dict) -> dict:
             "cost_weeks": int((w.cost_accrual.abs() > TOL).sum())}
 
 
+def funding_effects(fd: dict) -> dict:
+    """gather_funding の残高を、資金への影響（円、＋は資金が残る向き）にして足す。{"start": 期首の差の戻し, "effects", "total"}。
+    total は累積の資金と同じはず（照合 A4 と同じ式）。増産の費用は累積の損益に入っているので、ここでは引かない。"""
+    sign = {"payable": 1, "accrued_expense": 1}        # 残高が増えると資金が残るもの。ほかは、増えた分だけ資金が出ている
+    eff = {k: sign.get(k, -1) * v for k, v in fd["balances"].items()}
+    start = -math.fsum(sign.get(k, -1) * v for k, v in fd["opening"].items())
+    return {"start": start, "effects": eff, "total": math.fsum([fd["cum_profit"], start] + list(eff.values()))}
+
+
 def inventory_scope(weekly, vc_dir: str) -> dict:
     """財務層の在庫（取得 − 売上原価）を、台帳の在庫の表（グループが持つ分、保管中と輸送中、原料と完成品）と週ごとに照らす。"""
     import pandas as pd

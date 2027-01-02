@@ -78,7 +78,8 @@ CASH_SECTIONS = [("waterfall", CH.draw_waterfall, 280),       # 資金の累計�
                  ("npv", "choice", 0), ("npv_chart", CH.draw_pv, 260)]
 # 資金の画面の一番下「判断の境目」（窓の幅いっぱい。前もって計算した束を読むだけ）
 BOUNDARY_SECTIONS = [("boundary", "table", 0), ("boundary_q1", CH.draw_boundary, 300), ("boundary_q1t", "table", 0),
-                     ("boundary_q1s", "table", 0), ("boundary_q2", "table", 0)]
+                     ("boundary_q1s", "table", 0), ("boundary_q2", "table", 0), ("boundary_q2d", "table", 0)]
+DETAIL = "内訳を見る"                          # 表のセルから開く内訳（表の links）
 SUPPLY_SECTIONS = [("quantity", "quantity", 0),       # 先頭の数量編は、判断の一覧と並べて一番上に置く
                    ("balance", CH.draw_balance, 330), ("util_ship", CH.draw_util_ship, 320),
                    ("factory_gp", CH.draw_factory_gp, 250)]
@@ -100,7 +101,10 @@ def table_cells(d: dict) -> List[List[str]]:
             row.append(r["left"] + (f"\n{r['delta']['left']}" if r["delta"]["left"] else ""))
             out.append(row)
         return out
-    return [list(d["head"])] + [list(r) for r in d["rows"]]
+    out = [list(d["head"])] + [list(r) for r in d["rows"]]
+    for i, j, _key in d.get("links", []):
+        out[i][j] += "\n" + DETAIL
+    return out
 
 
 def section_texts(d: Optional[dict]) -> dict:
@@ -190,6 +194,7 @@ class Section:
         self.sub = tk.Label(fr, text="", font=f(9), fg=GRAY, bg="white", anchor="w", justify="left", wraplength=wrap)
         self.sub.pack(fill="x")
         self.fig = self.canvas = self.table = None
+        self.on_link = None                            # 表の links のセルを押したとき（鍵を渡す）
         if draw == "table":
             self.table = tk.Frame(fr, bg="white")
             self.table.pack(fill="x", pady=(6, 0))
@@ -222,15 +227,15 @@ class Section:
 
     def _fill_table(self, d):
         cells = table_cells(d) if d else []
-        old = getattr(self, "cells", [])
-        if old and [len(r) for r in old] == [len(r) for r in cells]:   # 同じ形：文だけ替える
+        old, links = getattr(self, "cells", []), {(i, j): k for i, j, k in (d or {}).get("links", [])}
+        if old and [len(r) for r in old] == [len(r) for r in cells] and links == self.links:   # 同じ形：文だけ替える
             for row, txts in zip(old, cells):
                 for lb, txt in zip(row, txts):
                     _set(lb, text=txt)
             return
         for w in self.table.winfo_children():
             w.destroy()
-        self.cells = []
+        self.cells, self.links = [], links
         if not d:
             return
         for i, row in enumerate(cells):
@@ -240,6 +245,9 @@ class Section:
                 lb = tk.Label(self.table, text=txt, font=f(9 if d.get("compact") else 10, bold), bg="#f3f5f4" if i == 0 else "white",
                               anchor="w" if j == 0 else "e", justify="left" if j == 0 else "right", padx=5 if d.get("compact") else 8, pady=2)
                 lb.grid(row=i, column=j, sticky="nsew" if i == 0 else "ew")
+                if (i, j) in links:
+                    lb.config(fg=GREEN, cursor="hand2")
+                    lb.bind("<Button-1>", lambda _e, k=links[i, j]: self.on_link and self.on_link(k))
                 cl.append(lb)
             self.cells.append(cl)
         for j in range(len(self.cells[0])):
@@ -843,7 +851,32 @@ class PlanCockpit(tk.Frame):
         for sec in self.sections["cash"]:
             if sec.key in ("boundary_q1", "boundary_q1s", "boundary_q2"):
                 sec.sub.config(font=f(11, True), fg="#222")           # Q1・Q2 の答えの文
+        self.bd_detail = {}                            # 表の鍵：(枠, 内訳の表)。開いている案は bd_open
+        self.bd_open: Dict[str, str] = {}
+        for sec in self.sections["cash"]:
+            if sec.key in ("boundary_q1s", "boundary_q2"):
+                box = tk.Frame(sec.frame, bg=LIGHT, padx=14, pady=8)
+                self.bd_detail[sec.key] = (box, Section(box, "boundary_funding", "table", 0, rule=False))
+                sec.on_link = lambda key, s=sec: self.toggle_detail(s, key)
         self._footer(fr)
+
+    def toggle_detail(self, sec, key: str):
+        """短期の案の、必要資金の増分の内訳を、その表の下に開く（同じ案をもう一度押すと閉じる）。"""
+        if self.bd_open.get(sec.key) == key:
+            self.bd_open.pop(sec.key)
+        else:
+            self.bd_open[sec.key] = key
+        self._fill_detail(sec)
+
+    def _fill_detail(self, sec):
+        box, table = self.bd_detail[sec.key]
+        key = self.bd_open.get(sec.key)
+        if key is None:
+            box.pack_forget()
+            return
+        table.fill(VB.funding_detail(self.plan, self.boundary, key))
+        if not box.winfo_manager():
+            box.pack(fill="x", pady=(6, 4), after=sec.table)
 
     def toggle_funding(self):
         if self.fund_box.winfo_manager():
@@ -1157,6 +1190,8 @@ class PlanCockpit(tk.Frame):
                     sec.frame.pack_forget()
                 elif not sec.frame.winfo_manager():
                     sec.frame.pack(fill="x", pady=(10, 0))
+            if sec.key in self.bd_detail:
+                self._fill_detail(sec)
 
     def _draw_cash(self, c):
         CH.draw_cash_full(self.cash_fig, c["chart"], _month)

@@ -16,6 +16,7 @@ from test_plan_cockpit_screen import _same, root  # noqa: F401
 from wom.cockpit import cases as C
 from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import boundary as B
+from wom.plan_cockpit import cash_value as CV
 from wom.plan_cockpit import cost_ref as CR
 from wom.plan_cockpit import plan as PL
 from wom.plan_cockpit import prep_view as PV
@@ -95,6 +96,15 @@ def _map_cases():
 
 
 # ── E 画面の表と文（小例） ──
+def _fund(c):
+    """小例の内訳：損益 +100 万・在庫 −200 万・売掛 −500 万・買掛 +50 万 ＝ −550 万円。"""
+    if not c["step"]:
+        return None
+    z = dict.fromkeys(CV.FUNDING_KEYS, 0.0)
+    return {"week": "2029-W19", "cum_profit": 1e6, "cum_cf": -5.5e6, "balances": dict(z, inventory=2e6, receivable=5e6, payable=5e5),
+            "opening": z, "required": 5.5e6, "cost": float(D["cost_per_week"][c["step"]] * c["weeks"]), "cost_weeks": c["weeks"]}
+
+
 def _bundle(**undelivered):
     """差の符号が、割引率ごとに違う所で変わる小さい束。遅れて届いた lot は、どの案も 0。"""
     und = dict({"base": 88, "R88": 0, "D1": 13, "D2": 26, "D3": 39, "D4": 46, "E1": 0, "E4": 0, "E5": 0, "E6": 2, "E2": 4, "E3": 14}, **undelivered)
@@ -110,7 +120,7 @@ def _bundle(**undelivered):
             "values": {"cost": D["cost_per_week"].get(c["step"], 0) * c["weeks"], "profit_diff": (c["pct"] - 96.5) * 1e6 if c["step"] else 0.0, "others_worse": [],
                        "npv": {r: {"rate": rate[r], "diff": (c["pct"] - turn[r]) * 1e6} for r in rate}, "raise_sku": dl,
                        "deliveries": {"COS_Cream:SG_EC": dl, "COS_Serum:SG_EC": {"undelivered": 104}}, "delivered_diff": 88 - u,
-                       "funding_increment": 5.5e6, "funding_all": {a: {"shortfall": x} for a, x in (("ramp", 7e7), ("keep20", 8e7), ("none", 9e7))}}}
+                       "funding_increment": 5.5e6, "funding": _fund(c), "funding_all": {a: {"shortfall": x} for a, x in (("ramp", 7e7), ("keep20", 8e7), ("none", 9e7))}}}
     return {"made": "2027-01-02T00:00:00", "cases": cs, "invalid": {k: [] for k in cs}}
 
 
@@ -269,6 +279,54 @@ def test_missing_prep_weeks_hide_only_the_dates(tmp_path, text, why):
     assert [r[:i] + r[i + 1:] for r in q["rows"]] == [r[:i] + r[i + 1:] for r in ok["rows"]]
 
 
+# ── 需要の水準ごとの、最も遅い始まり ──
+def test_latest_start_by_demand_table():
+    b = _bundle()
+    for i in range(1, 7):
+        b["cases"][f"96:E{i}"]["values"]["raise_sku"]["undelivered"] = 0
+        b["cases"][f"97:E{i}"]["values"]["raise_sku"]["undelivered"] = 2
+    b["cases"]["95:base"]["values"]["raise_sku"]["undelivered"] = 0
+    b["invalid"]["98:E6"] = ["照合 K1〜K4：合わない"]
+    t = _parts(b)["boundary_q2d"]
+    r = {x[0].split("%")[0]: x for x in t["rows"]}
+    assert list(r) == ["100", "99", "98", "97", "96", "95"] and [h[:4] for h in t["head"][2:]] == ["入力+1", "入力+2"]
+    assert r["100"][2].startswith("2028-W11（R88）\n次に試した 2028-W24 は解消しない（期末の未納 13 lot）")
+    assert all(r[p][2] == "この束では需要 100% だけ" for p in ("99", "98", "97", "96"))
+    assert r["99"][3].startswith("2029-W03（E5）\n次に試した 2029-W04") and "2 lot" in r["99"][3]
+    assert r["98"][3].startswith("2029-W03") and "2029-W04 は、有効な値が無い" in r["98"][3]
+    assert r["97"][3].startswith(B.NONE_FOUND) and r["96"][3] == "2029-W10（E3）\n試した候補ではすべて解消。これより後の限界は分からない"
+    assert "増産しなくても" in r["95"][2] and "増産しなくても" in r["95"][3]
+    txt = json.dumps(t, ensure_ascii=False)
+    assert "参考日" not in txt and "決裁" not in txt and "遅れて届く" in t["note"] and "期限ではない" in "".join(t["notes"])
+    assert t["rows"] == _parts(b, discount="r12")["boundary_q2d"]["rows"]
+    b["cases"]["99:E1"]["values"]["raise_sku"]["late"] = 1
+    assert "遅れて届いた lot がある候補が 1 案" in _parts(b)["boundary_q2d"]["note"]
+
+
+# ── 必要資金の増分の内訳 ──
+def test_funding_detail_of_a_short_raise():
+    d = VB.funding_detail(P, _data(_bundle()), "99:E5")
+    assert d["computed"] and VB.DETAIL_TITLE in d["title"] and all(x in d["title"] for x in ("需要99%・E5", "週+2", "2029-W19"))
+    assert [r[1] for r in d["rows"]][:5] == ["+100", "−200", "−500", "+50", "−550"]
+    assert any("同じ需要の増産しない案" in n and "事業全体の必要資金" in n for n in d["notes"])
+    p = _parts()
+    for k in ("boundary_q1s", "boundary_q2"):
+        for i, j, key in p[k]["links"]:
+            assert "必要資金" in p[k]["head"][j] and D["cost_per_week"][2] and key.split(":")[1].startswith("E")
+            assert p[k]["rows"][i - 1][j].startswith("550") and key.split(":")[1] in p[k]["rows"][i - 1][0] + p[k]["head"][j]
+    assert len(p["boundary_q2"]["links"]) == 6 and len(p["boundary_q1s"]["links"]) == 12
+
+
+def test_old_bundle_without_the_breakdown_is_not_zero():
+    b = _bundle()
+    for r in b["cases"].values():
+        r["values"].pop("funding")
+    d = VB.funding_detail(P, _data(b), "100:E5")
+    assert not d["computed"] and d["rows"] == [] and "この束には内訳が無い。束を作り直すと出る" in d["sub"]
+    b["invalid"]["100:E5"] = ["照合"]
+    assert "出さない" in VB.funding_detail(P, _data(b), "100:E5")["sub"]
+
+
 def test_prep_weeks_are_outside_the_fingerprint():
     files = B.code_files(B.CODE_PLAN + B.CODE_VALUES)
     assert not {"wom/plan_cockpit/prep_view.py", "wom/plan_cockpit/view_boundary.py", "wom/plan_cockpit/screen.py"} & set(files)
@@ -297,7 +355,7 @@ def test_old_missing_or_unread_bundle_shows_no_number(tmp_path):
     gone = VB.read(dict(P, folder=str(tmp_path)))
     for data, say in ((_data(b), "古い束"), (gone, "定義"), (None, "確かめています")):
         p = VB.parts(P, data, PL.default_selection(P))
-        assert p["boundary_q1"] is p["boundary_q1t"] is p["boundary_q1s"] is p["boundary_q2"] is None and say in p["boundary"]["sub"]
+        assert p["boundary_q1"] is p["boundary_q1t"] is p["boundary_q1s"] is p["boundary_q2"] is p["boundary_q2d"] is None and say in p["boundary"]["sub"]
         assert not p["boundary"]["computed"] and p["boundary"]["notes"] == [] and "万円" not in _txt(p)
 
 
@@ -336,10 +394,30 @@ def test_b8_screen_equals_the_tables(root):  # noqa: F811
     app.draw_all()
     ax = secs["boundary_q1"].fig.axes[0]
     assert all(ln.get_linestyle() == "None" for ln in ax.lines if len(ln.get_xdata()) > 2)        # 点を線で結ばない
-    for k in ("boundary_q1t", "boundary_q1s", "boundary_q2"):
+    for k in ("boundary_q1t", "boundary_q1s", "boundary_q2", "boundary_q2d"):
         assert secs[k].table.winfo_reqwidth() <= secs[k].frame.winfo_width(), k
     app.go_boundary()
     assert app.canvas.yview()[0] > 0.3
+
+
+def test_screen_opens_and_closes_the_breakdown(root):  # noqa: F811
+    app = _fake_app(root, _data(_bundle()))
+    secs = {x.key: x for x in app.sections["cash"]}
+    for k in ("boundary_q1s", "boundary_q2"):
+        sec, (box, tb) = secs[k], app.bd_detail[k]
+        (i, j, key), (i2, j2, key2) = sec.data["links"][-1], sec.data["links"][0]
+        assert sec.cells[i][j].cget("text").endswith(S.DETAIL) and not box.winfo_manager()
+        sec.cells[i][j].event_generate("<Button-1>")
+        root.update()
+        assert box.winfo_ismapped() and tb.texts()["cells"] == S.table_cells(VB.funding_detail(P, app.boundary, key))
+        app.select("discount", "r12")
+        root.update()
+        assert box.winfo_ismapped() and _same(app)[0]                 # 前提を変えても開いたまま
+        sec.cells[i2][j2].event_generate("<Button-1>")
+        assert key2.split(":")[1] in tb.title.cget("text")
+        sec.cells[i2][j2].event_generate("<Button-1>")
+        assert not box.winfo_manager()
+        app.select("discount", "r8")
 
 
 def test_supply_link_goes_to_the_boundary(root):  # noqa: F811
@@ -364,7 +442,7 @@ def test_screen_without_a_bundle(root):  # noqa: F811
     app = _fake_app(root, {"defs": D, "bundle": None, "cost_rows": [], "reasons": ["束を読めない"]})
     secs = {x.key: x for x in app.sections["cash"]}
     assert "束を読めない" in secs["boundary"].texts()["sub"] and _same(app)[0]
-    assert not any(secs[k].frame.winfo_manager() for k in ("boundary_q1", "boundary_q1t", "boundary_q1s", "boundary_q2"))
+    assert not any(secs[k].frame.winfo_manager() for k in ("boundary_q1", "boundary_q1t", "boundary_q1s", "boundary_q2", "boundary_q2d"))
 
 
 def _wait(root, app, s=120):  # noqa: F811

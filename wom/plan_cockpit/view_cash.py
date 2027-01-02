@@ -211,18 +211,15 @@ def npv_gap(values: Optional[dict], rate: Optional[dict], oh: Optional[dict]) ->
 FUNDING_TITLE = "増産の必要資金の内訳"
 
 
-def funding(fd: Optional[dict]) -> dict:
+def funding(fd: Optional[dict], title: str = FUNDING_TITLE) -> dict:
     """財務層の増分の、資金がいちばん苦しい週の値を並べた表。行の合計が必要資金と合わなければ、表を出さず理由を出す。"""
-    no = lambda why: {"computed": False, "title": FUNDING_TITLE, "sub": why, "reasons": [why], "head": [], "rows": []}
+    no = lambda why: {"computed": False, "title": title, "sub": why, "reasons": [why], "head": [], "rows": []}
     if not fd:
         return no("内訳を出せない：財務層の増分の週の系列が無い")
     if fd["required"] <= CV.TOL:
         return no("増産しない案と比べて、資金は足りなくならない（必要資金は 0 円）")
-    b, ob = fd["balances"], fd["opening"]
-    sign = {"payable": 1, "accrued_expense": 1}        # 残高が増えると資金が残るもの。ほかは、増えた分だけ資金が出ている
-    eff = {k: sign.get(k, -1) * b[k] for k in b}
-    start = -math.fsum(sign.get(k, -1) * ob[k] for k in ob)
-    total = math.fsum([fd["cum_profit"], start] + list(eff.values()))
+    fe = CV.funding_effects(fd)
+    eff, start, total = fe["effects"], fe["start"], fe["total"]
     if abs(total - fd["cum_cf"]) > 1.0 or abs(total + fd["required"]) > 1.0:
         return no(f"内訳を出せない：行の合計 {VQ.man(total)}万円が、必要資金 {VQ.man(fd['required'])}万円と合わない")
     rows = [("その週までの増分の損益（累計。増産の費用を引いた後）", fd["cum_profit"]), ("増えた在庫（作り置きなど）", eff["inventory"]),
@@ -233,7 +230,7 @@ def funding(fd: Optional[dict]) -> dict:
     if abs(start) > CV.TOL:
         rows.append(("計画の最初の週より前からの残高の差（戻し）", start))
     s = lambda v: "0" if round(v / 1e4) == 0 else VQ.signed(v, f"{abs(round(v / 1e4)):,}")
-    return {"computed": True, "title": FUNDING_TITLE + f"（資金がいちばん苦しい週 {fd['week']} まで）",
+    return {"computed": True, "title": title + f"（資金がいちばん苦しい週 {fd['week']} まで）",
             "sub": "増産の案 − 増産しない案の差だけを足したもの。＋は資金が増える向き、−は減る向き",
             "head": ["中身", "資金への影響（万円）"], "bold_row": len(rows) + 1,
             "rows": [[t, s(v)] for t, v in rows] + [["＝ 増分の資金の累計（この額の − が、必要資金）", s(total)],

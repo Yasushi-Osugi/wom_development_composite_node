@@ -267,12 +267,19 @@ def evaluate(folder: str, plan: dict, d: dict, ids: Dict[str, tuple], jobs: int,
                 checks["費用の合計"] = abs(m["cost"] - want) <= 0.5
                 if not checks["費用の合計"]:
                     problems.append(f"増産の費用の合計 {m['cost']:,.0f} 円が、週額 × 週数 {want:,} 円と違う")
+                fund = None
+                if c["step"]:                        # 必要資金の増分の内訳（相手は同じ需要の増産しない案。週は、増分の累積の資金がいちばん低い週）
+                    fund = CV.gather_funding(inc, base_res, res)
+                    t_ = CV.funding_effects(fund)["total"]
+                    checks["必要資金の内訳"] = abs(t_ - fund["cum_cf"]) <= CV.YEN and abs(max(0.0, -t_) - fund["required"]) <= CV.YEN
+                    if not checks["必要資金の内訳"]:
+                        problems.append(f"必要資金の内訳の合計 {t_:,.0f} 円が、累積の資金 {fund['cum_cf']:,.0f} 円・必要資金 {fund['required']:,.0f} 円と合わない")
                 if dl is not None:
                     mi = inc["metrics"]
                     # p0＝計画期間（助走を含む。資金の画面と同じ）、p0_report＝報告期間（案の一覧と同じ）
                     vals = dict(m, p0_report=float(case["run"]["summary"]["P0_report"]), raise_sku=by_product(dl, d["raise_sku"]), deliveries=dl,
                                 p0_diff=float(mi["delta_p0_window"]), profit_diff=float(mi["operating_profit_window"]),
-                                funding_increment=float(mi["required_funding"]), funding_increment_week=mi["max_outflow_week"],
+                                funding_increment=float(mi["required_funding"]), funding_increment_week=mi["max_outflow_week"], funding=fund,
                                 check_diff_yen={"増分の損益": float(inc["checks"]["A3_profit_equals_dP0_minus_cost"]["detail"]["diff"]),
                                                 "損益と資金と残高": float(inc["checks"]["A4_profit_minus_cash_equals_balances"]["detail"]["max_abs_diff"])})
         recs[k] = {

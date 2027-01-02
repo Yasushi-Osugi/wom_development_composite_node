@@ -16,6 +16,7 @@ from tools import decision_boundary as T
 from wom.cockpit import cases as C
 from wom.plan_cockpit import PlanError
 from wom.plan_cockpit import boundary as B
+from wom.plan_cockpit import cash_value as CV
 from wom.plan_cockpit import plan as PL
 
 PLAN = os.path.join(B.REPO, "data", "plans", "cosmetics-sg-th")
@@ -32,7 +33,7 @@ def bundle():
 
 # ── 束の定義 ──
 def test_definition_of_the_bundle():
-    assert len(D["cases"]) == 32 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
+    assert len(D["cases"]) == 48 and sorted({c["pct"] for c in D["cases"]}) == [95, 96, 97, 98, 99, 100]
     q2 = {c["id"]: (c["from"], c["to"], c["step"], c["weeks"]) for c in D["cases"] if "q2" in c["questions"]}
     assert q2 == {"base": ("", "", 0, 0), "R88": ("2028-W11", "2029-W46", 1, 88),
                   "D1": ("2028-W24", "2029-W46", 1, 75), "D2": ("2028-W37", "2029-W46", 1, 62),
@@ -48,6 +49,14 @@ def test_the_short_raises_are_the_same_at_every_demand():
     same = lambda c: (c["label"], c["from"], c["to"], c["step"], c["weeks"])
     assert all(same(c) == same(CS["100:" + c["id"]]) for c in short)
     assert {c["id"] for c in D["cases"] if "q1" in c["questions"]} == {"base", "R88"}
+
+
+def test_the_start_weeks_by_demand_are_the_same_candidates():
+    """週 +2 の 6 つの始まりを、需要 100〜96% にそろえる。需要のほかは 100% の同じ案と同じ。"""
+    by = [c for c in D["cases"] if "q2_demand" in c["questions"]]
+    assert sorted((c["pct"], c["id"]) for c in by) == [(p, f"E{i}") for p in range(96, 101) for i in range(1, 7)]
+    assert all((c["label"], c["from"], c["to"], c["step"]) == tuple(CS["100:" + c["id"]][k] for k in ("label", "from", "to", "step")) for c in by)
+    assert sum(1 for c in by if c["questions"] == ["q2_demand"]) == 16
 
 
 @pytest.mark.parametrize("old,new,msg", [
@@ -243,14 +252,37 @@ def test_a_failed_candidate_does_not_enter():
     b = _bundle()                                         # 基準の案が使えなければ、その需要の差も使わない
     b["cases"]["97:base"]["problems"] = ["照合 K1〜K4：合わない"]
     c = _concl(b)
-    assert set(c["invalid"]) == {"97:base", "97:R88", "97:E4", "97:E5"} and c["q1"]["profit"]["gaps"] == [97]
+    assert set(c["invalid"]) == {"97:base", "97:R88"} | {f"97:E{i}" for i in range(1, 7)} and c["q1"]["profit"]["gaps"] == [97]
+
+
+def test_latest_start_by_demand():
+    b = _bundle()
+    for i in range(1, 7):
+        b["cases"][f"96:E{i}"]["values"]["raise_sku"]["undelivered"] = 0          # どの候補でも解消
+        b["cases"][f"97:E{i}"]["values"]["raise_sku"]["undelivered"] = 1          # どの候補でも解消しない
+    b["cases"]["98:E3"]["problems"] = ["照合 K1〜K4：合わない"]
+    q = _concl(b)["q2_demand"]
+    assert set(q) == {(p, 2) for p in range(96, 101)}
+    assert (q[100, 2]["week"], q[100, 2]["next_fail"], q[100, 2]["all"]) == ("2029-W05", "2029-W10", False)
+    assert (q[96, 2]["week"], q[96, 2]["all"]) == ("2029-W10", True) and (q[97, 2]["week"], q[97, 2]["all"]) == ("", False)
+    assert q[98, 2]["week"] == "2029-W05" and q[98, 2]["left_out"] == ["2029-W10"] and not q[98, 2]["all"]      # 欠けた候補を「解消」と数えない
+
+
+def test_funding_breakdown_adds_up_once():
+    """期首の差を含めて、合計が累積の資金になる。増産の費用は損益に入っているので、別に引かない。"""
+    z = dict.fromkeys(CV.FUNDING_KEYS, 0.0)
+    fd = {"week": "2029-W19", "cum_profit": 100.0, "balances": dict(z, inventory=84.0, receivable=316.0, payable=25.0, accrued_expense=7.0),
+          "opening": dict(z, inventory=10.0, payable=4.0), "cost": 300.0}
+    e = CV.funding_effects(fd)
+    assert e["start"] == 6.0 and e["effects"]["inventory"] == -84.0 and e["effects"]["payable"] == 25.0
+    assert e["total"] == 100 - 84 - 316 + 25 + 7 + 6
 
 
 @pytest.mark.parametrize("now", [{"元のモデル": "m2", "計画のコード": "p"}, {"元のモデル": "m", "計画のコード": "p2"},
                                  {"元のモデル": "m", "計画のコード": "p", "資金の前提": "new"}])
 def test_an_old_bundle_does_not_enter(now):
     c = _concl(_bundle(), now)
-    assert len(c["invalid"]) == 32 and all(w[0].startswith("古い束") for w in c["invalid"].values())
+    assert len(c["invalid"]) == len(CS) == 48 and all(w[0].startswith("古い束") for w in c["invalid"].values())
     assert c["q1"]["profit"]["state"] == "判断できない" and c["q2"]["期末までに解消"][1]["week"] == ""
 
 
@@ -260,7 +292,7 @@ def test_a_changed_or_missing_case_folder_does_not_enter():
 
     def gone(ws, cid):
         raise FileNotFoundError(ws)
-    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 32
+    assert len(_concl(_bundle(), case_now=gone)["invalid"]) == 48
 
 
 # ── 実物の束 ──
@@ -274,6 +306,18 @@ def test_real_bundle_is_complete_and_checked(bundle):
         assert r["parent"] == (None if c["id"] == B.BASE else "C01")
         assert r["values"]["cost"] == (D["cost_per_week"].get(c["step"], 0) * c["weeks"])               # B4
         assert r["capacity"]["good_base"] == [10.0] and r["capacity"]["good"] == ([] if not c["step"] else [10.0 + c["step"]])
+
+
+@real
+def test_real_funding_breakdown_of_every_raise(bundle):
+    for k, r in bundle["cases"].items():
+        v, fd = r["values"], r["values"]["funding"]
+        if not CS[k]["step"]:
+            assert fd is None and v["funding_increment"] == 0
+            continue
+        t = CV.funding_effects(fd)["total"]
+        assert abs(t - fd["cum_cf"]) <= 1 and abs(max(0.0, -t) - v["funding_increment"]) <= 1 and r["checks"]["必要資金の内訳"], k
+        assert v["funding_increment_week"] in ("", fd["week"]) and fd["cost"] == v["cost"] and fd["cost_weeks"] == r["weeks"]
 
 
 @real

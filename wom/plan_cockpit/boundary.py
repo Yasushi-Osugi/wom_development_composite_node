@@ -9,7 +9,7 @@
     fingerprint・load       束の表を読み、今の入力・コードの版・前提と合わないもの（古い束）と、照合が通らない案を外す
     crossings               差の符号が変わる区間（1 つとは限らない。補間しない。未算定を 0 にしない）
     latest_start            条件を満たす、試した候補のうちの最も遅い始まり
-    conclusions             Q1・Q2 の結論（q1_short ＝ 短期の増産の案の、需要別の境目）。有効な案の値だけを使う
+    conclusions             Q1・Q2 の結論（q1_short ＝ 短期の増産の案の、需要別の境目。q2_demand ＝ 需要別の、最も遅い始まり）。有効な案の値だけを使う
 
 能力の入力（cap_soft）の増え方 step と、良品の数は別（良品は歩留まりで決まる）。
 """
@@ -338,6 +338,21 @@ def latest_start(cands: List[dict], ok: Callable[[dict], bool]) -> dict:
                                               "（これより遅い始まりは試していない）")}
 
 
+def candidate(c: dict, v: dict) -> dict:
+    return {"id": c["id"], "from": c["from"], "step": c["step"], "undelivered": v["raise_sku"]["undelivered"],
+            "late": v["raise_sku"]["late"], "others_worse": v["others_worse"]}
+
+
+def start_at(defs: dict, val: Callable[[str], Optional[dict]], pct: int, step: int, question: str) -> dict:
+    """One demand level and one input step: the latest tried start that leaves nothing undelivered at the end.
+    "all": every tried start does (then the limit is not known). "left_out": the starts without a usable value."""
+    cs = [c for c in defs["cases"] if question in c["questions"] and (c["pct"], c["step"]) == (pct, step)]
+    got = [candidate(c, val(c["key"])) for c in cs if val(c["key"]) is not None]
+    left = sorted((c["from"] for c in cs if val(c["key"]) is None), key=week_ord)
+    return dict(latest_start(got, resolved_by_end), cands=sorted(got, key=lambda c: week_ord(c["from"])), left_out=left,
+                all=bool(got) and not left and all(resolved_by_end(c) for c in got))
+
+
 def conclusions(bundle: dict, defs: dict) -> dict:
     """Q1（差の符号が変わる区間）and Q2（最も遅い始まり）. Only the valid cases are used; the others are listed."""
     bad = {k: w for k, w in bundle["invalid"].items() if w}
@@ -352,10 +367,12 @@ def conclusions(bundle: dict, defs: dict) -> dict:
     short = [c for c in defs["cases"] if "q1_short" in c["questions"] and c["step"]]
     out = {"invalid": bad, "q1": turns(q1), "q2": {},
            "q1_short": {i: turns([c for c in short if c["id"] == i]) for i in dict.fromkeys(c["id"] for c in short)}}
-    cand = [dict(id=c["id"], step=c["step"], undelivered=val(c["key"])["raise_sku"]["undelivered"],
-                 late=val(c["key"])["raise_sku"]["late"], others_worse=val(c["key"])["others_worse"], **{"from": c["from"]}) for c in q2 if val(c["key"]) is not None]
+    cand = [candidate(c, val(c["key"])) for c in q2 if val(c["key"]) is not None]
     for name, ok in (("期末までに解消", resolved_by_end), ("期中の遅れも 0", no_delay)):
         out["q2"][name] = {s: latest_start([c for c in cand if c["step"] == s], ok) for s in sorted({c["step"] for c in q2})}
+    out["q2_demand"] = {(c["pct"], c["step"]): None for c in defs["cases"] if "q2_demand" in c["questions"] and c["step"]}
+    for pct, s in out["q2_demand"]:
+        out["q2_demand"][pct, s] = start_at(defs, val, pct, s, "q2_demand")
     left = [c for c in q2 if val(c["key"]) is None]
     out["q2_left_out"] = [c["key"] for c in left]
     for by in out["q2"].values():
